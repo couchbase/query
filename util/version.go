@@ -18,6 +18,7 @@ var (
 const (
 	PLAN_VERSION_72  = 720
 	PLAN_VERSION_80  = 800
-	PLAN_VERSION     = PLAN_VERSION_80
+	PLAN_VERSION_805 = 805 // system:active_requests no longer needs privileges (MB-74936)
+	PLAN_VERSION     = PLAN_VERSION_805
 	MIN_PLAN_VERSION = 711 // first defined PLAN_VERSION
 )
