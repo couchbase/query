@@ -32,7 +32,11 @@ const (
 	DEF_LOAD_FACTOR = 35               // default load factor above 30% so that at start no nodes will be added
 	_FREE_FLOOR     = 0.25             // system free memory percent (1.0=100%) below which we may free to the OS
 
-	_FFDC_MEM_RATE   = 30                                     // FFDC memory increase rate threshold
+	_FFDC_MEM_RATE    = 30 // FFDC memory increase rate threshold
+	_FFDC_CPU_DELTA   = 30 // FFDC threshold: per-core CPU usage points above its 2-hour running average
+	_FFDC_CPU_SAMPLES = 6  // FFDC consecutive high CPU samples required before a capture (3 minutes)
+	_FFDC_CPU_PERCENT = 75 // FFDC per-core CPU usage percent at or above which usage is high
+
 	_SAMPLES_2_HOURS = int((time.Hour * 2) / _STATS_INTRVL)   // number of samples for determining average memory use
 	_SAMPLES_MIN     = int((time.Minute * 5) / _STATS_INTRVL) // minimum number of samples for average memory use
 )
@@ -128,11 +132,13 @@ func (c *statsCollector) runCollectStats() {
 	index := 0
 	unhealthyCount := 0
 	averageMemoryUsage := newRunningAverage(_SAMPLES_2_HOURS)
-
+	averageCpuUsage := newRunningAverage(_SAMPLES_2_HOURS)
+	highCpuSamples := 0
 	oldStats := make(map[string]any, 6)
 	newStats := make(map[string]any, 6)
 	c.server.AccountingStore().ExternalVitals(oldStats)
 	tickerFunc := func() {
+		var eventsToCapture []string
 		if c.server.IsHealthy() {
 			unhealthyCount = 0
 			newStats["healthy"] = true
@@ -200,15 +206,13 @@ func (c *statsCollector) runCollectStats() {
 			ratio := c.server.QueuedRequests() / (c.server.Servicers() + c.server.PlusServicers())
 			if ratio >= 3 {
 				logging.Warnf("No processed requests with queue of %v", c.server.QueuedRequests())
-				ffdc.Capture(ffdc.StalledQueue)
+				eventsToCapture = append(eventsToCapture, ffdc.StalledQueue)
 			} else {
 				ffdc.Reset(ffdc.StalledQueue)
 			}
 		} else {
 			ffdc.Reset(ffdc.StalledQueue)
 		}
-
-		newStats = oldStats
 
 		// attempt to capture sudden spikes in memory use that aren't necessarily pushing memory limits
 		// expect a lot of false positives here, but at least we _should_ have something when needed
@@ -217,10 +221,35 @@ func (c *statsCollector) runCollectStats() {
 		delta := int64(mu) - int64(averageMemoryUsage.value())
 		if delta > _FFDC_MEM_RATE && averageMemoryUsage.count() > _SAMPLES_MIN && mu > last {
 			logging.Warnf("Memory growth rate threshold exceeded: %v%% > %v%%", delta, _FFDC_MEM_RATE)
-			ffdc.Capture(ffdc.MemoryRate)
+			eventsToCapture = append(eventsToCapture, ffdc.MemoryRate)
 		} else {
 			ffdc.Reset(ffdc.MemoryRate)
 		}
+
+		cu, _ := newStats["process.percore.cpupercent"].(float64)
+		averageCpuUsage.record(uint64(cu))
+		delta = int64(cu) - int64(averageCpuUsage.value())
+
+		// a sample is high if CPU usage rose sharply above its 2-hour average (after the warm-up window),
+		// or if it is at or above an absolute level; the level also covers slow rises and high usage from startup
+		if (delta > _FFDC_CPU_DELTA && averageCpuUsage.count() > _SAMPLES_MIN) || cu >= _FFDC_CPU_PERCENT {
+			highCpuSamples++
+		} else {
+			highCpuSamples = 0
+		}
+
+		if highCpuSamples == _FFDC_CPU_SAMPLES {
+			logging.Warnf("High CPU usage for %v samples: %.2f%% per core, %v points above 2-hour average",
+				highCpuSamples, cu, delta)
+			eventsToCapture = append(eventsToCapture, ffdc.HighCPUUsage)
+		} else {
+			ffdc.Reset(ffdc.HighCPUUsage)
+		}
+
+		// capture all events at once with no one action performed twice
+		ffdc.CaptureMultiple(eventsToCapture)
+
+		newStats = oldStats
 
 		clean := false
 		if (index % _LOG_INTRVL) == 0 {

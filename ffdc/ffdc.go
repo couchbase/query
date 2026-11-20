@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/pprof"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -59,6 +60,12 @@ const (
 	CPU       = "prof"
 )
 
+var errCPUProfileInUse = go_errors.New("cpu profiling already in use outside FFDC")
+
+// cpuProfileOwner is "event [occurrence id]" of the capture that runs the CPU profile, or nil.
+// The event is part of it because two occurrences that fire in the same millisecond share an id.
+var cpuProfileOwner atomic.Pointer[string]
+
 const FileNamePrefix = "query_ffdc"
 const reencryptPrefix = "reencrypt_"
 const reencryptFileNamePrefix = reencryptPrefix + FileNamePrefix
@@ -75,10 +82,14 @@ var sensitiveActions = map[string]bool{
 	Vitals:    true,
 }
 
+// operationConfig describes one FFDC action, such as a heap dump or a CPU profile.
 type operationConfig struct {
-	op        func(io.Writer) error
+	// op writes the action's data to w.
+	op func(io.Writer) error
+	// sensitive marks data that may hold user data; its file is encrypted when an encryption key is active.
 	sensitive bool
-	async     bool
+	// async runs op in its own goroutine, for actions too slow to block the capture (the CPU profile).
+	async bool
 }
 
 // some actions require external dependencies and are therefore set via the Set() function
@@ -176,8 +187,9 @@ var operations = map[string]operationConfig{
 	},
 	CPU: {
 		op: func(w io.Writer) error {
-			if err := pprof.StartCPUProfile(w); err != nil {
-				return err
+			// StartCPUProfile fails only when a profile already runs
+			if pprof.StartCPUProfile(w) != nil {
+				return errCPUProfileInUse
 			}
 			time.Sleep(_CPU_PROFILE_TIME)
 			pprof.StopCPUProfile()
@@ -235,21 +247,28 @@ const (
 	_REENCRYPTING
 )
 
+// occurrence is one firing of a reason, and the dump files it captured.
 type occurrence struct {
+	// when is the time the event fired; it sets the minimum interval between occurrences.
 	when time.Time
-	ts   string
-	id   int64
-
-	// Is an in memory list of Query generated FFDC files on disk associated with this occurrence
-	// Will be the source of truth for key management and file operations
-	files     []*ffdcFile
+	// ts is `when` formatted for file names.
+	ts string
+	// id is when in Unix milliseconds; log lines show it as [0x...] to tie them to this occurrence.
+	id int64
+	// files is the in-memory list of FFDC files on disk for this occurrence.
+	// It is the source of truth for key management and file operations.
+	files []*ffdcFile
+	// filesLock guards files.
 	filesLock sync.RWMutex
-
-	state           atomic.Int32
+	// state is an occurrenceState; cleanup and re-encryption act only on an _IDLE occurrence.
+	state atomic.Int32
+	// pendingCaptures counts actions not yet finished; at 0 the state returns to _IDLE.
 	pendingCaptures atomic.Int32
 }
 
-func (this *occurrence) capture(event string, what string) {
+// capture returns true when the action succeeded or, for an async action, when it started;
+// an async result is known only later, in its goroutine.
+func (this *occurrence) capture(event string, what string) (succeeded bool) {
 	handoffCompletion := false
 	defer func() {
 		if !handoffCompletion {
@@ -264,6 +283,26 @@ func (this *occurrence) capture(event string, what string) {
 		// If this is the case, something is wrong with the event definition
 		logging.Errorf("FFDC: [%#x] Unknown operation: %v", this.id, what)
 		return
+	}
+
+	// Go allows one CPU profile per process; claim it before os.Create so a loser leaves no empty file
+	if what == CPU {
+		owner := fmt.Sprintf("%s [%#x]", event, this.id)
+		if !cpuProfileOwner.CompareAndSwap(nil, &owner) {
+			// the owner can finish between the swap and this load
+			holder := "another FFDC event"
+			if current := cpuProfileOwner.Load(); current != nil {
+				holder = "FFDC event " + *current
+			}
+			logging.Infof("FFDC: [%#x] Skipped '%v': only one CPU profile can run at a time, and %v is running one",
+				this.id, what, holder)
+			return
+		}
+		defer func() {
+			if !handoffCompletion {
+				cpuProfileOwner.Store(nil)
+			}
+		}()
 	}
 
 	var encryptionKey *encryption.EaRKey
@@ -314,6 +353,7 @@ func (this *occurrence) capture(event string, what string) {
 
 		if opConfig.async {
 			handoffCompletion = true
+			succeeded = true
 			go func() {
 				defer this.completeAction()
 				var err error
@@ -325,7 +365,15 @@ func (this *occurrence) capture(event string, what string) {
 
 				f.Sync()
 				f.Close()
-				if err != nil {
+				if what == CPU {
+					// released here, not in capture's defer, because the profile runs until this goroutine stops it
+					cpuProfileOwner.Store(nil)
+				}
+				if go_errors.Is(err, errCPUProfileInUse) {
+					this.removeFile(ffdcFile)
+					logging.Infof("FFDC: [%#x] Skipped '%v': only one CPU profile can run at a time, "+
+						"and one is running outside FFDC (e.g. /debug/pprof/profile)", this.id, what)
+				} else if err != nil {
 					logging.Errorf("FFDC: [%#x] Error capturing '%v' to %v: %v", this.id, what, name, err)
 				} else {
 					msg := fmt.Sprintf("FFDC: [%#x] Captured: %v", this.id, path.Base(name))
@@ -345,6 +393,7 @@ func (this *occurrence) capture(event string, what string) {
 
 			f.Sync()
 			f.Close()
+			succeeded = err == nil
 			if err != nil {
 				logging.Errorf("FFDC: [%#x] Error capturing '%v' to %v: %v", this.id, what, name, err)
 			} else {
@@ -358,6 +407,7 @@ func (this *occurrence) capture(event string, what string) {
 	} else {
 		logging.Errorf("FFDC: [%#x] failed to create '%v' dump file: %v - %v", this.id, what, name, err)
 	}
+	return
 }
 
 func (this *occurrence) cleanup(inaccessibleOnly bool) {
@@ -390,20 +440,40 @@ func (this *occurrence) cleanup(inaccessibleOnly bool) {
 	}
 }
 
+// removeFile drops file from this occurrence and deletes it from disk.
+// If the delete fails, the file is tracked as an orphan so that periodic cleanup can retry it.
+func (this *occurrence) removeFile(file *ffdcFile) {
+	this.filesLock.Lock()
+	this.files = slices.DeleteFunc(this.files, func(f *ffdcFile) bool { return f == file })
+	this.filesLock.Unlock()
+	err := os.Remove(path.Join(GetPath(), file.Name(true)))
+	if err != nil && !go_errors.Is(err, os.ErrNotExist) {
+		ffdcMgr.trackOrphanFile(file)
+	}
+}
+
 func (this *occurrence) completeAction() {
 	if this.pendingCaptures.Add(-1) == 0 {
 		this.state.Store(int32(_IDLE))
 	}
 }
 
+// reason is one FFDC event type, such as MemoryRate, with the actions it captures and its past occurrences.
 type reason struct {
+	// RWMutex guards occurrences.
 	sync.RWMutex
-	count       int64
-	event       string
-	msg         string
-	actions     []string
+	// count is the number of triggers since the last periodic reset; after 2, triggers are ignored.
+	count int64
+	// event is the event name; it is part of each dump file name.
+	event string
+	// msg is the warning logged when an occurrence starts.
+	msg string
+	// actions are the operations keys captured on each occurrence, in order.
+	actions []string
+	// occurrences are the past occurrences, oldest first, trimmed at _OCCURENCE_LIMIT.
 	occurrences []*occurrence
-	totalCount  int64
+	// totalCount is the number of occurrences since start, reported by Stats.
+	totalCount int64
 }
 
 func (this *reason) shouldCapture() *occurrence {
@@ -443,6 +513,8 @@ func (this *reason) shouldCapture() *occurrence {
 		accounting.UpdateCounter(accounting.FFDC_MAN)
 	case MemoryLimit:
 		accounting.UpdateCounter(accounting.FFDC_SML)
+	case HighCPUUsage:
+		accounting.UpdateCounter(accounting.FFDC_CPU)
 	}
 	accounting.UpdateCounter(accounting.FFDC_TOTAL)
 	this.cleanup()
@@ -456,19 +528,15 @@ func (this *reason) shouldCapture() *occurrence {
 	return occ
 }
 
-func (this *reason) capture(ch chan bool) {
+// capture runs the actions of this reason that are not in done, and adds them to done
+// done maps an action to the "event [occurrence id]" that captured it; nil captures every action.
+func (this *reason) capture(done map[string]string) (ret bool) {
 	locked := false
-	ret := false
 	defer func() {
 		e := recover()
 		if e != nil {
 			logging.Stackf(logging.ERROR, "FFDC: [%s] Panic during capture: %v", this.event, e)
 		}
-		select {
-		case ch <- ret:
-		default:
-		}
-		close(ch)
 		if locked {
 			this.Unlock()
 		}
@@ -481,10 +549,21 @@ func (this *reason) capture(ch chan bool) {
 	if occ != nil {
 		ret = true
 		logging.Warnf("FFDC: [%#x] %s", occ.id, this.msg)
-		for i := range this.actions {
-			occ.capture(this.event, this.actions[i])
+		for _, a := range this.actions {
+			if by, ok := done[a]; ok {
+				// the file name carries the other event; its occurrence id finds that capture's result in the log
+				logging.Infof("FFDC: [%#x] Skipped '%v': already captured in the same batch by FFDC event %v",
+					occ.id, a, by)
+				// completeAction still runs so the occurrence returns to idle
+				occ.completeAction()
+				continue
+			}
+			if occ.capture(this.event, a) && done != nil {
+				done[a] = fmt.Sprintf("%s [%#x]", this.event, occ.id)
+			}
 		}
 	}
+	return
 }
 
 func (this *reason) reset() {
@@ -773,6 +852,7 @@ const (
 	MemoryRate       = "MRE"
 	Manual           = "MAN"
 	MemoryLimit      = "SML"
+	HighCPUUsage     = "CPU"
 )
 
 var reasons = map[string]*reason{
@@ -793,7 +873,7 @@ var reasons = map[string]*reason{
 	},
 	MemoryThreshold: &reason{
 		event:   MemoryThreshold,
-		actions: []string{MemStats, Heap, Stacks, Vitals, Active, Completed, Netstat},
+		actions: []string{CPU, MemStats, Heap, Stacks, Vitals, Active, Completed, Netstat},
 		msg:     "Memory threshold exceeded",
 	},
 	SigTerm: &reason{
@@ -808,7 +888,7 @@ var reasons = map[string]*reason{
 	},
 	MemoryRate: &reason{
 		event:   MemoryRate,
-		actions: []string{MemStats, Heap, Active, Stacks, Vitals},
+		actions: []string{CPU, MemStats, Heap, Active, Stacks, Vitals},
 		msg:     "Memory growth rate threshold exceeded",
 	},
 	Manual: &reason{
@@ -818,27 +898,58 @@ var reasons = map[string]*reason{
 	},
 	MemoryLimit: &reason{
 		event:   MemoryLimit,
-		actions: []string{MemStats, Heap, Active},
+		actions: []string{CPU, MemStats, Heap, Active},
 		msg:     "Server memory limit",
+	},
+	HighCPUUsage: &reason{
+		event:   HighCPUUsage,
+		actions: []string{CPU, Stacks, Vitals, Active, Heap},
+		msg:     "High CPU usage",
 	},
 }
 
 func Capture(event string) bool {
-	rv := false
 	r, ok := reasons[event]
 	if !ok {
 		logging.Stackf(logging.ERROR, "FFDC: Invalid event: %s", event)
-	} else {
-		// expense of creation here is low compared to actually running the FFDC
-		done := make(chan bool, 1)
-		go r.capture(done)
-		select {
-		case rv = <-done:
-		case <-time.After(_MAX_CAPTURE_WAIT_TIME):
-			logging.Warnf("FFDC: Maximum wait time reached for event: %s", event)
-		}
+		return false
 	}
-	return rv
+	return waitCapture(event, func() bool { return r.capture(nil) })
+}
+
+// CaptureMultiple captures the events in order and runs each action only once across them.
+func CaptureMultiple(events []string) {
+	if len(events) == 0 {
+		return
+	}
+	// one goroutine owns done, so a timeout cannot leave two goroutines writing it
+	waitCapture(strings.Join(events, ","), func() bool {
+		done := make(map[string]string)
+		for _, event := range events {
+			r, ok := reasons[event]
+			if !ok {
+				logging.Stackf(logging.ERROR, "FFDC: Invalid event: %s", event)
+				continue
+			}
+			r.capture(done)
+		}
+		return true
+	})
+}
+
+func waitCapture(event string, capture func() bool) bool {
+	// expense of creation here is low compared to actually running the FFDC
+	ch := make(chan bool, 1)
+	go func() { ch <- capture() }()
+	select {
+	case rv := <-ch:
+		return rv
+	case <-time.After(_MAX_CAPTURE_WAIT_TIME):
+		// only the caller stops waiting; the capture goroutine still finishes every action
+		logging.Warnf("FFDC: Still capturing after %v for event(s): %s; continuing in background",
+			_MAX_CAPTURE_WAIT_TIME, event)
+		return false
+	}
 }
 
 func Reset(event string) {

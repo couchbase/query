@@ -581,7 +581,12 @@
 	"n1ql_ffdc_memory_limit": {
 		"type": "counter",
 		"added": "7.6.6",
-		"help":"The total number of ffdc captures triggered due to free memory dropping below 10%"
+		"help": "The total number of ffdc captures triggered due to free memory dropping below 10%"
+	},
+	"n1ql_ffdc_high_cpu_usage": {
+		"type": "counter",
+		"added": "8.6.0",
+		"help": "The total number of ffdc captures triggered due to high CPU usage of the whole query service process: per-core CPU usage at or above 75%, or more than 30 points above its 2-hour average, for 3 minutes. It does not detect a single long-running request"
 	},
 	"n1ql_ffdc_total": {
 		"type": "counter",
@@ -933,22 +938,22 @@
 		"added": "8.0.0",
 		"help": "The 15m.rate latency of SQL++ FTS VECTOR requests."
 	},
-	"n1ql_requests_natural_total":{
+	"n1ql_requests_natural_total": {
 		"type": "counter",
 		"added": "8.0.0",
 		"help": "Total number of SQL++ Natural Language requests."
 	},
-	"n1ql_requests_natural_sql":{
+	"n1ql_requests_natural_sql": {
 		"type": "counter",
 		"added": "8.0.0",
 		"help": "Total number of SQL++ Natural Language SQL requests."
 	},
-	"n1ql_requests_natural_jsudf":{
+	"n1ql_requests_natural_jsudf": {
 		"type": "counter",
 		"added": "8.0.0",
 		"help": "Total number of SQL++ Natural Language JSUDF requests."
 	},
-	"n1ql_requests_natural_ftssql":{
+	"n1ql_requests_natural_ftssql": {
 		"type": "counter",
 		"added": "8.0.0",
 		"help": "Total number of SQL++ Natural Language FTSSQL requests."
