@@ -212,6 +212,7 @@ const (
 	FFDC_MRE
 	FFDC_MAN
 	FFDC_SML
+	FFDC_CPU
 	FFDC_TOTAL
 
 	FTS_SEARCHES
@@ -326,6 +327,7 @@ const (
 	FFDC_MRE_COUNT   = "ffdc_memory_rate"
 	FFDC_MAN_COUNT   = "ffdc_manual"
 	FFDC_SML_COUNT   = "ffdc_memory_limit"
+	FFDC_CPU_COUNT   = "ffdc_high_cpu_usage"
 	FFDC_TOTAL_COUNT = "ffdc_total"
 
 	// gauges
@@ -430,6 +432,7 @@ var metricNames = []string{
 	FFDC_MRE_COUNT,
 	FFDC_MAN_COUNT,
 	FFDC_SML_COUNT,
+	FFDC_CPU_COUNT,
 	FFDC_TOTAL_COUNT,
 
 	_FTS_SEARCHES,
