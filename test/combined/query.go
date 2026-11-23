@@ -16,6 +16,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -208,14 +209,7 @@ func (this *Query) complete() {
 		}
 		for i := range this.projection {
 			p := strings.TrimSuffix(this.projection[i], ".*")
-			found := false
-			for j := range this.group {
-				if this.group[j] == p {
-					found = true
-					break
-				}
-			}
-			if !found {
+			if !slices.Contains(this.group, p) {
 				this.group = append(this.group, p)
 			}
 		}

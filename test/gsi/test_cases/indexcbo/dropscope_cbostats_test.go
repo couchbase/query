@@ -94,7 +94,7 @@ func TestDropScopeCBOStats(t *testing.T) {
 
 	// statistics are removed asynchronously once the manifest change is processed
 	remaining := -1
-	for i := 0; i < 60; i++ {
+	for range 60 {
 		remaining = countCBOStatsDocs(t, qc, prefixes[_MB75410_GONE])
 		if remaining == 0 {
 			break
@@ -117,7 +117,7 @@ func TestDropScopeCBOStats(t *testing.T) {
 	// dropping a single collection removes its statistics (already worked before MB-75410)
 	mustRunAdmin(t, qc, "DROP COLLECTION "+b+"."+_MB75410_KEEP+"."+_MB75410_COLL)
 	remaining = -1
-	for i := 0; i < 60; i++ {
+	for range 60 {
 		remaining = countCBOStatsDocs(t, qc, prefixes[_MB75410_KEEP])
 		if remaining == 0 {
 			break

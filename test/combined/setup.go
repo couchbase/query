@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -203,7 +204,7 @@ func isRegularBuild(refs []string, bld int) bool {
 			logging.Errorf("Skipping build %d: failed to read %s (status %d): %v", bld, r, resp.StatusCode, err)
 			return false
 		}
-		for _, line := range strings.Split(string(b), "\n") {
+		for line := range strings.SplitSeq(string(b), "\n") {
 			k, v, _ := strings.Cut(strings.TrimSpace(line), "=")
 			switch k {
 			case "TOY_BLD_NUM":
@@ -229,15 +230,7 @@ func getRefs(loc string, refs []string) ([]string, error) {
 		logging.Errorf("Failed to read location (%s): %v", loc, err)
 		return refs, err
 	}
-	isHtml := false
-	if v, ok := resp.Header["Content-Type"]; ok {
-		for i := range v {
-			if v[i] == "text/html" {
-				isHtml = true
-				break
-			}
-		}
-	}
+	isHtml := slices.Contains(resp.Header["Content-Type"], "text/html")
 	if !isHtml {
 		//logging.DBG("Not html")
 		resp.Body.Close()
@@ -359,7 +352,7 @@ func install(pkg string) error {
 	// if it exists, the .keep file lists any /opt/couchbase directory entries to not remove
 	content, err := os.ReadFile("/opt/couchbase/.keep")
 	if err == nil {
-		for _, line := range strings.Split(string(content), "\n") {
+		for line := range strings.SplitSeq(string(content), "\n") {
 			n := strings.TrimSpace(line)
 			if len(n) > 0 {
 				keep = append(keep, n)
@@ -409,10 +402,10 @@ func install(pkg string) error {
 	io.Copy(&stde, stderr)
 	if err = install.Wait(); err != nil {
 		logging.Errorf("Error installing '%s': %v", pkg, err)
-		for _, s := range strings.Split(stdo.String(), "\n") {
+		for s := range strings.SplitSeq(stdo.String(), "\n") {
 			logging.Errorf("STDOUT: %s", s)
 		}
-		for _, s := range strings.Split(stde.String(), "\n") {
+		for s := range strings.SplitSeq(stde.String(), "\n") {
 			logging.Errorf("STDERR: %s", s)
 		}
 		return err
@@ -431,11 +424,11 @@ func installedBuild() int {
 	if err != nil {
 		return -1
 	}
-	n := bytes.IndexByte(b, '-')
-	if n == -1 {
+	_, after, ok := bytes.Cut(b, []byte{'-'})
+	if !ok {
 		return -1
 	}
-	i, err := strconv.Atoi(string(bytes.TrimSuffix(b[n+1:], []byte{'\n'})))
+	i, err := strconv.Atoi(string(bytes.TrimSuffix(after, []byte{'\n'})))
 	if err != nil {
 		return -1
 	}

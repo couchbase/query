@@ -11,6 +11,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/rand"
 	"os"
 	"strings"
@@ -238,7 +239,7 @@ func (this *Database) addRandomKeyspaces() error {
 		return nil
 	}
 	num := this.randomKeyspaces.get()
-	for rks := uint(0); rks < num; rks++ {
+	for rks := range num {
 		var name string
 		if rand.Intn(7) == 3 || len(this.keyspaces) == 0 {
 			name = fmt.Sprintf("rks%d", rks)
@@ -348,7 +349,7 @@ func (this *Database) addJoins() error {
 // generates an array of numbers from 0 to "num" omitting "skip"
 func getOthers(skip int, num int) []int {
 	res := make([]int, 0, num-1)
-	for i := 0; i < num; i++ {
+	for i := range num {
 		if i != skip {
 			res = append(res, i)
 		}
@@ -361,9 +362,7 @@ func (this *Database) addBucketConfig(bucket string, config map[string]any) {
 	if !ok {
 		this.bucketConfig[bucket] = config
 	} else {
-		for k, v := range config {
-			m[k] = v
-		}
+		maps.Copy(m, config)
 	}
 }
 
@@ -373,9 +372,7 @@ func (this *Database) getBucketConfig(bucket string) (map[string]any, bool) {
 		return make(map[string]any, 2), false
 	}
 	res := make(map[string]any, 2+len(m))
-	for k, v := range m {
-		res[k] = v
-	}
+	maps.Copy(res, m)
 	return res, true
 }
 
@@ -580,7 +577,7 @@ func (this *Database) generateQueries(numQueries uint) {
 	if numQueries == 0 {
 		return
 	}
-	for i := uint(0); i < numQueries; i++ {
+	for range numQueries {
 		ksn := rand.Intn(len(this.keyspaces))
 		njn := rand.Intn(5)
 		Queries = append(Queries, NewQuery(this.keyspaces[ksn], njn))

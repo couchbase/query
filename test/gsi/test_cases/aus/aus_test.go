@@ -99,7 +99,7 @@ func TestAus(t *testing.T) {
 	// Check every 1 minute, 10 times to check if the task has completed
 	// UPDATE STATISTICS has a default batch timeout of 60 seconds, and the test should result in only 4 batches of stats updates
 	// 10 minutes of retrying for the test to complete should ideally be sufficient
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		stmt := runStmt(qc, "SELECT RAW 1 FROM system:tasks_cache WHERE class = \"auto_update_statistics\" AND state=\"completed\"")
 		if len(stmt.Results) > 0 {
 			break

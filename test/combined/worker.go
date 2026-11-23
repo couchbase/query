@@ -59,7 +59,7 @@ func runWorkers(num uint, duration time.Duration, requestParams map[string]any) 
 
 	logging.Infof("Starting %d workers running for up to %v.", num, duration)
 	stop := make(chan bool)
-	for i := uint(0); i < num; i++ {
+	for i := range num {
 		wg.Add(1)
 		go worker(i, stop, requestParams)
 	}

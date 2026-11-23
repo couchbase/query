@@ -45,13 +45,13 @@ func TestAutoPrepareTransactions(t *testing.T) {
 
 	// the first execution plans the statement and caches the plan, the others use the cached plan
 	// (gsi.Run uses request_plus scan consistency, gsi.Consistency_parameter)
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		checkResults(t, mustRun(qc, t, nil, sel), expected, "outside a transaction")
 	}
 
 	// implicit transaction
 	tximplicit := map[string]interface{}{"tximplicit": true, "durability_level": "none"}
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		checkResults(t, mustRun(qc, t, tximplicit, sel), expected, "tximplicit SELECT")
 		mustRun(qc, t, tximplicit, del)
 	}
@@ -67,7 +67,7 @@ func TestAutoPrepareTransactions(t *testing.T) {
 	}()
 	checkResults(t, mustRun(qc, t, txgroup, sel), expected, "transaction, before the mutation")
 	mustRun(qc, t, txgroup, "UPDATE orders._default.transactions USE KEYS 'mb75435_1' SET a = 7509")
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		checkResults(t, mustRun(qc, t, txgroup, sel),
 			`[{"a":7502,"id":"mb75435_2"},{"a":7509,"id":"mb75435_1"}]`, "transaction, after the mutation")
 		mustRun(qc, t, txgroup, del)

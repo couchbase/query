@@ -11,6 +11,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"math/rand"
 	"runtime"
@@ -1453,9 +1454,7 @@ func (this *ObjectField) GenerateValue() map[string]any {
 	obj := make(map[string]any, len(this.fields))
 	for i := range this.fields {
 		if fd := this.fields[i].GenerateValue(); fd != nil {
-			for k, v := range fd {
-				obj[k] = v
-			}
+			maps.Copy(obj, fd)
 		}
 	}
 	return map[string]any{this.name: obj}

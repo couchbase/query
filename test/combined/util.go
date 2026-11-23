@@ -126,7 +126,7 @@ func doNodePost(uri string, params map[string]any, body bool) (int, []byte, erro
 	req.SetBasicAuth(USER, PASSWORD)
 	http.DefaultClient.Timeout = _HTTP_TIMEOUT
 	var resp *http.Response
-	for retry := 0; retry < _RETRY_COUNT; retry++ {
+	for retry := range _RETRY_COUNT {
 		resp, err = http.DefaultClient.Do(req)
 		if err == nil || !isHttpConnError(err) {
 			break
@@ -186,7 +186,7 @@ func doQueryPost(uri string, data map[string]any, body bool) (int, []byte, error
 	req.SetBasicAuth(USER, PASSWORD)
 	http.DefaultClient.Timeout = _HTTP_TIMEOUT
 	var resp *http.Response
-	for retry := 0; retry < _RETRY_COUNT; retry++ {
+	for retry := range _RETRY_COUNT {
 		resp, err = http.DefaultClient.Do(req)
 		if err == nil || !isHttpConnError(err) {
 			break
@@ -227,7 +227,7 @@ func doNodePostJSON(uri string, data any) (int, []byte, error) {
 	req.SetBasicAuth(USER, PASSWORD)
 	http.DefaultClient.Timeout = _HTTP_TIMEOUT
 	var resp *http.Response
-	for retry := 0; retry < _RETRY_COUNT; retry++ {
+	for retry := range _RETRY_COUNT {
 		resp, err = http.DefaultClient.Do(req)
 		if err == nil || !isHttpConnError(err) {
 			break
@@ -348,7 +348,7 @@ func dropBucket(name string) error {
 	req.Header.Set("User-Agent", "Combined test")
 	req.SetBasicAuth(USER, PASSWORD)
 	http.DefaultClient.Timeout = _HTTP_TIMEOUT
-	for retry := 0; retry < _RETRY_COUNT; retry++ {
+	for retry := range _RETRY_COUNT {
 		resp, err = http.DefaultClient.Do(req)
 		if err == nil || !isHttpConnError(err) {
 			break
@@ -554,7 +554,7 @@ func importData(keyspace string, file string) error {
 	}
 	if err != nil {
 		logging.Errorf("cbimport %v", strings.Join(args, " "))
-		for _, s := range strings.Split(output, "\n") {
+		for s := range strings.SplitSeq(output, "\n") {
 			logging.Errorf(">   %v", s)
 		}
 		logging.Errorf(">   %v", err)
@@ -637,7 +637,7 @@ func executeSQLWithoutResults(stmt string, params map[string]any, logResults boo
 	_, body, err := doNodePost("/_p/query/query/service", params, logResults)
 	//resp, _, err := doQueryPost("/query/service", params, false)
 	if err == nil && logResults {
-		for _, l := range strings.Split(string(body), "\n") {
+		for l := range strings.SplitSeq(string(body), "\n") {
 			logging.Infof("> %v", l)
 		}
 	}
@@ -667,7 +667,7 @@ func executeSQLProcessingResults(stmt string, params map[string]any, processResu
 	req.SetBasicAuth(USER, PASSWORD)
 	http.DefaultClient.Timeout = _HTTP_TIMEOUT
 	var resp *http.Response
-	for retry := 0; retry < _RETRY_COUNT; retry++ {
+	for retry := range _RETRY_COUNT {
 		resp, err = http.DefaultClient.Do(req)
 		if err == nil || !isHttpConnError(err) {
 			break
@@ -711,7 +711,7 @@ func getPidOf(procName string) (int, error) {
 	}
 	if err != nil {
 		logging.Errorf("ps %v", strings.Join(args, " "))
-		for _, s := range strings.Split(output, "\n") {
+		for s := range strings.SplitSeq(output, "\n") {
 			logging.Errorf(">   %v", s)
 		}
 		logging.Errorf(">   %v", err)
@@ -868,7 +868,7 @@ func createZip(name string, contents ...string) error {
 	output := sb.String()
 	if err != nil {
 		logging.Errorf("/usr/bin/zip %v", strings.Join(args, " "))
-		for _, s := range strings.Split(output, "\n") {
+		for s := range strings.SplitSeq(output, "\n") {
 			logging.Errorf(">   %v", s)
 		}
 		logging.Errorf(">   %v", err)
@@ -887,7 +887,7 @@ func runCBCollectInfo() (string, error) {
 	output := sb.String()
 	if err != nil {
 		logging.Errorf("cbcollect_info %v", name)
-		for _, s := range strings.Split(output, "\n") {
+		for s := range strings.SplitSeq(output, "\n") {
 			logging.Errorf(">   %v", s)
 		}
 		logging.Errorf(">   %v", err)
@@ -929,7 +929,7 @@ func runCBQueryReportGen() (string, error) {
 	output := sb.String()
 	if err != nil {
 		logging.Errorf("Error generating report at %v using cbqueryreportgen", reportPath)
-		for _, s := range strings.Split(output, "\n") {
+		for s := range strings.SplitSeq(output, "\n") {
 			logging.Errorf(">   %v", s)
 		}
 		logging.Errorf(">   %v", err)

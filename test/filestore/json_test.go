@@ -13,6 +13,7 @@ import (
 	"github.com/couchbase/query/datastore"
 	"io/ioutil"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -156,14 +157,7 @@ func compareRoleLists(expected *[]datastore.Role, result *[]datastore.Role, t *t
 		return
 	}
 	for _, expRole := range *expected {
-		found := false
-		for _, resultRole := range *result {
-			if expRole == resultRole {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !slices.Contains(*result, expRole) {
 			t.Errorf("Result list does not contain expected role. Expected role %v, result list %v.", expRole, *result)
 		}
 	}

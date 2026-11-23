@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	go_er "errors"
 	"fmt"
-	"io/ioutil"
 	go_http "net/http"
 	"os"
 	"path/filepath"
@@ -684,7 +683,7 @@ func FtestCaseFile(fname string, prepared, explain bool, qc *MockServer, namespa
 	/* Reads the input file and returns its contents in the form
 	   of a byte array.
 	*/
-	b, err := ioutil.ReadFile(fname)
+	b, err := os.ReadFile(fname)
 	if err != nil {
 		errstring = go_er.New(fmt.Sprintf("ReadFile failed: %v", err))
 		return
@@ -715,10 +714,7 @@ func FtestCaseFile(fname string, prepared, explain bool, qc *MockServer, namespa
 		statements := strings.TrimSpace(v.(string))
 		// when statement starts with PREPARE or EXECUTE
 		// just run the statement as is
-		slen := len(statements)
-		if slen > 8 {
-			slen = 8
-		}
+		slen := min(len(statements), 8)
 		prefix := strings.ToLower(statements[0:slen])
 		if strings.HasPrefix(prefix, "prepare") || strings.HasPrefix(prefix, "execute") {
 			prepared = false

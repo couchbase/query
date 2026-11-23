@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand"
 	"strings"
 
@@ -90,9 +91,7 @@ func (this *Schema) generateData(w io.Writer) error {
 		doc["type"] = this.typ
 		for j := range this.fields {
 			if m := this.fields[j].GenerateValue(); m != nil {
-				for k, v := range m {
-					doc[k] = v
-				}
+				maps.Copy(doc, m)
 			}
 		}
 		b, err := json.Marshal(doc)
@@ -194,10 +193,7 @@ func (this *Schema) randomOrder(alias string) []string {
 	if rand.Intn(3) != 2 {
 		return nil
 	}
-	n := len(this.fields)
-	if n > 3 {
-		n = 3
-	}
+	n := min(len(this.fields), 3)
 	return this.randomFields(alias, n, false)
 }
 

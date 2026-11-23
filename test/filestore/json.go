@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	go_er "errors"
 	"fmt"
-	"io/ioutil"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -356,7 +355,7 @@ func FtestCaseFile(fname string, qc *MockServer, namespace string) (fin_stmt str
 	/* Reads the input file and returns its contents in the form
 	   of a byte array.
 	*/
-	b, err := ioutil.ReadFile(fname)
+	b, err := os.ReadFile(fname)
 	if err != nil {
 		errstring = go_er.New(fmt.Sprintf("ReadFile failed: %v", err))
 		return
