@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 
@@ -63,9 +64,7 @@ func (b *Bucket) AlterExternalCollection(cred cbauth.Creds, scope, name string, 
 		return err
 	}
 
-	for k, v := range nparams {
-		oParms[k] = v
-	}
+	maps.Copy(oParms, nparams)
 
 	_, err = extparams.GetCollectionObj(oParms)
 	if err != nil {

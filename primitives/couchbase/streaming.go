@@ -15,7 +15,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"net"
 	"net/http"
 	"net/url"
@@ -127,7 +126,7 @@ func (c *Client) processStream(baseURL *url.URL, path string, authHandler AuthHa
 
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		bod, _ := ioutil.ReadAll(io.LimitReader(res.Body, 512))
+		bod, _ := io.ReadAll(io.LimitReader(res.Body, 512))
 		return fmt.Errorf("HTTP error %v getting %q: %s",
 			res.Status, requestUrl, bod)
 	}
@@ -359,7 +358,7 @@ func (b *Bucket) UpdateBucket2(msgPrefix string, streamingFn StreamingFn) errors
 			res.Body.Close()
 			return errors.NewUpdaterEndpointNotFoundError(b.GetName())
 		} else if res.StatusCode != http.StatusOK {
-			bod, _ := ioutil.ReadAll(io.LimitReader(res.Body, 512))
+			bod, _ := io.ReadAll(io.LimitReader(res.Body, 512))
 			logging.Errorf("%s Status %v - %s", msgPrefix, res.StatusCode, bod)
 			res.Body.Close()
 			returnErr = errors.NewUpdaterFailedToConnectToHost(b.GetName(), res.StatusCode, bod)
@@ -603,7 +602,7 @@ func (p *Pool) UpdatePool2(msgPrefix string, streamingFn PoolStreamingFn) errors
 			res.Body.Close()
 			return errors.NewUpdaterEndpointNotFoundError("pool")
 		} else if res.StatusCode != http.StatusOK {
-			bod, _ := ioutil.ReadAll(io.LimitReader(res.Body, 512))
+			bod, _ := io.ReadAll(io.LimitReader(res.Body, 512))
 			logging.Errorf("%s Status %v - %s", msgPrefix, res.StatusCode, bod)
 			res.Body.Close()
 			returnErr = errors.NewUpdaterFailedToConnectToHost("pool", res.StatusCode, bod)

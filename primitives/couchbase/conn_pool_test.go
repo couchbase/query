@@ -65,7 +65,7 @@ func TestConnPool(t *testing.T) {
 
 	// build some connections
 
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		sc, err := cp.Get()
 		if err != nil {
 			t.Fatalf("Error getting connection from pool: %v", err)
@@ -91,7 +91,7 @@ func TestConnPool(t *testing.T) {
 	// Try again.
 	matched := 0
 	grabbed := []*memcached.Client{}
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		sc, err := cp.Get()
 		if err != nil {
 			t.Fatalf("Error getting connection from pool: %v", err)
@@ -464,7 +464,7 @@ func TestConnPoolParkedKeepAlive(t *testing.T) {
 		cp.mkConn = testMkConn
 
 		var conns []*memcached.Client
-		for i := 0; i < 3; i++ {
+		for range 3 {
 			c, err := cp.Get()
 			if err != nil {
 				t.Fatal(err)
@@ -527,7 +527,7 @@ func TestConnPoolParkedKeepAlive(t *testing.T) {
 		if len(cp.connections) != 3 {
 			t.Fatalf("closer %v: expected 3 parked connections, got %v", closer, len(cp.connections))
 		}
-		for i := 0; i < 3; i++ {
+		for range 3 {
 			c, err := cp.Get()
 			if err != nil {
 				t.Fatal(err)

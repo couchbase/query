@@ -19,11 +19,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/ioutil"
+	"maps"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -449,12 +451,7 @@ func (b *Bucket) DurabilityPossible() bool {
 }
 
 func (b *Bucket) HasCapability(cap string) bool {
-	for _, c := range b.Capabilities {
-		if c == cap {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(b.Capabilities, cap)
 }
 
 func (b *Bucket) IsClosed() bool {
@@ -843,9 +840,7 @@ func (b *Bucket) CreateCollection(cred cbauth.Creds, scope, collection, catalog,
 
 	// Regular collection - create via ns_server
 	args := map[string]any{"name": collection}
-	for k, v := range params {
-		args[k] = v
-	}
+	maps.Copy(args, params)
 	return client.parsePostURLResponseTerse("/pools/default/buckets/"+uriAdj(b.Name)+"/scopes/"+uriAdj(scope)+"/collections",
 		cred, args, nil, ctx)
 }
@@ -964,7 +959,7 @@ func ClientConfigForX509(caFile, certFile, keyFile string, passphrase []byte) (*
 	caCertPool := x509.NewCertPool()
 	if caFile != "" {
 		// Read that value in
-		caCert, err1 = ioutil.ReadFile(caFile)
+		caCert, err1 = os.ReadFile(caFile)
 		if err1 != nil {
 			return nil, fmt.Errorf(" Error in reading cacert file, err: %v", err1)
 		}
@@ -1126,7 +1121,7 @@ func doOutputAPI(
 	defer res.Body.Close()
 	// 200 - ok, 202 - accepted (asynchronously)
 	if res.StatusCode != 200 && res.StatusCode != 202 {
-		bod, _ := ioutil.ReadAll(io.LimitReader(res.Body, 512))
+		bod, _ := io.ReadAll(io.LimitReader(res.Body, 512))
 		if terse {
 			var outBuf any
 
@@ -1213,7 +1208,7 @@ func queryRestAPI(
 
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		bod, _ := ioutil.ReadAll(io.LimitReader(res.Body, 512))
+		bod, _ := io.ReadAll(io.LimitReader(res.Body, 512))
 		if terse {
 			var outBuf any
 
@@ -1321,7 +1316,7 @@ func (c *Client) doURLRequestJSON(verb, path string, cred cbauth.Creds, params m
 	defer res.Body.Close()
 
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		bod, _ := ioutil.ReadAll(io.LimitReader(res.Body, 512))
+		bod, _ := io.ReadAll(io.LimitReader(res.Body, 512))
 		var outBuf any
 		if json.Unmarshal(bod, &outBuf) == nil && outBuf != nil {
 			if errText, ok := outBuf.(string); ok {
@@ -1392,7 +1387,7 @@ func (c *Client) InitTLS(caFile, certFile, keyFile string, disableNonSSLPorts bo
 	if len(caFile) > 0 {
 		certFile = caFile
 	}
-	serverCert, err := ioutil.ReadFile(certFile)
+	serverCert, err := os.ReadFile(certFile)
 	if err != nil {
 		return err
 	}
@@ -2233,7 +2228,7 @@ func CreateSystemBucketIfNotExists(c *Client, p *Pool, name string) error {
 		// intended limit for a slow (magma) bucket creation
 		maxRetry := 8
 		interval := 100 * time.Millisecond
-		for i := 0; i < maxRetry; i++ {
+		for range maxRetry {
 			time.Sleep(interval)
 			interval *= 2
 
@@ -2310,7 +2305,7 @@ func InvokeEndpointWithRetry(url string, u string, p string, cmd string, ctype s
 		resp, err := client.Do(req)
 		if err == nil && resp != nil {
 			if resp.StatusCode == 200 {
-				body, err := ioutil.ReadAll(resp.Body)
+				body, err := io.ReadAll(resp.Body)
 				resp.Body.Close()
 				if err != nil {
 					return nil, err
@@ -2334,7 +2329,7 @@ func InvokeEndpointWithRetry(url string, u string, p string, cmd string, ctype s
 		}
 		if resp != nil && resp.Body != nil {
 			if resp.StatusCode != 200 {
-				body, err := ioutil.ReadAll(resp.Body)
+				body, err := io.ReadAll(resp.Body)
 				if err == nil {
 					extra = string(body)
 				}

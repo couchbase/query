@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/couchbase/cbauth"
 	"github.com/couchbase/query/auth"
@@ -248,37 +249,42 @@ func (c *Client) PutGroupInfo(cred cbauth.Creds, g *Group, ctx context.Context) 
 	if g.Desc != string([]byte{0}) {
 		params["description"] = g.Desc
 	}
-	var s string
-	first := true
-	for i := 0; i < len(g.Roles); i++ {
-		if !first {
-			s += ","
+	var s strings.Builder
+	for i, r := range g.Roles {
+		if i > 0 {
+			s.WriteByte(',')
 		}
-		s += g.Roles[i].Role
-		switch g.Roles[i].SourceType {
+		s.WriteString(r.Role)
+		switch r.SourceType {
 		case auth.SOURCE_CATALOG:
-			if g.Roles[i].CatalogName != "" {
-				s += "[" + g.Roles[i].CatalogName + "]"
+			if r.CatalogName != "" {
+				s.WriteByte('[')
+				s.WriteString(r.CatalogName)
+				s.WriteByte(']')
 			}
 		case auth.SOURCE_CREDENTIALSTORE:
-			if g.Roles[i].CredentialId != "" {
-				s += "[" + g.Roles[i].CredentialId + "]"
+			if r.CredentialId != "" {
+				s.WriteByte('[')
+				s.WriteString(r.CredentialId)
+				s.WriteByte(']')
 			}
 		default: // keyspace
-			if g.Roles[i].BucketName != "" {
-				s += "[" + g.Roles[i].BucketName
-				if g.Roles[i].ScopeName != "" && g.Roles[i].ScopeName != "*" {
-					s += ":" + g.Roles[i].ScopeName
-					if g.Roles[i].CollectionName != "" && g.Roles[i].CollectionName != "*" {
-						s += ":" + g.Roles[i].CollectionName
+			if r.BucketName != "" {
+				s.WriteByte('[')
+				s.WriteString(r.BucketName)
+				if r.ScopeName != "" && r.ScopeName != "*" {
+					s.WriteByte(':')
+					s.WriteString(r.ScopeName)
+					if r.CollectionName != "" && r.CollectionName != "*" {
+						s.WriteByte(':')
+						s.WriteString(r.CollectionName)
 					}
 				}
-				s += "]"
+				s.WriteByte(']')
 			}
 		}
-		first = false
 	}
-	params["roles"] = s
+	params["roles"] = s.String()
 	target := fmt.Sprintf("/settings/rbac/groups/%s", g.Id)
 	var ret string // PUT returns an empty string. We ignore it.
 	err := c.parsePutURLResponseTerse(target, cred, params, &ret, ctx)

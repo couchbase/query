@@ -480,7 +480,7 @@ func TestCancelQueuedScansOpenScans(t *testing.T) {
 	done := make(chan bool)
 	go func() {
 		defer close(done)
-		for i := 0; i < 2000; i++ {
+		for range 2000 {
 			ss, other := &seqScan{}, &seqScan{}
 			q.addScan(&vbRangeScan{scan: ss, b: b, vb: 1, uuid: []byte{1}, uuidNode: "n0:11210"})
 			q.addScan(&vbRangeScan{scan: ss, b: b, vb: 2}) // nothing open
@@ -571,7 +571,7 @@ func TestQueueCancelQueueRemoved(t *testing.T) {
 		}
 	}()
 	b := &Bucket{Name: "b1"}
-	for i := 0; i < 2000; i++ {
+	for range 2000 {
 		_RSW.queueCancel(&vbRangeScan{b: b, vb: 1}, []byte{1}, "n0:11210")
 	}
 	close(stop)

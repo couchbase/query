@@ -357,14 +357,12 @@ func TestBucketConnPoolConcurrent(t *testing.T) {
 	b := Bucket{}
 
 	wg := sync.WaitGroup{}
-	for i := 0; i < 16; i++ {
-		wg.Add(1)
-		go func() {
-			for i := 0; i < 100; i++ {
+	for range 16 {
+		wg.Go(func() {
+			for range 100 {
 				b.replaceConnPools([]*connectionPool{})
 			}
-			wg.Done()
-		}()
+		})
 	}
 	wg.Wait()
 }
@@ -477,16 +475,14 @@ func TestMarkDownConcurrent(t *testing.T) {
 
 	var reported atomic.Int32
 	wg := sync.WaitGroup{}
-	for i := 0; i < 16; i++ {
-		wg.Add(1)
-		go func() {
-			for j := 0; j < 100; j++ {
+	for range 16 {
+		wg.Go(func() {
+			for range 100 {
 				reported.Add(int32(len(vbm.MarkDown(0, 1))))
 				vbm.IsDown(0)
 				vbm.IsDown(1)
 			}
-			wg.Done()
-		}()
+		})
 	}
 	wg.Wait()
 	if r := reported.Load(); r != 1 {
@@ -528,7 +524,7 @@ func TestMarkDownMarshalConcurrent(t *testing.T) {
 	b := newDownNodesTestBucket(vbm)
 	var wg sync.WaitGroup
 	start := make(chan struct{})
-	for i := 0; i < 8; i++ {
+	for range 8 {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()

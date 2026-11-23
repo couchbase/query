@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 
 	"github.com/couchbase/cbauth"
 	"github.com/couchbase/query/extparams"
@@ -41,9 +42,7 @@ func (c *Client) AlterCatalog(cred cbauth.Creds, name string, params map[string]
 		return err
 	}
 
-	for k, v := range nparams {
-		oParms[k] = v
-	}
+	maps.Copy(oParms, nparams)
 
 	_, err = extparams.GetCatalogObj(oParms)
 	if err != nil {

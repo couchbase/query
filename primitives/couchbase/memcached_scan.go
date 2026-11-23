@@ -21,6 +21,7 @@ import (
 	"math/rand"
 	"os"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -618,14 +619,7 @@ func (this *seqScan) coordinator(b *Bucket, scanTimeout time.Duration) {
 			minCC := 1024
 			nodes := b.Nodes()
 			for _, n := range nodes {
-				found := false
-				for _, s := range n.Services {
-					if s == "kv" {
-						found = true
-						break
-					}
-				}
-				if !found {
+				if !slices.Contains(n.Services, "kv") {
 					continue
 				}
 				sc++
@@ -739,7 +733,7 @@ func (this *seqScan) coordinator(b *Bucket, scanTimeout time.Duration) {
 			sampleSize += int(math.Ceil(float64(sampleSize) * 0.2153 * math.Pow(float64(sampleSize), -0.398)))
 			returnLimit = int64(sampleSize * len(vblist))
 		}
-		for vb := 0; vb < len(vblist); vb++ {
+		for vb := range vblist {
 			server := 0
 			if len(vblist[vb]) > 0 {
 				// first server (>=0) that's in the list
@@ -907,12 +901,9 @@ processing:
 					}
 					if !this.withDocs {
 						for start < len(vbscan.keys) {
-							batch := len(vbscan.keys) - start
-							if batch > this.pipelineSize {
-								batch = this.pipelineSize
-							}
+							batch := min(len(vbscan.keys)-start, this.pipelineSize)
 							keys := make([]string, 0, batch)
-							for i := 0; i < batch; i++ {
+							for i := range batch {
 								keys = append(keys, string(vbscan.current()))
 								if !vbscan.advance() {
 									if i+1 < batch {
@@ -932,12 +923,9 @@ processing:
 						}
 					} else {
 						for start < len(vbscan.keys) {
-							batch := len(vbscan.keys) - start
-							if batch > this.pipelineSize {
-								batch = this.pipelineSize
-							}
+							batch := min(len(vbscan.keys)-start, this.pipelineSize)
 							docs := make([]value.AnnotatedValue, 0, batch)
-							for i := 0; i < batch; i++ {
+							for i := range batch {
 								cur := vbscan.current()
 								n := binary.BigEndian.Uint16(cur) + 2
 								key := string(cur[2:n]) // string cast ensures duplication
@@ -2666,7 +2654,7 @@ func (this *kvCanceller) connect(b *Bucket, node string) (cancelFailScope, error
 	// range scans on replica vbuckets), and stays on the node until it completes, is cancelled or expires
 	// (node is the server list name, so that the pool is found if TLS was turned on or off since)
 	var err error
-	for retry := 0; retry < 2; retry++ {
+	for range 2 {
 		pool := b.getConnPoolByServer(node)
 		if pool == nil {
 			// the node no longer holds the bucket, so there is nothing to cancel
@@ -3074,7 +3062,7 @@ func uuidAsString(uuid []byte) string {
 }
 
 func getXattrValLen(raw []byte) int {
-	for i := 0; i < len(raw); i++ {
+	for i := range raw {
 		if raw[i] == 0 {
 			return i
 		}

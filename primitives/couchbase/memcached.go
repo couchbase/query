@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand"
 	"runtime"
 	"strconv"
@@ -677,7 +678,7 @@ func getStatsParallelFunc(fn func(key, val []byte), sn string, b *Bucket, offset
 	var conn *memcached.Client
 	var err error
 	backOffRetries := b.backOffRetries()
-	for i := 0; i < backOffRetries; i++ {
+	for i := range backOffRetries {
 		pool := b.getConnPool(offset)
 		conn, err = pool.Get()
 
@@ -1096,11 +1097,11 @@ func InitBulkGet() {
 
 	_VB_BULK_GET_CHANNELS = make([]chan *vbBulkGet, _NUM_CHANNELS)
 
-	for i := 0; i < _NUM_CHANNELS; i++ {
+	for i := range _NUM_CHANNELS {
 		channel := make(chan *vbBulkGet, 16*1024*_NUM_CHANNEL_WORKERS)
 		_VB_BULK_GET_CHANNELS[i] = channel
 
-		for j := 0; j < _NUM_CHANNEL_WORKERS; j++ {
+		for range _NUM_CHANNEL_WORKERS {
 			go vbBulkGetWorker(channel)
 		}
 	}
@@ -1370,9 +1371,7 @@ func (b *Bucket) getBulk(keys []string, active func() bool, reqDeadline time.Tim
 			continue
 		}
 
-		for k, v := range m {
-			rv[k] = v
-		}
+		maps.Copy(rv, m)
 		_STRING_MCRESPONSE_POOL.Put(m)
 	}
 
