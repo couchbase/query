@@ -36,6 +36,7 @@ package knowledge
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -322,9 +323,7 @@ func CreateKnowledge(path *algebra.Path, name string, val string, replace bool) 
 			return nil, errors.NewKnowledgeError(errors.E_KNOWLEDGE_ALREADY_EXISTS, name)
 		}
 		entries := make(map[string]any, len(existing)+1)
-		for k, v := range existing {
-			entries[k] = v
-		}
+		maps.Copy(entries, existing)
 		entries[name] = val
 		if len(entries) > MaxHintsPerKeyspace {
 			return nil, errors.NewKnowledgeError(errors.E_KNOWLEDGE_LIMIT_EXCEEDED,
@@ -356,9 +355,7 @@ func CreateKnowledgeBulk(path *algebra.Path, entries map[string]string, replace 
 			}
 		}
 		merged := make(map[string]any, len(existing)+len(entries))
-		for k, v := range existing {
-			merged[k] = v
-		}
+		maps.Copy(merged, existing)
 		for name, val := range entries {
 			merged[name] = val
 		}
@@ -458,9 +455,7 @@ func dropNamedEntries(b datastore.Keyspace, key string, path *algebra.Path, name
 		}
 
 		remaining := make(map[string]any, len(existing))
-		for k, v := range existing {
-			remaining[k] = v
-		}
+		maps.Copy(remaining, existing)
 		for _, name := range names {
 			delete(remaining, name)
 		}
@@ -493,11 +488,11 @@ func dropNamedEntries(b datastore.Keyspace, key string, path *algebra.Path, name
 // never itself contain "::", but name is a user-supplied (possibly back-tick-quoted) identifier
 // that can - so the first occurrence is always the real delimiter, even if the name has one too.
 func splitExtKey(key string) (string, string, bool) {
-	i := strings.Index(key, "::")
-	if i < 0 {
+	before, after, ok := strings.Cut(key, "::")
+	if !ok {
 		return "", "", false
 	}
-	return key[:i], key[i+2:], true
+	return before, after, true
 }
 
 func rowFor(path *algebra.Path, name string, val value.Value) value.AnnotatedValue {
@@ -925,9 +920,7 @@ func BackupEntries(namespace, bucket string, filter func([]string) bool) ([]any,
 		}
 
 		entries := make(map[string]any, len(fields))
-		for name, v := range fields {
-			entries[name] = v
-		}
+		maps.Copy(entries, fields)
 		rv = append(rv, map[string]any{
 			"identity":  algebra.PathFromParts(path...),
 			"knowledge": entries,

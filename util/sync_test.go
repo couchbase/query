@@ -30,7 +30,7 @@ func newDrainedTestPool(t *testing.T) *FastPool {
 	t.Cleanup(p.Close)
 
 	// fill the pool above the high water mark
-	for i := 0; i < _POOL_SIZE; i++ {
+	for range _POOL_SIZE {
 		p.Put(new(int))
 	}
 	if n := atomic.LoadInt32(&p.useCount); n <= p.high {

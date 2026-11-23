@@ -329,7 +329,7 @@ func ProcessDirectRequest(cfg *NaturalConfig, nlquery, nlHint string, elems []*a
 		retrytime := util.Now()
 		prompt = directBuildRetryPrompt(prompt, content, parseErr, true)
 		var retryErr error
-		for i := 0; i < maxCorrectionRetries; i++ {
+		for i := range maxCorrectionRetries {
 			var fatalErr errors.Error
 			content, stmt, nlAlgebraStmt, fatalErr, retryErr = directRetryRequest(cfg, prompt, context, record, nloutputOpt, explain, advise, tokens)
 			if fatalErr != nil {
@@ -588,7 +588,7 @@ func ProcessDirectConversationalRequest(cfg *NaturalConfig, nlquery, nlHint stri
 		retrytime := util.Now()
 		prompt = directBuildRetryPrompt(prompt, content, parseErr, true)
 		var retryErr error
-		for i := 0; i < maxCorrectionRetries; i++ {
+		for i := range maxCorrectionRetries {
 			var fatalErr errors.Error
 			content, stmt, nlAlgebraStmt, fatalErr, retryErr = directRetryRequest(cfg, prompt, context, record, nloutputOpt, explain, advise, tokens)
 			if fatalErr != nil {

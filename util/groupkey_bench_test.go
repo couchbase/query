@@ -36,7 +36,7 @@ func oldPut(p *MapPool[string, any], s map[string]any) {
 func groupKeyOld() string {
 	kvs := oldPool.GetCapped(_NKEYS)
 	defer oldPut(oldPool, kvs)
-	for i := 0; i < _NKEYS; i++ {
+	for i := range _NKEYS {
 		kvs[strconv.Itoa(i)] = benchVals[i]
 	}
 	b, _ := json.Marshal(kvs)
@@ -46,7 +46,7 @@ func groupKeyOld() string {
 func groupKeyNew() string {
 	kvs := newPool.GetCapped(_NKEYS)
 	defer newPool.Put(kvs)
-	for i := 0; i < _NKEYS; i++ {
+	for i := range _NKEYS {
 		kvs[strconv.Itoa(i)] = benchVals[i]
 	}
 	b, _ := json.Marshal(kvs)

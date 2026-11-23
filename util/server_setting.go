@@ -10,6 +10,7 @@ package util
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -160,9 +161,7 @@ func DescribeChangedFeatures(prev uint64, new uint64) string {
 		flags = append(flags, f)
 	}
 
-	sort.Slice(flags, func(i, j int) bool {
-		return flags[i] < flags[j]
-	})
+	slices.Sort(flags)
 
 	for _, flag := range flags {
 		feat := _N1QL_Features[flag]

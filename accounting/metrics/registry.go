@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"sync"
 )
@@ -125,9 +126,7 @@ func (r *StandardRegistry) registered() map[string]any {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 	metrics := make(map[string]any, len(r.metrics))
-	for name, i := range r.metrics {
-		metrics[name] = i
-	}
+	maps.Copy(metrics, r.metrics)
 	return metrics
 }
 

@@ -129,7 +129,7 @@ func TestModerateStandIn(t *testing.T) {
 
 	// the next executions use the new plan: the cached plan is neither verified nor re-planned
 	verifies := h.verifies
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		prepared, err = get(settings.PS_ERROR_MODERATE)
 		check("next execution", prepared, err, standInPlan, 1)
 	}
@@ -472,7 +472,7 @@ func TestPartialVerification(t *testing.T) {
 			return getPrepared(name, "", nil, OPT_VERIFY, nil, settings.PS_MODE_PREPARED_ONLY, policy, nil,
 				datastore.UNBOUNDED)
 		}
-		for i := 0; i < 2; i++ {
+		for i := range 2 {
 			prepared, err := get()
 			if prepared == cached {
 				t.Errorf("%v, execution %d: the cached plan that can not be used is used", policy, i)

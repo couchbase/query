@@ -260,7 +260,7 @@ func doProviderRequest(reqCtx context.Context, endpoint string, payload []byte, 
 	}
 
 	backoff := _COMPLETIONS_REQ_BACKOFF_INIT
-	for attempt := 0; attempt < _COMPLETIONS_REQ_RETRY; attempt++ {
+	for attempt := range _COMPLETIONS_REQ_RETRY {
 		req, e := http.NewRequestWithContext(reqCtx, "POST", endpoint, bytes.NewBuffer(payload))
 		if e != nil {
 			return nil, errors.NewNaturalLanguageRequestError(errors.E_NL_DIRECT_CREATE_REQ, endpoint, e)

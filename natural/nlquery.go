@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -117,7 +118,7 @@ func init() {
 		maxwaiters: maxWaiters,
 	}
 
-	for i := 0; i < maxconcurrency; i++ {
+	for range maxconcurrency {
 		nlreqThrottler.nlgate() <- true
 	}
 
@@ -1017,12 +1018,9 @@ func capSampleValue(v any) any {
 		}
 		return t[:end]
 	case []any:
-		n := len(t)
-		if n > _MAX_SAMPLE_ARRAY_LEN {
-			n = _MAX_SAMPLE_ARRAY_LEN
-		}
+		n := min(len(t), _MAX_SAMPLE_ARRAY_LEN)
 		capped := make([]any, n)
-		for i := 0; i < n; i++ {
+		for i := range n {
 			capped[i] = capSampleValue(t[i])
 		}
 		return capped
@@ -1264,9 +1262,7 @@ func collectFields(schema value.Value, includeSamples bool) (typeNode *schemaFie
 			if sampleNode.Samples == nil {
 				sampleNode.Samples = scalar
 			} else {
-				for k, v := range scalar {
-					sampleNode.Samples[k] = v
-				}
+				maps.Copy(sampleNode.Samples, scalar)
 			}
 		}
 	}
@@ -1295,9 +1291,7 @@ func collectSchemaFromInfer(schema map[string]*schemaField, inferSchema value.Va
 	}
 
 	types, samples := collectProperties(prop, includeSamples, func(name string) bool { return name == "~meta" })
-	for name, node := range types {
-		schema[name] = node
-	}
+	maps.Copy(schema, types)
 
 	return schema, samples
 }

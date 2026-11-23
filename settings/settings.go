@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 
@@ -405,9 +406,7 @@ func (this *querySettings) getAllSettings() map[string]any {
 		switch setting := v.(type) {
 		case map[string]any:
 			vmap := make(map[string]any, len(setting))
-			for kk, vv := range setting {
-				vmap[kk] = vv
-			}
+			maps.Copy(vmap, setting)
 			allSettings[k] = vmap
 		case bool, string, int64, float64, int32, float32, int, uint, uint32, uint64, uintptr:
 			allSettings[k] = setting
@@ -435,9 +434,7 @@ func (this *querySettings) getSetting(name string) any {
 		switch setting := setting.(type) {
 		case map[string]any:
 			vmap := make(map[string]any, len(setting))
-			for k, v := range setting {
-				vmap[k] = v
-			}
+			maps.Copy(vmap, setting)
 			rv = vmap
 		case bool, string, int64, float64, int32, float32, int, uint, uint32, uint64, uintptr:
 			rv = setting

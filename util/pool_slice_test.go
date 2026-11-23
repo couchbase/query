@@ -34,7 +34,7 @@ func TestSlicePoolDeferredPut(t *testing.T) {
 	func() {
 		s := pool.Get()
 		defer pool.Put(s)
-		for i := 0; i < _TEST_POOL_SIZE; i++ {
+		for i := range _TEST_POOL_SIZE {
 			v := i
 			s = append(s, &v)
 		}
@@ -51,7 +51,7 @@ func TestSlicePoolDeferredPutAfterGrowth(t *testing.T) {
 	func() {
 		s := pool.Get()
 		defer pool.Put(s)
-		for i := 0; i < 2*_TEST_POOL_SIZE; i++ {
+		for i := range 2 * _TEST_POOL_SIZE {
 			v := i
 			s = append(s, &v)
 		}
@@ -64,7 +64,7 @@ func TestSlicePoolPut(t *testing.T) {
 	pool := NewSlicePool[*int](_TEST_POOL_SIZE)
 
 	s := pool.Get()
-	for i := 0; i < _TEST_POOL_SIZE; i++ {
+	for i := range _TEST_POOL_SIZE {
 		v := i
 		s = append(s, &v)
 	}

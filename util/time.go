@@ -81,7 +81,7 @@ func ResyncTime() {
 	// monotonic clock readings
 	var b int64
 	gap := int64(math.MaxInt64)
-	for i := 0; i < _RESYNC_SAMPLES; i++ {
+	for range _RESYNC_SAMPLES {
 		m1 := nanotime()
 		w := time.Now().UnixNano()
 		m2 := nanotime()

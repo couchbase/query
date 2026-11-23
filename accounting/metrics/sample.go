@@ -60,10 +60,7 @@ type ExpDecaySample struct {
 // NewExpDecaySample constructs a new exponentially-decaying sample with the
 // given reservoir size and alpha.
 func NewExpDecaySample(reservoirSize int, alpha float64) Sample {
-	rSz := reservoirSize / _RESERVOIRS
-	if rSz < _MIN_RESERVOIR_SIZE {
-		rSz = _MIN_RESERVOIR_SIZE
-	}
+	rSz := max(reservoirSize/_RESERVOIRS, _MIN_RESERVOIR_SIZE)
 	if rSz*_RESERVOIRS != reservoirSize {
 		rSz++
 		reservoirSize = rSz * _RESERVOIRS

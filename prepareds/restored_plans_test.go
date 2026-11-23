@@ -9,6 +9,7 @@
 package prepareds
 
 import (
+	"maps"
 	"sync/atomic"
 	"testing"
 
@@ -121,15 +122,9 @@ func savePlanLoadState() planLoadSnapshot {
 		standIns: make(map[string]*standIn, len(planLoad.standIns)),
 		saved:    make(map[string]bool, len(planLoad.saved)),
 	}
-	for k, v := range planLoad.unloaded {
-		rv.unloaded[k] = v
-	}
-	for k, v := range planLoad.standIns {
-		rv.standIns[k] = v
-	}
-	for k, v := range planLoad.saved {
-		rv.saved[k] = v
-	}
+	maps.Copy(rv.unloaded, planLoad.unloaded)
+	maps.Copy(rv.standIns, planLoad.standIns)
+	maps.Copy(rv.saved, planLoad.saved)
 	return rv
 }
 

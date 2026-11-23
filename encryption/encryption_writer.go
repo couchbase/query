@@ -484,10 +484,7 @@ func (this *cbefEncryptor) Write(data []byte) (int, error) {
 		available := this.plaintextLimit - this.writePos
 
 		// Number of bytes to copy from input data to buffer
-		copied := len(data) - dataPos
-		if copied > available {
-			copied = available
-		}
+		copied := min(len(data)-dataPos, available)
 
 		// Copy the data to the buffer
 		if copied > 0 {

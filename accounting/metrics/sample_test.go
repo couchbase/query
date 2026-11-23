@@ -22,7 +22,7 @@ func BenchmarkExpDecaySample1028(b *testing.B) {
 func TestExpDecaySample10(t *testing.T) {
 	s := NewExpDecaySample(104, 0.99)
 	setSeed(s)
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		s.Update(int64(i))
 	}
 	if size := s.Count(); 10 != size {
@@ -44,7 +44,7 @@ func TestExpDecaySample10(t *testing.T) {
 func TestExpDecaySample100(t *testing.T) {
 	s := NewExpDecaySample(1000, 0.01)
 	setSeed(s)
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		s.Update(int64(i))
 	}
 	if size := s.Count(); 100 != size {
@@ -66,7 +66,7 @@ func TestExpDecaySample100(t *testing.T) {
 func TestExpDecaySample1000(t *testing.T) {
 	s := NewExpDecaySample(104, 0.99)
 	setSeed(s)
-	for i := 0; i < 1000; i++ {
+	for i := range 1000 {
 		s.Update(int64(i))
 	}
 	if size := s.Count(); 1000 != size {
@@ -92,16 +92,16 @@ func TestExpDecaySample1000(t *testing.T) {
 func TestExpDecaySampleNanosecondRegression(t *testing.T) {
 	s := NewExpDecaySample(100, 0.99)
 	setSeed(s)
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		s.Update(10)
 	}
 	time.Sleep(1 * time.Millisecond)
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		s.Update(20)
 	}
 	v := s.Values()
 	avg := float64(0)
-	for i := 0; i < len(v); i++ {
+	for i := range v {
 		avg += float64(v[i])
 	}
 	avg /= float64(len(v))

@@ -94,7 +94,7 @@ func TestCache(t *testing.T) {
 		t.Errorf("Foreach test: expected %v elements, got %v", sz, s)
 	}
 
-	for i := 0; i < sz; i++ {
+	for i := range sz {
 		iName, err := strconv.Atoi(n[i])
 
 		if err != nil || iName < 1 || iName > 50 {

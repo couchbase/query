@@ -181,7 +181,7 @@ func (this *NodeEncryptionManager) getInUseKeys(qdt encryption.KeyDataType) ([]s
 			keysInUse = make(map[string]bool, len(encryptorKeys)+1)
 		}
 
-		for i := 0; i < len(encryptorKeys); i++ {
+		for i := range encryptorKeys {
 			keysInUse[encryptorKeys[i]] = true
 		}
 	}

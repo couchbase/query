@@ -11,6 +11,7 @@
 package accounting_gm
 
 import (
+	"maps"
 	"runtime"
 	"sync"
 	"time"
@@ -180,9 +181,7 @@ func (g *gometricsAccountingStore) Vitals(backward bool, style util.DurationStyl
 	tc, th := util.TempStats()
 	rv["temp.usage"] = tc
 	rv["temp.hwm"] = th
-	for n, v := range g.vitals {
-		rv[n] = v
-	}
+	maps.Copy(rv, g.vitals)
 	g.Unlock()
 	ffdc.Stats("ffdc.", rv, false)
 	server.RequestsFileStreamStats(rv)

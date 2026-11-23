@@ -49,7 +49,7 @@ func TestHashTable(t *testing.T) {
 	htab := NewHashTable(HASH_TABLE_FOR_HASH_JOIN, -1.0, 1)
 
 	// insert values into hash table
-	for i := 0; i < 4096; i++ {
+	for i := range 4096 {
 		if (i & 0xfff) == 0 {
 			dup = 25
 		} else if (i & 0xff) == 0 {

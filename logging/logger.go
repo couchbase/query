@@ -657,17 +657,19 @@ func debugFilterString() string {
 	loggerMutex.RLock()
 	df := debugFilter
 	loggerMutex.RUnlock()
-	s := ":"
+	var s strings.Builder
+	s.WriteByte(':')
 	for _, f := range df {
 		p := f.re.String()
 		if f.exclude {
-			s += "-"
+			s.WriteByte('-')
 		} else if p[0] == '-' {
 			p = "\\" + p
 		}
-		s += p + ";"
+		s.WriteString(p)
+		s.WriteByte(';')
 	}
-	return s[:len(s)-1]
+	return s.String()[:s.Len()-1]
 }
 
 func LogLevelString() string {

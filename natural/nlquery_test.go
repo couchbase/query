@@ -489,7 +489,7 @@ func TestCollectFields_HeterogeneousArraySamplesAttachToFieldItself(t *testing.T
 func TestCollectFields_ArraySamplesAreCapped(t *testing.T) {
 	longString := strings.Repeat("x", _MAX_SAMPLE_STRING_LEN+10)
 	manyElems := []any{}
-	for i := 0; i < _MAX_SAMPLE_ARRAY_LEN+3; i++ {
+	for range _MAX_SAMPLE_ARRAY_LEN + 3 {
 		manyElems = append(manyElems, map[string]any{"comment": longString})
 	}
 	infer := inferValue(map[string]any{

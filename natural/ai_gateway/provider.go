@@ -274,8 +274,8 @@ func (*openAIProvider) moderationsEndpoint(chatEndpoint string) string {
 	if chatEndpoint == "" {
 		return _OPENAI_MODERATIONS_ENDPOINT
 	}
-	if strings.HasSuffix(chatEndpoint, "/chat/completions") {
-		return strings.TrimSuffix(chatEndpoint, "/chat/completions") + "/moderations"
+	if before, ok := strings.CutSuffix(chatEndpoint, "/chat/completions"); ok {
+		return before + "/moderations"
 	}
 	return ""
 }
@@ -640,8 +640,7 @@ func isRetriableError(err error) bool {
 	if err == nil {
 		return false
 	}
-	var apiErr smithy.APIError
-	if stderrors.As(err, &apiErr) {
+	if apiErr, ok := stderrors.AsType[smithy.APIError](err); ok {
 		switch apiErr.ErrorCode() {
 		case "ThrottlingException", "ServiceUnavailableException",
 			"InternalServerException", "ModelTimeoutException":
@@ -659,8 +658,7 @@ func isRetriableError(err error) bool {
 // not tell them apart and AWS's English message text is not a stable contract,
 // so AWS's message, which names the actual problem, is relayed as is.
 func mapBedrockError(err error) errors.Error {
-	var apiErr smithy.APIError
-	if stderrors.As(err, &apiErr) {
+	if apiErr, ok := stderrors.AsType[smithy.APIError](err); ok {
 		switch apiErr.ErrorCode() {
 		case "ThrottlingException":
 			return errors.NewNaturalLanguageRequestError(errors.E_NL_CHATCOMPLETIONS_REQ_FAILED,

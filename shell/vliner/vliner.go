@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -1479,10 +1480,7 @@ mainLoop:
 				pos = 0
 			case 'G':
 				if moved {
-					pos = len(line) - 1
-					if 0 > pos {
-						pos = 0
-					}
+					pos = max(0, len(line)-1)
 					desiredCol = -1
 				} else {
 					if 0 == len(s.history) {
@@ -2094,20 +2092,14 @@ mainLoop:
 		case 2: // Ctrl+B
 			if s.isMultiLine(line) {
 				startPos = pos
-				end := len(line) - 1
-				if 0 > end {
-					end = 0
-				}
+				end := max(0, len(line)-1)
 				pos = s.termPageUp(pos, end)
 				moved = true
 			}
 		case 6: // Ctrl+F
 			if s.isMultiLine(line) {
 				startPos = pos
-				end := len(line) - 1
-				if 0 > end {
-					end = 0
-				}
+				end := max(0, len(line)-1)
 				pos = s.termPageDown(pos, end)
 				moved = true
 			}
@@ -2608,10 +2600,7 @@ mainLoop:
 				}
 			} else {
 				if pos >= len(line) {
-					pos = len(line) - 1
-					if 0 > pos {
-						pos = 0
-					}
+					pos = max(0, len(line)-1)
 				}
 				if 0 < pos && '\n' == line[pos] && '\n' != line[pos-1] {
 					pos--
@@ -2835,12 +2824,7 @@ func (s *State) isMultiLine(line []rune) bool {
 	if !s.multiLine {
 		return false
 	}
-	for _, r := range line {
-		if '\n' == r {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(line, '\n')
 }
 
 func (s *State) render(pos int, prompt string, input []rune, suffix []rune) {
@@ -2938,10 +2922,7 @@ func (s *State) render(pos int, prompt string, input []rune, suffix []rune) {
 			s.moveToStart()
 		}
 
-		lastLine := startLine + int(s.ws.Row)
-		if len(s.termLines) < lastLine {
-			lastLine = len(s.termLines)
-		}
+		lastLine := min(len(s.termLines), startLine+int(s.ws.Row))
 		if all {
 			startLine = 0
 			lastLine = len(s.termLines)

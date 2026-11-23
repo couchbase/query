@@ -49,7 +49,7 @@ func (this *BytePool) GetSized(length int) []byte {
 
 	rv := this.Get()
 	rv = rv[0:length]
-	for i := 0; i < length; i++ {
+	for i := range length {
 		rv[i] = byte(0)
 	}
 

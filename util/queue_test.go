@@ -58,10 +58,10 @@ func TestQueueClear(t *testing.T) {
 			assertQueueCleared(t, q)
 
 			// the queue must still work in FIFO order after Clear
-			for i := 0; i < _TEST_POOL_SIZE; i++ {
+			for i := range _TEST_POOL_SIZE {
 				q.Add(i)
 			}
-			for i := 0; i < _TEST_POOL_SIZE; i++ {
+			for i := range _TEST_POOL_SIZE {
 				if n := q.Remove(); n != i {
 					t.Fatalf("expected %d, got %v", i, n)
 				}
@@ -75,7 +75,7 @@ func TestQueuePoolPutFull(t *testing.T) {
 	pool := NewQueuePool(_TEST_POOL_SIZE)
 
 	q := pool.Get()
-	for i := 0; i < _TEST_POOL_SIZE; i++ {
+	for i := range _TEST_POOL_SIZE {
 		q.Add(i)
 	}
 	pool.Put(q)

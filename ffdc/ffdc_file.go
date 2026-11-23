@@ -142,7 +142,7 @@ func (this *ffdcFile) transformFile(targetKeyID string, stagingEncrypted bool,
 	var src *os.File
 	var dst *os.File
 
-	for attempt := 0; attempt < maxAttempts; attempt++ {
+	for attempt := range maxAttempts {
 		src, ferr = os.Open(ffdcPath)
 		if ferr != nil {
 			if go_errors.Is(ferr, os.ErrNotExist) {
@@ -416,7 +416,7 @@ func checkFileSensitive(fileName string) bool {
 
 func withRetry(maxAttempts int, wait time.Duration, backoff bool, op func() error) error {
 	var err error
-	for attempts := 0; attempts < maxAttempts; attempts++ {
+	for attempts := range maxAttempts {
 		err = op()
 		if err == nil {
 			return nil

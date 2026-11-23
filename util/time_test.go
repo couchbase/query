@@ -72,7 +72,7 @@ func TestApplyOffset(t *testing.T) {
 func TestResyncTimeStable(t *testing.T) {
 	ResyncTime()
 	b := atomic.LoadInt64(&base)
-	for i := 0; i < 1000; i++ {
+	for range 1000 {
 		ResyncTime()
 	}
 	if atomic.LoadInt64(&base) != b {

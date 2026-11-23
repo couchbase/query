@@ -118,10 +118,7 @@ func NewHashTable(purpose int, cardinality float64, arrLen int) *HashTable {
 		// this includes the case where size is not valid (i.e. -1)
 		slots = defSlots
 	} else {
-		slots = 1 << int(math.Ceil(math.Log2(float64(slots))))
-		if slots > rv.maxSlots {
-			slots = rv.maxSlots
-		}
+		slots = min(1<<int(math.Ceil(math.Log2(float64(slots)))), rv.maxSlots)
 	}
 	rv.entries = make([]*hashEntry, slots)
 	return rv

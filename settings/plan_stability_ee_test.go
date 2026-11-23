@@ -71,7 +71,7 @@ func TestUpdatePlanStabilitySetting(t *testing.T) {
 	planCache = fake
 
 	// an invalid field makes no change, whichever field is processed first
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		setPlanStability(PS_MODE_AD_HOC, PS_ERROR_FLEXIBLE)
 		err := updatePlanStabilitySetting("r1", map[string]any{"mode": "off", "error_policy": "bogus"})
 		if err == nil || fake.updates != 0 || GetPlanStabilityMode() != PS_MODE_AD_HOC ||
@@ -462,7 +462,7 @@ func TestUnconfirmedSettingsWriteOrdering(t *testing.T) {
 	}
 
 	// the write reports an error, and a newer update follows right away: the settings of the newer update stay
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		setPlanStability(PS_MODE_OFF, PS_ERROR_MODERATE)
 		done := update("prepared only", true, true)
 		update("ad_hoc", false, false)

@@ -13,7 +13,6 @@ package main
 import (
 	"encoding/json"
 	"flag"
-	"io/ioutil"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -37,8 +36,8 @@ func setup(cacheDir string, src string, srcF os.FileInfo, idx Index, err error) 
 	}
 
 	dst := cacheDir + src
-	if strings.HasSuffix(dst, ".md") {
-		dst = strings.TrimSuffix(dst, ".md") + ".html"
+	if before, ok := strings.CutSuffix(dst, ".md"); ok {
+		dst = before + ".html"
 	}
 	dstF, dstE := os.Stat(dst)
 
@@ -62,7 +61,7 @@ func setup(cacheDir string, src string, srcF os.FileInfo, idx Index, err error) 
 		return nil
 	}
 
-	sbuf, err := ioutil.ReadFile(src)
+	sbuf, err := os.ReadFile(src)
 	if err != nil {
 		return err
 	}
@@ -70,7 +69,7 @@ func setup(cacheDir string, src string, srcF os.FileInfo, idx Index, err error) 
 	if strings.HasSuffix(src, ".md") {
 		dbuf = blackfriday.MarkdownCommon(sbuf)
 	}
-	if err := ioutil.WriteFile(dst, dbuf, srcF.Mode()); err != nil {
+	if err := os.WriteFile(dst, dbuf, srcF.Mode()); err != nil {
 		return err
 	}
 
@@ -161,14 +160,14 @@ func translate(src, dst, tld string) {
 
 	jfile := strings.TrimRight(dst, "/")
 	jfile += "/" + tld + "/index.json"
-	err = ioutil.WriteFile(jfile, json, 0666)
+	err = os.WriteFile(jfile, json, 0666)
 	if err != nil {
 		clog.Fatalf("Error writing json file: %s", jfile)
 	}
 }
 
 func serve(cdir string, tld string) {
-	tempDir, _ := ioutil.TempDir("", "tut")
+	tempDir, _ := os.MkdirTemp("", "tut")
 	tempDir += string(os.PathSeparator)
 	defer os.RemoveAll(tempDir)
 	clog.Log("Workdir %s", tempDir)

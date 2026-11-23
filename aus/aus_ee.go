@@ -860,16 +860,16 @@ func key2path(key, namespace, bucket string) (string, []string) {
 
 	// the last element in the parts array post-splitting will be the actual path with the scope & collection names
 	ks := parts[len(parts)-1]
-	dot := strings.IndexByte(ks, '.')
+	before, after, ok := strings.Cut(ks, ".")
 
 	// if '.' is not present then the key is for a scope level document
-	if dot < 0 {
+	if !ok {
 		pathParts := []string{namespace, bucket, ks}
 		return algebra.PathFromParts(pathParts...), pathParts
 	}
 
 	// Otherwise the key is for a collection level document
-	pathParts := []string{namespace, bucket, ks[:dot], ks[dot+1:]}
+	pathParts := []string{namespace, bucket, before, after}
 	return algebra.PathFromParts(pathParts...), pathParts
 }
 
@@ -1238,7 +1238,7 @@ func (this *ausSchedule) findNextWindow(checkToday bool, overlaps ...time.Time) 
 
 func scheduleTask(task taskInfo) errors.Error {
 	var err errors.Error
-	for retry := 0; retry < _MAX_RETRY; retry++ {
+	for range _MAX_RETRY {
 		if err != nil {
 			time.Sleep(_SCHEDULING_RETRY_INTERVAL)
 		}
@@ -1391,7 +1391,7 @@ func (this *taskContext) processCollections(skipDisabled bool, getKsSettings boo
 		Options: value.NewValue(map[string]any{"expiration": this.task.endTime.Unix()}),
 	}}
 
-	for i := 0; i < len(buckets); i++ {
+	for i := range buckets {
 
 		if this.abort {
 			return
@@ -1419,7 +1419,7 @@ func (this *taskContext) processCollections(skipDisabled bool, getKsSettings boo
 		var bucketSetting *keyspaceSettings
 
 		sStart := rand.Intn(len(scopeIds))
-		for j := 0; j < len(scopeIds); j++ {
+		for j := range scopeIds {
 			if this.abort {
 				return
 			}
@@ -1444,7 +1444,7 @@ func (this *taskContext) processCollections(skipDisabled bool, getKsSettings boo
 			var scopeSetting *keyspaceSettings
 
 			cStart := rand.Intn(len(collectionIds))
-			for k := 0; k < len(collectionIds); k++ {
+			for k := range collectionIds {
 				if this.abort {
 					return
 				}
@@ -1603,7 +1603,7 @@ func getBuckets(allBuckets bool) ([]datastore.ExtendedBucket, errors.Error) {
 
 // Returns whether the task should be started or not
 func fuzzyStart() bool {
-	for retry := 0; retry < _MAX_RETRY; retry++ {
+	for retry := range _MAX_RETRY {
 		if ausCfg.server.LoadFactor() <= _MAX_LOAD_FACTOR {
 			break
 		} else if retry == _MAX_RETRY-1 {

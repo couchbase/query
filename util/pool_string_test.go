@@ -31,7 +31,7 @@ func TestStringPoolDeferredPut(t *testing.T) {
 		s := pool.Get()
 		backing = s[:cap(s)]
 		defer pool.Put(s)
-		for i := 0; i < _TEST_POOL_SIZE; i++ {
+		for i := range _TEST_POOL_SIZE {
 			s = append(s, string(rune('a'+i)))
 		}
 	}()
@@ -49,7 +49,7 @@ func TestStringPoolDeferredPutAfterGrowth(t *testing.T) {
 		s := pool.Get()
 		backing = s[:cap(s)]
 		defer pool.Put(s)
-		for i := 0; i < 2*_TEST_POOL_SIZE; i++ {
+		for i := range 2 * _TEST_POOL_SIZE {
 			s = append(s, string(rune('a'+i)))
 		}
 	}()
@@ -65,7 +65,7 @@ func TestStringPoolGetSizedAfterDeferredPut(t *testing.T) {
 	func() {
 		s := pool.Get()
 		defer pool.Put(s)
-		for i := 0; i < _TEST_POOL_SIZE; i++ {
+		for i := range _TEST_POOL_SIZE {
 			s = append(s, string(rune('a'+i)))
 		}
 	}()

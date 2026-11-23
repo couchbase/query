@@ -936,10 +936,7 @@ next_index:
 					udr.iconn = nil
 				}
 				logging.Debuga(func() string {
-					ci := udr.currentIndex
-					if ci > len(udr.indexes) {
-						ci = len(udr.indexes)
-					}
+					ci := min(udr.currentIndex, len(udr.indexes))
 					return fmt.Sprintf("ending index scanning after %v index(es), %v docs returned", ci, udr.returned)
 				}, context)
 				return _EMPTY_KEY, nil, nil, true

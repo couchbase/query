@@ -13,6 +13,7 @@ package tenant
 import (
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -142,14 +143,7 @@ func Throttle(isAdmin bool, user, bucket string, buckets []string, timeout time.
 			return nil, time.Duration(0), errors.NewServiceTenantMissingError()
 		}
 	} else {
-		found := false
-		for _, b := range buckets {
-			if b == tenant {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !slices.Contains(buckets, tenant) {
 			if isAdmin {
 				return nil, time.Duration(0), errors.NewServiceTenantNotFoundError(bucket)
 			} else {

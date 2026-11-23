@@ -51,10 +51,7 @@ func seaHashSum64Ref(p []byte) uint64 {
 	a, b, c, d := uint64(seed1), uint64(seed2), uint64(seed3), uint64(seed4)
 	var i int
 	for ; i < len(p); i += 8 {
-		end := i + 8
-		if end > len(p) {
-			end = len(p)
-		}
+		end := min(i+8, len(p))
 		var x uint64
 		for j := end - 1; j >= i; j-- {
 			x <<= 8
@@ -68,7 +65,7 @@ func seaHashSum64Ref(p []byte) uint64 {
 func TestSeaHashSum64Unchanged(t *testing.T) {
 	r := rand.New(rand.NewSource(1))
 	for n := 0; n <= 300; n++ {
-		for k := 0; k < 4; k++ {
+		for range 4 {
 			b := make([]byte, n)
 			r.Read(b)
 			if got, want := SeaHashSum64(b), seaHashSum64Ref(b); got != want {

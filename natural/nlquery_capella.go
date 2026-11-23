@@ -165,7 +165,7 @@ func capellaDoV2Request(method, url string, payload []byte, nlCred, jwt string) 
 	// JWT may have been refreshed by an external client; retry with backoff.
 	resp.Body.Close()
 	backoff := capellaCompletionsReqBackoffInit
-	for retries := 0; retries < capellaCompletionsReqRetry; retries++ {
+	for range capellaCompletionsReqRetry {
 		time.Sleep(backoff)
 		var nlErr errors.Error
 		jwt, nlErr = getCapellaJWTFromSessionsApi(nlCred, true)
@@ -765,7 +765,7 @@ func ProcessCapellaRequest(nlCred, nlOrgId, nlProvider, nlModel, nlquery, nlHint
 		retrytime := util.Now()
 		prompt = capellaBuildRetryPrompt(prompt, content, parseErr, true)
 		var retryErr error
-		for i := 0; i < maxCorrectionRetries; i++ {
+		for range maxCorrectionRetries {
 			var fatalErr errors.Error
 			content, stmt, nlAlgebraStmt, fatalErr, retryErr = capellaRetryRequest(nlCred, nlOrgId, prompt, context, record, nloutputOpt, explain, advise)
 			if fatalErr != nil {
@@ -995,7 +995,7 @@ func ProcessCapellaConversationalRequest(nlCred, nlOrgId, nlProvider, nlModel, n
 		retrytime := util.Now()
 		prompt = capellaBuildRetryPrompt(prompt, content, parseErr, true)
 		var retryErr error
-		for i := 0; i < maxCorrectionRetries; i++ {
+		for i := range maxCorrectionRetries {
 			var fatalErr errors.Error
 			content, stmt, nlAlgebraStmt, fatalErr, retryErr = capellaRetryRequest(nlCred, nlOrgId, prompt, context, record, nloutputOpt, explain, advise)
 			if fatalErr != nil {

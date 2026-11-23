@@ -64,8 +64,10 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc64"
+	"maps"
 	"math"
 	"math/rand"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -135,7 +137,7 @@ func NewArrayType(val value.Value, arraySampleSize int32, maxNestingDepth int32,
 						indices = append(indices, randomIndex)
 					}
 				}
-				sort.Slice(indices, func(i, j int) bool { return indices[i] < indices[j] })
+				slices.Sort(indices)
 				for _, index := range indices {
 					shrunkenArr = append(shrunkenArr, arr[index])
 				}
@@ -751,7 +753,7 @@ func (f *Field) GetJSONMap() map[string]any {
 
 		// we want sorted arrays so that types are always in the same order
 		// now use the arrays of types
-		sort.Slice(typeArray, func(i, j int) bool { return typeArray[i] < typeArray[j] })
+		slices.Sort(typeArray)
 
 		percentMatchingArray := make([]float32, 0)
 		numMatchingArray := make([]int64, 0)
@@ -1315,9 +1317,7 @@ func (s *Schema) getSchemaMap() map[string]any {
 		r["properties"] = fieldObject
 		r["type"] = "object"
 	} else if s.bareValue != nil {
-		for key, value := range s.bareValue.GetJSONMap() {
-			r[key] = value
-		}
+		maps.Copy(r, s.bareValue.GetJSONMap())
 	}
 
 	return (r)
@@ -1704,14 +1704,9 @@ func (s *Schema) MergeWith(other *Schema, numSampleValues int32) {
 func (s *Schema) OverlapsWith(other *Schema) (degree float32) {
 
 	matchingFieldCount := float32(0.0)
-	totalFieldCount := 0
 	sLen := len(s.fields)
 	oLen := len(other.fields)
-	if sLen > oLen {
-		totalFieldCount = sLen
-	} else {
-		totalFieldCount = oLen
-	}
+	totalFieldCount := max(sLen, oLen)
 	sIdx := 0
 	oIdx := 0 // indexes to traverse the fields
 
