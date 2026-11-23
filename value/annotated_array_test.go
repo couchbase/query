@@ -285,7 +285,7 @@ func TestAnnotatedArraySpillMergeTrackMemory(t *testing.T) {
 		trackMem := func(sz int64) error { tracked += sz; return nil }
 		aa := NewAnnotatedArray(acquire, nil, always, trackMem, less, false, nil)
 		aa.getEncryptionKey = func() (*encryption.EaRKey, errors.Error) { return nil, nil }
-		for i := 0; i < 200; i++ {
+		for i := range 200 {
 			// as the callers do: the value is tracked when it is added
 			av := NewAnnotatedValue(map[string]any{"k": 200 - i, "s": "abc"})
 			tracked += int64(av.Size())

@@ -43,7 +43,7 @@ func EqualArray(vals1, vals2 any) bool {
 	if len(array1) != len(array2) {
 		return false
 	}
-	for i := 0; i < len(array1); i++ {
+	for i := range array1 {
 		value1 := NewValue(array1[i])
 		value2 := NewValue(array2[i])
 		if !value1.Equals(value2).Truth() {
@@ -72,7 +72,7 @@ func EqualArrayMissingNull(vals1, vals2 any) bool {
 	if len(array1) != len(array2) {
 		return false
 	}
-	for i := 0; i < len(array1); i++ {
+	for i := range array1 {
 		value1 := NewValue(array1[i])
 		value2 := NewValue(array2[i])
 		type1 := value1.Type()

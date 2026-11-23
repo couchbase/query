@@ -34,7 +34,7 @@ func TestAnnotatedPoolDeferredPut(t *testing.T) {
 		s := pool.Get()
 		backing = s[:cap(s)]
 		defer pool.Put(s)
-		for i := 0; i < _TEST_ANNOTATED_POOL_SIZE; i++ {
+		for i := range _TEST_ANNOTATED_POOL_SIZE {
 			s = append(s, NewAnnotatedValue(i))
 		}
 	}()
@@ -52,7 +52,7 @@ func TestAnnotatedPoolDeferredPutAfterGrowth(t *testing.T) {
 		s := pool.Get()
 		backing = s[:cap(s)]
 		defer pool.Put(s)
-		for i := 0; i < 2*_TEST_ANNOTATED_POOL_SIZE; i++ {
+		for i := range 2 * _TEST_ANNOTATED_POOL_SIZE {
 			s = append(s, NewAnnotatedValue(i))
 		}
 	}()
@@ -67,7 +67,7 @@ func TestAnnotatedPoolPutAfterRemove(t *testing.T) {
 
 	s := pool.Get()
 	backing := s[:cap(s)]
-	for i := 0; i < _TEST_ANNOTATED_POOL_SIZE; i++ {
+	for i := range _TEST_ANNOTATED_POOL_SIZE {
 		s = append(s, NewAnnotatedValue(i))
 	}
 	s = append(s[:1], s[2:]...)

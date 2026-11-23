@@ -11,6 +11,7 @@ package value
 import (
 	"bytes"
 	"errors"
+	"maps"
 	"math"
 	"math/rand"
 	"reflect"
@@ -228,7 +229,7 @@ func randVal(r *rand.Rand, d int) any {
 func randObj(r *rand.Rand, d int) map[string]any {
 	n := r.Intn(20)
 	m := make(map[string]any, n)
-	for i := 0; i < n; i++ {
+	for range n {
 		m[strs[r.Intn(len(strs))]+strconv.Itoa(r.Intn(30))] = randVal(r, d)
 	}
 	return m
@@ -236,7 +237,7 @@ func randObj(r *rand.Rand, d int) map[string]any {
 
 func TestMarshalJSONEquivalent(t *testing.T) {
 	r := rand.New(rand.NewSource(1))
-	for i := 0; i < 20000; i++ {
+	for i := range 20000 {
 		v := randVal(r, 0)
 		want := string(refMarshal(v))
 		got, err := NewValue(v).MarshalJSON()
@@ -248,7 +249,7 @@ func TestMarshalJSONEquivalent(t *testing.T) {
 
 func TestObjectCollateEquivalent(t *testing.T) {
 	r := rand.New(rand.NewSource(2))
-	for i := 0; i < 20000; i++ {
+	for i := range 20000 {
 		o1 := randObj(r, 2)
 		var o2 map[string]any
 		switch r.Intn(3) {
@@ -264,9 +265,7 @@ func TestObjectCollateEquivalent(t *testing.T) {
 			}
 		default: // same size, one name swapped
 			o2 = make(map[string]any, len(o1))
-			for k, v := range o1 {
-				o2[k] = v
-			}
+			maps.Copy(o2, o1)
 			for k := range o2 {
 				delete(o2, k)
 				o2[strs[r.Intn(len(strs))]+"x"] = int64(1)
@@ -285,7 +284,7 @@ func TestObjectCollateEquivalent(t *testing.T) {
 func TestObjectWalk(t *testing.T) {
 	large1 := make(map[string]any, 3*_NAME_CAP)
 	large2 := make(map[string]any, 3*_NAME_CAP)
-	for i := 0; i < 3*_NAME_CAP; i++ {
+	for i := range 3 * _NAME_CAP {
 		large1["a"+strconv.Itoa(i)] = i
 		large2["a"+strconv.Itoa(i+1)] = i
 	}
@@ -370,7 +369,7 @@ func TestUnwrapValueIdentity(t *testing.T) {
 
 func benchRow(n int) objectValue {
 	m := make(map[string]any, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		switch i % 3 {
 		case 0:
 			m["field"+strconv.Itoa(i)] = "value-" + strconv.Itoa(i)
@@ -499,7 +498,7 @@ func TestNumberWriteJSONWriter(t *testing.T) {
 
 func TestNamesPoolCleared(t *testing.T) {
 	obj := make(map[string]any, 2*_NAME_CAP)
-	for i := 0; i < 2*_NAME_CAP; i++ {
+	for i := range 2 * _NAME_CAP {
 		obj["f"+strconv.Itoa(i)] = i
 	}
 	var nameBuf [_NAME_CAP]string
@@ -601,7 +600,7 @@ func TestMarshalSelfReference(t *testing.T) {
 func TestMarshalTrimmed(t *testing.T) {
 	// small values leave most of the estimated buffer unused
 	obj := make(map[string]any, 1000)
-	for i := 0; i < 1000; i++ {
+	for i := range 1000 {
 		obj["f"+strconv.Itoa(i)] = i % 10
 	}
 	b, err := NewValue(obj).MarshalJSON()

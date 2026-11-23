@@ -11,6 +11,7 @@ package value
 import (
 	"encoding/base64"
 	"fmt"
+	"maps"
 
 	"github.com/couchbase/query/util"
 )
@@ -209,9 +210,7 @@ func mergeMap[K comparable](dst *map[K]Value, src map[K]Value, mapCap int) {
 	if *dst == nil {
 		*dst = make(map[K]Value, util.MaxInt(mapCap, len(src)))
 	}
-	for k, v := range src {
-		(*dst)[k] = v
-	}
+	maps.Copy(*dst, src)
 }
 
 func (this *Set) Remove(key Value) {
@@ -546,52 +545,38 @@ func (this *Set) Copy() *Set {
 
 	if this.floats != nil {
 		rv.floats = make(map[float64]Value, 2*(1+len(this.floats)))
-		for k, v := range this.floats {
-			rv.floats[k] = v
-		}
+		maps.Copy(rv.floats, this.floats)
 	}
 
 	if this.ints != nil {
 		rv.ints = make(map[int64]Value, 2*(1+len(this.ints)))
-		for k, v := range this.ints {
-			rv.ints[k] = v
-		}
+		maps.Copy(rv.ints, this.ints)
 	}
 
 	if !rv.numeric {
 		if this.booleans != nil {
 			rv.booleans = make(map[bool]Value, len(this.booleans))
-			for k, v := range this.booleans {
-				rv.booleans[k] = v
-			}
+			maps.Copy(rv.booleans, this.booleans)
 		}
 
 		if this.strings != nil {
 			rv.strings = make(map[string]Value, 2*(1+len(this.strings)))
-			for k, v := range this.strings {
-				rv.strings[k] = v
-			}
+			maps.Copy(rv.strings, this.strings)
 		}
 
 		if this.arrays != nil {
 			rv.arrays = make(map[string]Value, 2*(1+len(this.arrays)))
-			for k, v := range this.arrays {
-				rv.arrays[k] = v
-			}
+			maps.Copy(rv.arrays, this.arrays)
 		}
 
 		if this.objects != nil {
 			rv.objects = make(map[string]Value, 2*(1+len(this.objects)))
-			for k, v := range this.objects {
-				rv.objects[k] = v
-			}
+			maps.Copy(rv.objects, this.objects)
 		}
 
 		if this.binaries != nil {
 			rv.binaries = make(map[string]Value, 2*(1+len(this.binaries)))
-			for k, v := range this.binaries {
-				rv.binaries[k] = v
-			}
+			maps.Copy(rv.binaries, this.binaries)
 		}
 	}
 

@@ -674,7 +674,7 @@ func readSpillMap(trackMem func(int64) error, r io.Reader, buf []byte) (map[stri
 	}
 	m := make(map[string]any, length)
 	var k, v any
-	for i := 0; i < length; i++ {
+	for range length {
 		k, err = readSpillValue(trackMem, r, buf)
 		if err != nil {
 			return nil, err
@@ -703,7 +703,7 @@ func readSpillInt16Map(trackMem func(int64) error, r io.Reader, buf []byte) (map
 	}
 	m := make(map[int16]any, length)
 	var k, v any
-	for i := 0; i < length; i++ {
+	for range length {
 		k, err = readSpillValue(trackMem, r, buf)
 		if err != nil {
 			return nil, err
@@ -732,7 +732,7 @@ func readSpillVMap(trackMem func(int64) error, r io.Reader, buf []byte) (map[str
 	}
 	m := make(map[string]Value)
 	var k, v any
-	for i := 0; i < length; i++ {
+	for range length {
 		k, err = readSpillValue(trackMem, r, buf)
 		if err != nil {
 			return nil, err
@@ -761,7 +761,7 @@ func readSpillIntVMap(trackMem func(int64) error, r io.Reader, buf []byte) (map[
 	}
 	m := make(map[int]Value)
 	var k, v any
-	for i := 0; i < length; i++ {
+	for range length {
 		k, err = readSpillValue(trackMem, r, buf)
 		if err != nil {
 			return nil, err
@@ -789,7 +789,7 @@ func readSpillSlice(trackMem func(int64) error, r io.Reader, buf []byte) ([]any,
 		}
 	}
 	s := make([]any, length)
-	for i := 0; i < length; i++ {
+	for i := range length {
 		s[i], err = readSpillValue(trackMem, r, buf)
 		if err != nil {
 			return nil, err
@@ -813,7 +813,7 @@ func readSpillSSlice(trackMem func(int64) error, r io.Reader, buf []byte) ([]str
 	}
 	s := make([]string, length)
 	var v any
-	for i := 0; i < length; i++ {
+	for i := range length {
 		v, err = readSpillValue(trackMem, r, buf)
 		if err != nil {
 			return nil, err
@@ -838,7 +838,7 @@ func readSpillVSlice(trackMem func(int64) error, r io.Reader, buf []byte) ([]Val
 	}
 	s := make([]Value, length)
 	var v any
-	for i := 0; i < length; i++ {
+	for i := range length {
 		v, err = readSpillValue(trackMem, r, buf)
 		if err != nil {
 			return nil, err
@@ -863,7 +863,7 @@ func readSpillAVSlice(trackMem func(int64) error, r io.Reader, buf []byte) ([]An
 	}
 	s := make([]AnnotatedValue, length)
 	var v any
-	for i := 0; i < length; i++ {
+	for i := range length {
 		v, err = readSpillValue(trackMem, r, buf)
 		if err != nil {
 			return nil, err

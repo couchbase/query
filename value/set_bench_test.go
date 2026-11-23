@@ -21,7 +21,7 @@ func benchDistinctRows(nFields int) []Value {
 	rows := make([]Value, 0, _BENCH_ROWS)
 	for i := 0; len(rows) < _BENCH_ROWS; i++ {
 		obj := make(map[string]any, nFields)
-		for f := 0; f < nFields; f++ {
+		for f := range nFields {
 			obj[fmt.Sprintf("f%02d", f)] = fmt.Sprintf("v%d_%d", i, f)
 		}
 		v := NewValue(obj)

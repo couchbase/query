@@ -11,6 +11,7 @@ package value
 import (
 	"encoding/binary"
 	"io"
+	"maps"
 	"unsafe"
 
 	atomic "github.com/couchbase/go-couchbase/platform"
@@ -256,13 +257,8 @@ func (this *ScopeValue) Fields() map[string]any {
 		v := this.Value.Fields()
 		rv := make(map[string]any, len(p)+len(v))
 
-		for pf, pv := range p {
-			rv[pf] = pv
-		}
-
-		for vf, vv := range v {
-			rv[vf] = vv
-		}
+		maps.Copy(rv, p)
+		maps.Copy(rv, v)
 
 		return rv
 	}

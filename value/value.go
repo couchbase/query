@@ -412,10 +412,10 @@ type Value interface {
 }
 
 var _CONVERSIONS = []reflect.Type{
-	reflect.TypeOf(int64(0)),
-	reflect.TypeOf(0.0),
-	reflect.TypeOf(false),
-	reflect.TypeOf(""),
+	reflect.TypeFor[int64](),
+	reflect.TypeFor[float64](),
+	reflect.TypeFor[bool](),
+	reflect.TypeFor[string](),
 }
 
 /*

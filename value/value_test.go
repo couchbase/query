@@ -12,7 +12,7 @@ import (
 	"compress/gzip"
 	"crypto/rand"
 	"fmt"
-	"io/ioutil"
+	"io"
 	"math"
 	"os"
 	"reflect"
@@ -42,7 +42,7 @@ func init() {
 	if err != nil {
 		panic(err)
 	}
-	data, err := ioutil.ReadAll(gz)
+	data, err := io.ReadAll(gz)
 	if err != nil {
 		panic(err)
 	}
@@ -455,7 +455,7 @@ func BenchmarkProcessing(b *testing.B) {
 	vals := make([]Value, 1<<16)
 
 	for i := 0; i < b.N; i++ {
-		for j := 0; j < len(vals); j++ {
+		for j := range vals {
 			val := make(map[string]any)
 
 			val["str"] = NewValue("string")

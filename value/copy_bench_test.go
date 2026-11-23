@@ -19,7 +19,7 @@ var copyBenchDoc = []byte(`{"a":1,"b":"x","c":{"d":2},"CustomerName":"abc","n":1
 // a joined row: one entry per keyspace alias, each holding a KV document
 func copyBenchRow(aliases int) map[string]any {
 	m := make(map[string]any, aliases)
-	for i := 0; i < aliases; i++ {
+	for i := range aliases {
 		d := NewAnnotatedValue(NewParsedValue(copyBenchDoc, false))
 		d.SetMetaField(META_ID, fmt.Sprintf("k%d", i))
 		m[fmt.Sprintf("alias%d", i)] = d
@@ -52,7 +52,7 @@ func BenchmarkAnnotatedCopy(b *testing.B) {
 func copyForUpdateDoc() []byte {
 	var sb strings.Builder
 	sb.WriteString(`{`)
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		fmt.Fprintf(&sb, `"s%d":"str%d","n%d":%d,"f%d":%d.5,"b%d":true,`, i, i, i, 1000+i, i, i, i)
 	}
 	sb.WriteString(`"nested":{"a":"x","b":12345,"c":[1,2,3,"y"]},"arr":[{"k":"v1","q":300},{"k":"v2","q":400}],"nul":null}`)

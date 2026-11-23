@@ -19,7 +19,7 @@ func NewStringValuePoolForIndex(size int) *StringValuePoolForIndex {
 		size: size,
 		pool: make([]*stringValue, size),
 	}
-	for i := 0; i < size; i++ {
+	for i := range size {
 		p.pool[i] = new(stringValue)
 	}
 	return p
