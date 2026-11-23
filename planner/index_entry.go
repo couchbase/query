@@ -9,6 +9,8 @@
 package planner
 
 import (
+	"maps"
+
 	"github.com/couchbase/query/datastore"
 	"github.com/couchbase/query/expression"
 	base "github.com/couchbase/query/plannerbase"
@@ -232,15 +234,11 @@ func (this *indexEntry) Copy() *indexEntry {
 	}
 	if len(this.exactFilters) > 0 {
 		rv.exactFilters = make(map[*base.Filter]bool, len(this.exactFilters))
-		for k, v := range this.exactFilters {
-			rv.exactFilters[k] = v
-		}
+		maps.Copy(rv.exactFilters, this.exactFilters)
 	}
 	if len(this.exactIncludeFilters) > 0 {
 		rv.exactIncludeFilters = make(map[*base.Filter]bool, len(this.exactIncludeFilters))
-		for k, v := range this.exactIncludeFilters {
-			rv.exactIncludeFilters[k] = v
-		}
+		maps.Copy(rv.exactIncludeFilters, this.exactIncludeFilters)
 	}
 
 	return rv

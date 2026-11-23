@@ -10,6 +10,7 @@ package planner
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/couchbase/query/algebra"
@@ -41,10 +42,8 @@ var _INDEX_AGG_PROPERTIES = map[string]*indexGroupAggProperties{
 }
 
 func checkAndAdd(ids []int, id int) []int {
-	for _, v := range ids {
-		if v == id {
-			return ids
-		}
+	if slices.Contains(ids, id) {
+		return ids
 	}
 
 	return append(ids, id)

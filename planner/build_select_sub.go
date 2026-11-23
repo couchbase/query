@@ -11,6 +11,7 @@ package planner
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 
 	"github.com/couchbase/query/algebra"
@@ -1139,10 +1140,8 @@ func (this *builder) setIndexGroupAggs(group *algebra.Group, aggs algebra.Aggreg
 
 func dependsOnLet(expr expression.Expression, let expression.Bindings) bool {
 	if let != nil && expr != nil {
-		for _, id := range let.Identifiers() {
-			if expr.DependsOn(id) {
-				return true
-			}
+		if slices.ContainsFunc(let.Identifiers(), expr.DependsOn) {
+			return true
 		}
 	}
 
@@ -1162,7 +1161,7 @@ func getMaxLevelOfLetBindings(bindings expression.Bindings) int {
 		levels[i] = 1
 	}
 
-	for i := 0; i < len(exprList); i++ {
+	for i := range exprList {
 		for j := i - 1; j >= 0; j-- {
 			if exprList[i].DependsOn(varList[j]) && levels[i] <= levels[j] {
 				levels[i] = levels[j] + 1

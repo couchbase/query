@@ -10,6 +10,7 @@ package planner
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/couchbase/query/accounting"
 	"github.com/couchbase/query/algebra"
@@ -482,13 +483,8 @@ func checkDupIndexes(hints []algebra.OptimHint, hint algebra.OptimHint) {
 					otherIndexes = other.Indexes()
 				}
 			}
-			for _, oidx := range otherIndexes {
-				if idx == oidx {
-					found = true
-					break
-				}
-			}
-			if found {
+			if slices.Contains(otherIndexes, idx) {
+				found = true
 				break
 			}
 		}

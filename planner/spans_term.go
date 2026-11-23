@@ -464,11 +464,8 @@ func constrainSpan(span1, span2 *plan.Span2) {
 	// when this is called during sarging of index spans, each span has a single Range;
 	// however it is possible to have multiple ranges during intersectSpan generation,
 	// in which case constrain each individual range separately
-	end := len(span1.Ranges)
-	if end > len(span2.Ranges) {
-		end = len(span2.Ranges)
-	}
-	for i := 0; i < end; i++ {
+	end := min(len(span1.Ranges), len(span2.Ranges))
+	for i := range end {
 		range1 := span1.Ranges[i]
 		range2 := span2.Ranges[i]
 

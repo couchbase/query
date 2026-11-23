@@ -10,6 +10,7 @@ package planner
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/couchbase/query/algebra"
 	"github.com/couchbase/query/datastore"
@@ -1784,14 +1785,7 @@ func (this *builder) markPlanFlags(op plan.Operator, term algebra.SimpleFromTerm
 			filters.ClearHashFlag()
 		}
 	case *plan.HashJoin:
-		buildRight := false
-		for _, ba := range op.BuildAliases() {
-			if ba == alias {
-				buildRight = true
-				break
-			}
-		}
-		if buildRight {
+		if slices.Contains(op.BuildAliases(), alias) {
 			// expect the child to be a sequence operator
 			if seq, ok := op.Child().(*plan.Sequence); ok {
 				children = seq.Children()
@@ -1998,12 +1992,7 @@ func (this *builder) restoreJoinPlannerState(jps *joinPlannerState) {
 }
 
 func hasAlias(alias string, aliases []string) bool {
-	for _, a := range aliases {
-		if alias == a {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(aliases, alias)
 }
 
 func setProbeBitFilters(baseKeyspaces map[string]*base.BaseKeyspace,

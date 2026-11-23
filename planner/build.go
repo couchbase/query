@@ -9,6 +9,7 @@
 package planner
 
 import (
+	"maps"
 	"strings"
 	"time"
 
@@ -288,23 +289,17 @@ func (this *builder) Copy() *builder {
 	}
 	if len(this.keyspaceNames) > 0 {
 		rv.keyspaceNames = make(map[string]string, len(this.keyspaceNames))
-		for k, v := range this.keyspaceNames {
-			rv.keyspaceNames[k] = v
-		}
+		maps.Copy(rv.keyspaceNames, this.keyspaceNames)
 	}
 
 	if len(this.aliases) > 0 {
 		rv.aliases = make(map[string]bool, len(this.aliases))
-		for k, v := range this.aliases {
-			rv.aliases[k] = v
-		}
+		maps.Copy(rv.aliases, this.aliases)
 	}
 
 	// indexKeyspaceNames is always allocated
 	rv.indexKeyspaceNames = make(map[string]bool, len(this.indexKeyspaceNames))
-	for k, v := range this.indexKeyspaceNames {
-		rv.indexKeyspaceNames[k] = v
-	}
+	maps.Copy(rv.indexKeyspaceNames, this.indexKeyspaceNames)
 
 	this.indexPushDowns.Copy(&rv.indexPushDowns)
 

@@ -9,6 +9,8 @@
 package planner
 
 import (
+	"maps"
+
 	"github.com/couchbase/query/datastore"
 	"github.com/couchbase/query/expression"
 	"github.com/couchbase/query/value"
@@ -243,9 +245,7 @@ func (this *covers) VisitAnd(expr *expression.And) (any, error) {
 		if len(fc) == 0 {
 			fc = oc
 		} else {
-			for c, v := range oc {
-				fc[c] = v
-			}
+			maps.Copy(fc, oc)
 		}
 	}
 

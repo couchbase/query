@@ -10,6 +10,7 @@ package planner
 
 import (
 	"fmt"
+	"maps"
 
 	"github.com/couchbase/query/errors"
 	"github.com/couchbase/query/expression"
@@ -432,9 +433,7 @@ func (this *exprClassifier) visitDefault(expr expression.Expression) (any, error
 	}
 
 	origKeyspaces := make(map[string]string, len(keyspaces))
-	for a, k := range keyspaces {
-		origKeyspaces[a] = k
-	}
+	maps.Copy(origKeyspaces, keyspaces)
 
 	hasSubq, hasUdf, err := expression.FindExprParts(expr)
 	if err != nil {

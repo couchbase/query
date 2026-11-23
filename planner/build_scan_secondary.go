@@ -10,6 +10,8 @@ package planner
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/couchbase/query/algebra"
 	"github.com/couchbase/query/datastore"
@@ -77,9 +79,7 @@ func (this *builder) buildSecondaryScan(indexes, arrayIndexes, flex map[datastor
 			return
 		}
 		// add to regular Secondary IndexScan list
-		for index, entry := range unnestSargables {
-			indexes[index] = entry
-		}
+		maps.Copy(indexes, unnestSargables)
 	}
 
 	return this.buildCreateSecondaryScan(indexes, flex, node, baseKeyspace,
@@ -1347,7 +1347,7 @@ func hasArrayIndexKey(keys expression.Expressions) bool {
 }
 
 func hasRedundantSargKeys(keys datastore.IndexKeys, skeys []bool) bool {
-	for i := 0; i < len(keys); i++ {
+	for i := range keys {
 		if i >= len(skeys) || !skeys[i] {
 			continue
 		}
@@ -1760,14 +1760,7 @@ func (this *builder) getIndexFilters(entry *indexEntry, node *algebra.KeyspaceTe
 						// allow reference to primary keyspace
 						continue
 					}
-					found := false
-					for _, un := range entry.unnestAliases {
-						if ks == un {
-							found = true
-							break
-						}
-					}
-					if !found {
+					if !slices.Contains(entry.unnestAliases, ks) {
 						continue filterloop
 					}
 				}

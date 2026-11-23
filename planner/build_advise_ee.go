@@ -11,6 +11,7 @@
 package planner
 
 import (
+	"maps"
 	"sort"
 
 	"github.com/couchbase/query-ee/dictionary"
@@ -752,9 +753,7 @@ func collectAdvisorUnnests(aliases map[string]bool, unnestMap map[string]*unnest
 	rv := collectAdvisorInnerUnnests(aliases, unnestMap)
 	for _, a := range rv {
 		newAliases := make(map[string]bool, len(aliases)+1)
-		for k, v := range aliases {
-			newAliases[k] = v
-		}
+		maps.Copy(newAliases, aliases)
 		newAliases[a] = true
 
 		collectAdvisorUnnests(newAliases, unnestMap)

@@ -9,6 +9,7 @@
 package planner
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/couchbase/query/algebra"
@@ -62,13 +63,13 @@ func (this *builder) visitWindowAggregates(windowAggs algebra.Aggregates) {
 			this.addSubChildren(plan.NewOrder(order, 0, nil, nil, cost, cardinality, size, frCost, false, false))
 		}
 
-		for i := len(wOrderGroup.pbys) - 1; i >= 0; i-- {
-			if wOrderGroup.pbys[i] != nil && len(wOrderGroup.pbys[i].aggs) > 0 {
+		for _, v := range slices.Backward(wOrderGroup.pbys) {
+			if v != nil && len(v.aggs) > 0 {
 				if this.useCBO && cost > 0.0 && cardinality > 0.0 && size > 0 && frCost > 0.0 {
-					cost, cardinality, size, frCost = getWindowAggCost(wOrderGroup.pbys[i].aggs,
+					cost, cardinality, size, frCost = getWindowAggCost(v.aggs,
 						cost, cardinality, size, frCost)
 				}
-				this.addSubChildren(plan.NewWindowAggregate(wOrderGroup.pbys[i].aggs,
+				this.addSubChildren(plan.NewWindowAggregate(v.aggs,
 					cost, cardinality, size, frCost))
 			}
 		}
@@ -535,7 +536,7 @@ func sortWindowAggregates(aggs map[string]algebra.Aggregate) algebra.Aggregates 
 	}
 
 	if n > 1 {
-		for i := 0; i < n; i++ {
+		for i := range n {
 			var ipl, iol, itl int
 
 			ipl = len(aggn[i].WindowTerm().PartitionBy())

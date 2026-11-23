@@ -282,7 +282,7 @@ term_loop:
 			continue
 		}
 
-		for i := 0; i < n; i++ {
+		for i := range n {
 			if expr.EquivalentTo(origTerms[i].Expression()) {
 				// already appears in order by so skip
 				continue term_loop

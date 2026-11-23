@@ -9,6 +9,8 @@
 package plannerbase
 
 import (
+	"maps"
+	"slices"
 	"sort"
 	"time"
 
@@ -243,9 +245,7 @@ func copyBaseKeyspaces(src map[string]*BaseKeyspace, copyFilter bool) map[string
 		dest[kspace.name] = baseKeyspaceCopy
 		if len(kspace.unnests) > 0 {
 			baseKeyspaceCopy.unnests = make(map[string]string, len(kspace.unnests))
-			for a, k := range kspace.unnests {
-				baseKeyspaceCopy.unnests[a] = k
-			}
+			maps.Copy(baseKeyspaceCopy.unnests, kspace.unnests)
 			if len(kspace.unnestIndexes) > 0 {
 				baseKeyspaceCopy.unnestIndexes = make(map[datastore.Index]*UnnestIndexInfo, len(kspace.unnestIndexes))
 				for i, idxInfo := range kspace.unnestIndexes {
@@ -333,26 +333,14 @@ func (this *BaseKeyspace) VectorFilters() Filters {
 }
 
 func (this *BaseKeyspace) AddFilter(filter *Filter) {
-	found := false
-	for i := range this.filters {
-		if filter.EquivalentTo(this.filters[i]) {
-			found = true
-			break
-		}
-	}
+	found := slices.ContainsFunc(this.filters, filter.EquivalentTo)
 	if !found {
 		this.filters = append(this.filters, filter)
 	}
 }
 
 func (this *BaseKeyspace) AddJoinFilter(joinfilter *Filter) {
-	found := false
-	for i := range this.joinfilters {
-		if joinfilter.EquivalentTo(this.joinfilters[i]) {
-			found = true
-			break
-		}
-	}
+	found := slices.ContainsFunc(this.joinfilters, joinfilter.EquivalentTo)
 	if !found {
 		this.joinfilters = append(this.joinfilters, joinfilter)
 	}
@@ -470,11 +458,9 @@ func (this *BaseKeyspace) AddUnnestIndex(index datastore.Index, alias string) {
 		this.unnestIndexes = make(map[datastore.Index]*UnnestIndexInfo, len(this.unnests))
 	}
 	if idxInfo, ok := this.unnestIndexes[index]; ok && idxInfo != nil {
-		for _, a := range idxInfo.aliases {
-			if a == alias {
-				// already exists
-				return
-			}
+		if slices.Contains(idxInfo.aliases, alias) {
+			// already exists
+			return
 		}
 		idxInfo.aliases = append(idxInfo.aliases, alias)
 	} else {

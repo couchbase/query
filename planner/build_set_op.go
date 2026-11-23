@@ -305,7 +305,7 @@ func compatibleResultTerms(first, second algebra.Subresult) bool {
 
 	// if both sides not Raw, compare the alias of each term
 	// since that's part of the result value
-	for i := 0; i < len(firstTerms); i++ {
+	for i := range firstTerms {
 		if firstTerms[i].Alias() != secondTerms[i].Alias() || firstTerms[i].Star() != secondTerms[i].Star() {
 			return false
 		}

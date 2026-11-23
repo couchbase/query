@@ -824,7 +824,7 @@ func doCoverExprs(exprs expression.Expressions, covers []plan.CoveringOperator,
 			anyRenamer = expression.NewAnyRenamer(arrayKey)
 		}
 
-		for i := 0; i < len(newExprs); i++ {
+		for i := range newExprs {
 			if newExprs[i] != nil {
 				if anyRenamer != nil {
 					newExprs[i], err = anyRenamer.Map(newExprs[i])
@@ -841,7 +841,7 @@ func doCoverExprs(exprs expression.Expressions, covers []plan.CoveringOperator,
 	}
 
 	if groupCoverer != nil || aggPartialCoverer != nil || aggFullCoverer != nil {
-		for i := 0; i < len(newExprs); i++ {
+		for i := range newExprs {
 			if newExprs[i] != nil {
 				if groupCoverer != nil {
 					newExprs[i], err = groupCoverer.Map(newExprs[i])

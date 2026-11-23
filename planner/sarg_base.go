@@ -9,6 +9,8 @@
 package planner
 
 import (
+	"maps"
+
 	"github.com/couchbase/query/datastore"
 	"github.com/couchbase/query/expression"
 	base "github.com/couchbase/query/plannerbase"
@@ -77,9 +79,7 @@ func (this *sarg) getSarg(pred expression.Expression) expression.Expression {
 		// make sure the expression does NOT reference current keyspace
 		keyspaceNames := make(map[string]string, 1+len(this.baseKeyspace.GetUnnests()))
 		keyspaceNames[this.baseKeyspace.Name()] = this.baseKeyspace.Keyspace()
-		for a, k := range this.baseKeyspace.GetUnnests() {
-			keyspaceNames[a] = k
-		}
+		maps.Copy(keyspaceNames, this.baseKeyspace.GetUnnests())
 		if !expression.HasKeyspaceReferences(pred, keyspaceNames) {
 			return pred.Copy()
 		}

@@ -10,6 +10,7 @@ package plannerbase
 
 import (
 	"fmt"
+	"maps"
 
 	"github.com/couchbase/query/errors"
 	"github.com/couchbase/query/expression"
@@ -105,14 +106,10 @@ func (this *Filter) Copy() *Filter {
 	}
 
 	rv.keyspaces = make(map[string]string, len(this.keyspaces))
-	for key, value := range this.keyspaces {
-		rv.keyspaces[key] = value
-	}
+	maps.Copy(rv.keyspaces, this.keyspaces)
 
 	rv.origKeyspaces = make(map[string]string, len(this.origKeyspaces))
-	for key, value := range this.origKeyspaces {
-		rv.origKeyspaces[key] = value
-	}
+	maps.Copy(rv.origKeyspaces, this.origKeyspaces)
 
 	return rv
 }

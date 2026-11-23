@@ -9,6 +9,8 @@
 package plannerbase
 
 import (
+	"slices"
+
 	"github.com/couchbase/query/expression"
 	"github.com/couchbase/query/expression/search"
 	"github.com/couchbase/query/value"
@@ -70,10 +72,8 @@ func (this *subset) VisitEq(expr *expression.Eq) (any, error) {
 			return false, nil
 		}
 
-		for _, op := range acons.Operands() {
-			if rhs.EquivalentTo(op) {
-				return true, nil
-			}
+		if slices.ContainsFunc(acons.Operands(), rhs.EquivalentTo) {
+			return true, nil
 		}
 
 		return false, nil
@@ -93,10 +93,8 @@ func (this *subset) VisitEq(expr *expression.Eq) (any, error) {
 			return false, nil
 		}
 
-		for _, op := range acons.Operands() {
-			if rhs.EquivalentTo(op) {
-				return true, nil
-			}
+		if slices.ContainsFunc(acons.Operands(), rhs.EquivalentTo) {
+			return true, nil
 		}
 
 		return false, nil

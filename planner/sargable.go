@@ -30,7 +30,7 @@ func SargableFor(pred, vpred expression.Expression, index datastore.Index, keys 
 
 	skiped := false
 
-	for i := 0; i < len(keys); i++ {
+	for i := range keys {
 		// Terminate on statically-valued expression
 		if keys[i].Expr.Value() != nil {
 			return
@@ -125,7 +125,7 @@ func sargableForOr(or *expression.Or, vpred expression.Expression, index datasto
 
 		sum += csum
 
-		for i := 0; i < len(cskeys); i++ {
+		for i := range cskeys {
 			skeys[i] = skeys[i] || cskeys[i]
 		}
 	}

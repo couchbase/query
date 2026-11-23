@@ -10,6 +10,8 @@ package planner
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/couchbase/query/algebra"
@@ -277,9 +279,7 @@ func (this *builder) collectAliases(node *algebra.Subselect) {
 		// make a copy since we are changing the map
 		aliases := this.aliases
 		this.aliases = make(map[string]bool, len(aliases)+len(this.baseKeyspaces)+len(node.Let()))
-		for k, v := range aliases {
-			this.aliases[k] = v
-		}
+		maps.Copy(this.aliases, aliases)
 	}
 	for a, _ := range this.baseKeyspaces {
 		this.aliases[a] = true
@@ -1202,10 +1202,8 @@ func (this *builder) buildUnnest(node *algebra.Unnest) error {
 func getUnnestIndexInfo(baseKeyspace *base.BaseKeyspace, alias string) *base.UnnestIndexInfo {
 	for _, idxInfo := range baseKeyspace.GetUnnestIndexes() {
 		if idxInfo != nil {
-			for _, a := range idxInfo.GetAliases() {
-				if a == alias {
-					return idxInfo
-				}
+			if slices.Contains(idxInfo.GetAliases(), alias) {
+				return idxInfo
 			}
 		}
 	}
