@@ -9,6 +9,8 @@
 package system
 
 import (
+	"slices"
+
 	"github.com/couchbase/query/datastore"
 	"github.com/couchbase/query/errors"
 	"github.com/couchbase/query/expression"
@@ -43,12 +45,7 @@ func (b *myUserInfoKeyspace) Count(context datastore.QueryContext) (int64, error
 		authUsers = []string(creds.AuthenticatedUsers)
 	}
 	approverFunc := func(id string) bool {
-		for _, v := range authUsers {
-			if id == v {
-				return true
-			}
-		}
-		return false
+		return slices.Contains(authUsers, id)
 	}
 
 	sliceOfUsers, err := getUserInfoList(context, b.namespace.store)
@@ -86,12 +83,7 @@ func (b *myUserInfoKeyspace) Fetch(keys []string, keysMap map[string]value.Annot
 	context datastore.QueryContext, subPaths []string, projection []string, useSubDoc bool) (errs errors.Errors) {
 	authUsers := context.Credentials().AuthenticatedUsers
 	approverFunc := func(id string) bool {
-		for _, v := range authUsers {
-			if id == v {
-				return true
-			}
-		}
-		return false
+		return slices.Contains(authUsers, id)
 	}
 
 	sliceOfUsers, err := getUserInfoList(context, b.namespace.store)

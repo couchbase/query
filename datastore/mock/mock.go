@@ -589,7 +589,7 @@ func NewDatastore(path string) (datastore.Datastore, errors.Error) {
 		path = path[5:]
 	}
 	params := map[string]int{}
-	for _, kv := range strings.Split(path, ",") {
+	for kv := range strings.SplitSeq(path, ",") {
 		if kv == "" {
 			continue
 		}
@@ -606,9 +606,9 @@ func NewDatastore(path string) (datastore.Datastore, errors.Error) {
 	nkeyspaces := paramVal(params, "keyspaces", DEFAULT_NUM_KEYSPACES)
 	nitems := paramVal(params, "items", DEFAULT_NUM_ITEMS)
 	s := &store{path: path, params: params, namespaces: map[string]*namespace{}, namespaceNames: []string{}}
-	for i := 0; i < nnamespaces; i++ {
+	for i := range nnamespaces {
 		p := &namespace{store: s, name: "p" + strconv.Itoa(i), keyspaces: map[string]*keyspace{}, keyspaceNames: []string{}}
-		for j := 0; j < nkeyspaces; j++ {
+		for j := range nkeyspaces {
 			b := &keyspace{namespace: p, name: "b" + strconv.Itoa(j), nitems: nitems}
 
 			b.mi = newMockIndexer(b)

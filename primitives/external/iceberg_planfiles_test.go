@@ -81,9 +81,9 @@ func makePlanFilesTestTable(t *testing.T) string {
 	}
 
 	arrowSchema := arrow.NewSchema([]arrow.Field{{Name: "id", Type: arrow.PrimitiveTypes.Int64, Nullable: true}}, nil)
-	for f := 0; f < planFilesTestFiles; f++ {
+	for f := range planFilesTestFiles {
 		bldr := array.NewInt64Builder(memory.DefaultAllocator)
-		for i := 0; i < planFilesTestRowsPerFile; i++ {
+		for i := range planFilesTestRowsPerFile {
 			bldr.Append(int64(f*planFilesTestRowsPerFile + i))
 		}
 		col := bldr.NewArray()
@@ -173,7 +173,7 @@ func TestPlanFilesScanDeadline(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Each iteration is a fresh race between the deadline and iceberg-go's
 			// readers; repeat so a wrong path is likely to show up.
-			for pass := 0; pass < 5; pass++ {
+			for pass := range 5 {
 				s := newPlanFilesTestScanner(t, dbPath)
 				ctx := newExpiringCtx()
 

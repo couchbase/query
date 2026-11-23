@@ -16,6 +16,7 @@ import (
 	"iter"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -664,10 +665,10 @@ func TestArrowSchemaInfo(t *testing.T) {
 		}
 
 		// Check decimal field names
-		if !contains(info.DecimalFields, "amount") {
+		if !slices.Contains(info.DecimalFields, "amount") {
 			t.Errorf("Decimal fields should contain 'amount'")
 		}
-		if !contains(info.DecimalFields, "price") {
+		if !slices.Contains(info.DecimalFields, "price") {
 			t.Errorf("Decimal fields should contain 'price'")
 		}
 	})
@@ -690,7 +691,7 @@ func TestArrowDataConversion(t *testing.T) {
 			}, nil))
 
 		// Add some data
-		for i := int64(0); i < 5; i++ {
+		for i := range int64(5) {
 			builder.Field(0).(*array.Int64Builder).Append(i)
 			builder.Field(1).(*array.StringBuilder).Append(fmt.Sprintf("name_%d", i))
 			builder.Field(2).(*array.Int32Builder).Append(int32(20 + i))
@@ -787,7 +788,7 @@ func TestArrowIPC(t *testing.T) {
 				{Name: "name", Type: arrow.BinaryTypes.String},
 			}, nil))
 
-		for i := int64(0); i < 5; i++ {
+		for i := range int64(5) {
 			builder.Field(0).(*array.Int64Builder).Append(i)
 			builder.Field(1).(*array.StringBuilder).Append(fmt.Sprintf("name_%d", i))
 		}
@@ -891,15 +892,6 @@ func TestFormatSupport(t *testing.T) {
 }
 
 // Helper functions
-func contains(slice []string, item string) bool {
-	for _, s := range slice {
-		if s == item {
-			return true
-		}
-	}
-	return false
-}
-
 func containsString(s, substr string) bool {
 	return len(s) >= len(substr) && (s == substr || len(s) > len(substr) && (s[:len(substr)] == substr || s[len(s)-len(substr):] == substr || containsSubstring(s, substr)))
 }

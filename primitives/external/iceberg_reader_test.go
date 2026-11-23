@@ -56,7 +56,7 @@ func TestReaderMultiBatchSingleFile(t *testing.T) {
 	}
 
 	bldr := array.NewInt64Builder(memory.DefaultAllocator)
-	for i := int64(0); i < numRows; i++ {
+	for i := range int64(numRows) {
 		bldr.Append(i)
 	}
 	col := bldr.NewArray()
@@ -77,7 +77,7 @@ func TestReaderMultiBatchSingleFile(t *testing.T) {
 	db.Close()
 
 	// The bug was a race, so a single clean pass proves little; scan repeatedly.
-	for pass := 0; pass < 5; pass++ {
+	for pass := range 5 {
 		scanCtx, cancel := go_context.WithTimeout(ctx, 2*time.Minute)
 		s, err := NewScanner(scanCtx, ScanOptions{
 			Database: "ns", Table: "t", SourceType: "SQL", URI: dbPath, CaseSensitive: true,

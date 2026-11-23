@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -1027,14 +1028,7 @@ func clearDictCacheEntries(bucket *keyspace) {
 
 func validateWithOptions(with value.Value, valid []string) error {
 	for k, _ := range with.Fields() {
-		found := false
-		for _, v := range valid {
-			if k == v {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !slices.Contains(valid, k) {
 			return errors.NewWithInvalidOptionError(k)
 		}
 	}

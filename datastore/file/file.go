@@ -1013,7 +1013,7 @@ func (pi *primaryIndex) ScanEntries(requestId string, limit int64, cons datastor
 }
 
 func fetch(path string) (item value.AnnotatedValue, e errors.Error) {
-	bytes, er := ioutil.ReadFile(path)
+	bytes, er := os.ReadFile(path)
 	if er != nil {
 		return nil, errors.NewFileDatastoreError(er, "")
 	}

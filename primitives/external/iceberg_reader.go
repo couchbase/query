@@ -500,7 +500,7 @@ func (r *Reader) getListValue(arr *array.List, pos int) []any {
 	start, end := arr.ValueOffsets(pos)
 	listLen := int(end - start)
 	result := make([]any, listLen)
-	for i := 0; i < listLen; i++ {
+	for i := range listLen {
 		if list.IsNull(int(start) + i) {
 			result[i] = nil
 		} else {
@@ -519,7 +519,7 @@ func (r *Reader) getLargeListValue(arr *array.LargeList, pos int) []any {
 	start, end := arr.ValueOffsets(pos)
 	listLen := int(end - start)
 	result := make([]any, listLen)
-	for i := 0; i < listLen; i++ {
+	for i := range listLen {
 		if listValues.IsNull(int(start) + i) {
 			result[i] = nil
 		} else {
@@ -534,7 +534,7 @@ func (r *Reader) getFixedSizeListValue(arr *array.FixedSizeList, pos int) []any 
 	listLen := arr.Len()
 	result := make([]any, listLen)
 	itemArr := arr.ListValues()
-	for i := 0; i < listLen; i++ {
+	for i := range listLen {
 		if itemArr.IsNull(pos*listLen + i) {
 			result[i] = nil
 		} else {
@@ -551,7 +551,7 @@ func (r *Reader) getMapValue(arr *array.Map, pos int) map[string]any {
 	valueItems := arr.Items()
 	keysStart, keysEnd := arr.ValueOffsets(pos)
 	numEntries := int(keysEnd - keysStart)
-	for i := 0; i < numEntries; i++ {
+	for i := range numEntries {
 		keyIdx := int(keysStart) + i
 		if keyItems.IsNull(keyIdx) {
 			continue
@@ -1148,7 +1148,7 @@ func (au *ArrowUtility) getListValue(arr *array.List, pos int) []any {
 	listLen := int(end - start)
 	result := make([]any, listLen)
 
-	for i := 0; i < listLen; i++ {
+	for i := range listLen {
 		if listValues.IsNull(int(start) + i) {
 			result[i] = nil
 		} else {
@@ -1170,7 +1170,7 @@ func (au *ArrowUtility) getLargeListValue(arr *array.LargeList, pos int) []any {
 	listLen := int(end - start)
 	result := make([]any, listLen)
 
-	for i := 0; i < listLen; i++ {
+	for i := range listLen {
 		if listValues.IsNull(int(start) + i) {
 			result[i] = nil
 		} else {
@@ -1186,7 +1186,7 @@ func (au *ArrowUtility) getFixedSizeListValue(arr *array.FixedSizeList, pos int)
 	listLen := arr.Len()
 	result := make([]any, listLen)
 
-	for i := 0; i < listLen; i++ {
+	for i := range listLen {
 		itemArr := arr.ListValues()
 		if itemArr.IsNull(pos*listLen + i) {
 			result[i] = nil
@@ -1208,7 +1208,7 @@ func (au *ArrowUtility) getMapValue(arr *array.Map, pos int) map[string]any {
 	keysStart, keysEnd := arr.ValueOffsets(pos)
 	numEntries := int(keysEnd - keysStart)
 
-	for i := 0; i < numEntries; i++ {
+	for i := range numEntries {
 		keyIdx := int(keysStart) + i
 
 		if keyItems.IsNull(keyIdx) {

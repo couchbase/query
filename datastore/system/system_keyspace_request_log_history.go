@@ -380,7 +380,7 @@ func (pi *requestLogHistoryIndex) Scan(requestId string, span *datastore.Span, d
 			n, localKey := distributed.RemoteAccess().SplitKey(id)
 			if fileNum, c, ok := splitHistoryKey(localKey); ok {
 				// generate individual keys
-				for j := uint64(0); j < c; j++ {
+				for j := range c {
 					indexEntry := datastore.IndexEntry{
 						PrimaryKey: distributed.RemoteAccess().MakeKey(n, fmt.Sprintf("%d-%v", fileNum, j)),
 						EntryKey:   value.Values{value.NewValue(n)},
@@ -478,7 +478,7 @@ func (pi *requestLogHistoryIndex) ScanEntries(requestId string, limit int64, con
 		n, localKey := distributed.RemoteAccess().SplitKey(id)
 		if fileNum, c, ok := splitHistoryKey(localKey); ok {
 			// generate individual keys
-			for j := uint64(0); j < c; j++ {
+			for j := range c {
 				indexEntry := datastore.IndexEntry{
 					PrimaryKey: distributed.RemoteAccess().MakeKey(n, fmt.Sprintf("%d-%v", fileNum, j)),
 				}

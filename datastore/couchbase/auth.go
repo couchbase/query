@@ -13,6 +13,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/couchbase/cbauth"
@@ -394,14 +395,7 @@ func cbAuthorize(s authSource, privileges *auth.Privileges, credentials *auth.Cr
 					credentialsList = append(credentialsList, creds)
 					if un != "" {
 						un = userKeyString(creds)
-						found := false
-						for _, u := range authenticatedUsers {
-							if un == u {
-								found = true
-								break
-							}
-						}
-						if !found {
+						if !slices.Contains(authenticatedUsers, un) {
 							authenticatedUsers = append(authenticatedUsers, un)
 						}
 					}

@@ -90,7 +90,7 @@ func (s *store) createSysCollection(bucketName, scopeName, collectionName, index
 		// retry till we have the newly created scope available
 		maxRetry := 8
 		interval := 250 * time.Millisecond
-		for i := 0; i < maxRetry; i++ {
+		for range maxRetry {
 			time.Sleep(interval)
 			interval *= 2
 
@@ -132,7 +132,7 @@ func (s *store) createSysCollection(bucketName, scopeName, collectionName, index
 		// retry till we have the newly created collection available
 		maxRetry := 8
 		interval := 250 * time.Millisecond
-		for i := 0; i < maxRetry; i++ {
+		for range maxRetry {
 			time.Sleep(interval)
 			interval *= 2
 

@@ -60,7 +60,7 @@ func TestExternalManifestUnreadable(t *testing.T) {
 func TestManifestRetryDelay(t *testing.T) {
 	var total time.Duration
 	prev := time.Duration(0)
-	for retries := 0; retries < _MANIFEST_READ_RETRIES; retries++ {
+	for retries := range _MANIFEST_READ_RETRIES {
 		d := manifestRetryDelay(retries)
 		if d < prev || d > _MANIFEST_RETRY_MAX_DELAY {
 			t.Errorf("retry %v: delay %v, previous %v, cap %v", retries, d, prev, _MANIFEST_RETRY_MAX_DELAY)

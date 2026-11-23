@@ -20,11 +20,13 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"math/rand"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -285,9 +287,7 @@ func (info *infoImpl) Services(node string) (map[string]any, []errors.Error) {
 			// typically be changed without issue, but the map can't.
 			m := n.(map[string]any)
 			ret := make(map[string]any, len(m))
-			for k, v := range m {
-				ret[k] = v
-			}
+			maps.Copy(ret, m)
 			p.RUnlock()
 			return ret, nil
 		}
@@ -1966,7 +1966,7 @@ func compareNodeAddress(a, b []string) bool {
 		return false
 	}
 
-	for i := 0; i < len(a); i++ {
+	for i := range a {
 		if a[i] != b[i] {
 			return false
 		}
@@ -2550,10 +2550,8 @@ func (b *keyspace) HasCapability(m datastore.Migration) bool {
 	defer b.Unlock()
 	c, ok := migration2Capability[m]
 	if ok {
-		for _, o := range b.cbbucket.Capabilities {
-			if o == c {
-				return true
-			}
+		if slices.Contains(b.cbbucket.Capabilities, c) {
+			return true
 		}
 	}
 	return false
@@ -2958,7 +2956,7 @@ func doFetch(k string, fullName string, v *gomemcached.MCResponse, context datas
 				break
 			}
 			field := util.ByteToString(k)
-			for i := 0; i < len(projection); i++ {
+			for i := range projection {
 				if projection[i] == field {
 					v1, e := scan.NextValue()
 					if e != nil {
@@ -3314,7 +3312,7 @@ func (b *keyspace) performOp(op MutateOp, qualifiedName, scopeName, collectionNa
 			mPairs = make(value.Pairs, 0, numPairs)
 		}
 
-		for i := 0; i < numPairs; i++ {
+		for i := range numPairs {
 			state, err := b.singleMutationOp(pairs[i], op, qualifiedName, context, clientContext...)
 
 			if state == _MUTATED {
@@ -3358,7 +3356,7 @@ func (b *keyspace) performOp(op MutateOp, qualifiedName, scopeName, collectionNa
 		p.wg.Add(numRoutines)
 
 		// start the go routines that each perform mutations
-		for i := 0; i < numRoutines; i++ {
+		for range numRoutines {
 			go b.parallelMutationOp(op, qualifiedName, p, preserveMutations, context, clientContext...)
 		}
 
@@ -4315,7 +4313,7 @@ func (s *store) CreateSysPrimaryIndex(idxName, requestId string, indexer3 datast
 		cfgSet := false
 		maxRetry := 8
 		interval := 250 * time.Millisecond
-		for i := 0; i < maxRetry; i++ {
+		for range maxRetry {
 			cfg := gsiIndexer.GetGsiClientConfig()["indexer.settings.storage_mode"]
 			if cfgStr, ok := cfg.(string); ok && cfgStr != "" {
 				cfgSet = true
@@ -4503,7 +4501,7 @@ func (s *store) CheckSystemCollection(bucketName, requestId string, forceIndex b
 		// wait for system collection to show up
 		maxRetry := 8
 		interval := 250 * time.Millisecond
-		for i := 0; i < maxRetry; i++ {
+		for range maxRetry {
 			switch err.Code() {
 			case errors.E_CB_KEYSPACE_NOT_FOUND, errors.E_CB_BUCKET_NOT_FOUND, errors.E_CB_SCOPE_NOT_FOUND:
 				// no-op, ignore these errors
@@ -4597,7 +4595,7 @@ func (s *store) CheckSystemCollection(bucketName, requestId string, forceIndex b
 		maxRetry := 10
 		interval := 250 * time.Millisecond
 		done := false
-		for i := 0; i < maxRetry; i++ {
+		for range maxRetry {
 			state, _, er1 := sysIndex.State()
 			if er1 != nil {
 				return false, er1

@@ -11,7 +11,7 @@ package gcagent
 import (
 	"crypto/tls"
 	"crypto/x509"
-	"io/ioutil"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -258,7 +258,7 @@ func (c *Client) InitTLS(caFile, certFile, keyFile string, passphrase []byte, us
 		caFile = certFile
 	}
 
-	serverCert, err := ioutil.ReadFile(caFile)
+	serverCert, err := os.ReadFile(caFile)
 	if err != nil {
 		logging.Errorf("Transaction client CA root certificate refresh failed: %v", err)
 		return err

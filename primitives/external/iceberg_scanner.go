@@ -2446,10 +2446,8 @@ func (s *Scanner) readFileTasks(ctx go_context.Context, downloader fileDownloade
 	close(taskChan)
 
 	var wg sync.WaitGroup
-	for i := 0; i < parallelism; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range parallelism {
+		wg.Go(func() {
 			defer recoverScanPanic("Iceberg ScanAndConvertParallelFiles worker", errorChan)
 			for task := range taskChan {
 				if ctx.Err() != nil {
@@ -2475,7 +2473,7 @@ func (s *Scanner) readFileTasks(ctx go_context.Context, downloader fileDownloade
 					task.File.FilePath(), readErr))
 				return
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -3032,7 +3030,7 @@ func (s *Scanner) selectRowGroups(pqReader *pqfile.Reader, manifest *pqarrow.Sch
 
 	numRowGroups := pqReader.NumRowGroups()
 	kept := make([]int, 0, numRowGroups)
-	for i := 0; i < numRowGroups; i++ {
+	for i := range numRowGroups {
 		rgMeta := pqReader.MetaData().RowGroup(i)
 		if (matcher == nil || matcher(rgMeta)) && (variantMatcher == nil || variantMatcher(rgMeta)) {
 			kept = append(kept, i)
@@ -3287,10 +3285,7 @@ func LoadCatalogMetadata(ctx go_context.Context, entry *extparams.CatalogEntry, 
 						}
 						if infoFlags&_CatalogInfoSnapshots != 0 {
 							all := meta.Snapshots()
-							start := len(all) - _ICEBERG_MAX_SNAPSHOTS
-							if start < 0 {
-								start = 0
-							}
+							start := max(len(all)-_ICEBERG_MAX_SNAPSHOTS, 0)
 							for _, s := range all[start:] {
 								tblInfo.Snapshots = append(tblInfo.Snapshots, SnapshotInfo{
 									SnapshotID:  s.SnapshotID,

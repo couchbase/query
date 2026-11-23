@@ -22,6 +22,7 @@ package datastore
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -958,10 +959,8 @@ func CheckBucketAccess(credentials *auth.Credentials, e errors.Error, path []str
 			return errors.NewCbAccessDeniedError(bucket)
 		}
 
-		for _, b := range userBuckets {
-			if bucket == b {
-				return nil
-			}
+		if slices.Contains(userBuckets, bucket) {
+			return nil
 		}
 
 		return errors.NewCbAccessDeniedError(bucket)

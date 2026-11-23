@@ -10,6 +10,7 @@ package system
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/couchbase/query/auth"
 	"github.com/couchbase/query/datastore"
@@ -219,15 +220,16 @@ func bucketInfoListToMap(sliceOfBuckets []any) (map[string]value.Value, errors.E
 			return nil, errors.NewInvalidValueError(
 				fmt.Sprintf("Field vBucketServerMap.vBucketMap of unexpected type in bucket_info data at position %d: %v", i, b))
 		}
-		s := ""
+		var s strings.Builder
 		for i := range vBucketMap {
 			m := fmt.Sprintf("%v", vBucketMap[i])
-			s += "|" + m[1:len(m)-1]
+			s.WriteByte('|')
+			s.WriteString(m[1 : len(m)-1])
 		}
 		if len(vBucketMap) == 0 {
 			vBucketServerMap["vBucketMap"] = ""
 		} else {
-			vBucketServerMap["vBucketMap"] = s[1:]
+			vBucketServerMap["vBucketMap"] = s.String()[1:]
 		}
 
 		newMap[namesString] = value.NewValue(b)
