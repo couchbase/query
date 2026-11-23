@@ -202,9 +202,9 @@ func testNaturalModelRefusal(qc *gsi.MockServer, t *testing.T) {
 // (E_NL_CHATCOMPLETIONS_REQ_FAILED), NOT the generic E_NL_FAIL_GENERATED_STMT
 // that results from exhausting the correction retries.
 func testNaturalGatewayErrorNotRetried(qc *gsi.MockServer, t *testing.T) {
-	var calls int32
+	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if atomic.AddInt32(&calls, 1) == 1 {
+		if calls.Add(1) == 1 {
 			// Syntactically invalid SQL: passes content extraction but fails the
 			// parse, sending the request into the correction loop.
 			writeChatCompletion(w, "SELECT ((( FROM orders")

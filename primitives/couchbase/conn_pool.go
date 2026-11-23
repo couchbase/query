@@ -70,9 +70,9 @@ type connectionPool struct {
 	createsem   chan bool
 	bailOut     chan bool
 	poolSize    int
-	connCount   uint64
-	connOpen    uint64
-	connClosed  uint64
+	connCount   atomic.Uint64
+	connOpen    atomic.Uint64
+	connClosed  atomic.Uint64
 	inUse       bool
 	encrypted   bool
 	// the client's tls config when the pool was built, whether or not the pool is encrypted (the local node isn't,
@@ -426,7 +426,7 @@ func (cp *connectionPool) GetWithTimeout(d time.Duration) (rv *memcached.Client,
 		if !isopen {
 			return nil, errClosedPool
 		}
-		atomic.AddUint64(&cp.connCount, 1)
+		cp.connCount.Add(1)
 		cp.checkout(rv)
 		return rv, nil
 	default:
@@ -442,7 +442,7 @@ func (cp *connectionPool) GetWithTimeout(d time.Duration) (rv *memcached.Client,
 		if !isopen {
 			return nil, errClosedPool
 		}
-		atomic.AddUint64(&cp.connCount, 1)
+		cp.connCount.Add(1)
 		cp.checkout(rv)
 		return rv, nil
 	case <-t.C:
@@ -455,7 +455,7 @@ func (cp *connectionPool) GetWithTimeout(d time.Duration) (rv *memcached.Client,
 			if !isopen {
 				return nil, errClosedPool
 			}
-			atomic.AddUint64(&cp.connCount, 1)
+			cp.connCount.Add(1)
 			cp.checkout(rv)
 			return rv, nil
 		case cp.createsem <- true:
@@ -477,8 +477,8 @@ func (cp *connectionPool) GetWithTimeout(d time.Duration) (rv *memcached.Client,
 					<-cp.createsem
 					return nil, errHostChanged
 				}
-				atomic.AddUint64(&cp.connCount, 1)
-				atomic.AddUint64(&cp.connOpen, 1)
+				cp.connCount.Add(1)
+				cp.connOpen.Add(1)
 			}
 			return rv, err
 		case <-t.C:
@@ -521,7 +521,7 @@ func (cp *connectionPool) Return(c *memcached.Client) {
 				// connection.
 				if cp != nil {
 					cp.unpark(c)
-					atomic.AddUint64(&cp.connClosed, 1)
+					cp.connClosed.Add(1)
 				}
 				c.Close()
 			}
@@ -535,12 +535,12 @@ func (cp *connectionPool) Return(c *memcached.Client) {
 		default:
 			cp.unpark(c)
 			<-cp.createsem
-			atomic.AddUint64(&cp.connClosed, 1)
+			cp.connClosed.Add(1)
 			c.Close()
 		}
 	} else {
 		<-cp.createsem
-		atomic.AddUint64(&cp.connClosed, 1)
+		cp.connClosed.Add(1)
 		c.Close()
 	}
 }
@@ -549,7 +549,7 @@ func (cp *connectionPool) Return(c *memcached.Client) {
 // useful for ditching connections to the wrong node after a rebalance
 func (cp *connectionPool) Discard(c *memcached.Client) {
 	<-cp.createsem
-	atomic.AddUint64(&cp.connClosed, 1)
+	cp.connClosed.Add(1)
 	c.Close()
 }
 
@@ -562,7 +562,7 @@ func (cp *connectionPool) connCloser(interval time.Duration) {
 	defer t.Stop()
 
 	for {
-		connCount = atomic.LoadUint64(&cp.connCount)
+		connCount = cp.connCount.Load()
 
 		// we don't exist anymore! bail out!
 		select {
@@ -573,9 +573,9 @@ func (cp *connectionPool) connCloser(interval time.Duration) {
 		t.Reset(interval)
 		logCount--
 		if logCount == 0 {
-			opened, closed := atomic.LoadUint64(&cp.connOpen), atomic.LoadUint64(&cp.connClosed)
+			opened, closed := cp.connOpen.Load(), cp.connClosed.Load()
 			logging.Infof("bucket %s node %s connections opened %v closed %v open %v (re)used %v",
-				cp.bucket, cp.host, opened, closed, opened-closed, atomic.LoadUint64(&cp.connCount))
+				cp.bucket, cp.host, opened, closed, opened-closed, cp.connCount.Load())
 			logCount = _LOG_INTERVAL
 		}
 
@@ -585,7 +585,7 @@ func (cp *connectionPool) connCloser(interval time.Duration) {
 		// close overflow connections if there are any and they are not needed, that is
 		// unless there were sustained requests for connections
 		if len(cp.connections) > cp.poolSize &&
-			interval/ConnPoolAvailWaitTime >= time.Duration(atomic.LoadUint64(&cp.connCount)-connCount) {
+			interval/ConnPoolAvailWaitTime >= time.Duration(cp.connCount.Load()-connCount) {
 		overflow:
 			for len(cp.connections) > cp.poolSize {
 				select {

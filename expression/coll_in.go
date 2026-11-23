@@ -211,7 +211,7 @@ the hash table can be shared among parallel instances of an operator.
 */
 type InlistHash struct {
 	hashTab   *util.HashTable
-	hashFlags uint32
+	hashFlags atomic.Uint32
 	hashCnt   int32
 	hashLock  sync.Mutex
 }
@@ -230,19 +230,19 @@ func (this *InlistHash) EnableHash() {
 }
 
 func (this *InlistHash) HasMissing() bool {
-	return (atomic.LoadUint32(&this.hashFlags) & INEXPR_HAS_MISSING) != 0
+	return (this.hashFlags.Load() & INEXPR_HAS_MISSING) != 0
 }
 
 func (this *InlistHash) SetMissing() {
-	atomic.OrUint32(&this.hashFlags, INEXPR_HAS_MISSING)
+	this.hashFlags.Or(INEXPR_HAS_MISSING)
 }
 
 func (this *InlistHash) HasNull() bool {
-	return (atomic.LoadUint32(&this.hashFlags) & INEXPR_HAS_NULL) != 0
+	return (this.hashFlags.Load() & INEXPR_HAS_NULL) != 0
 }
 
 func (this *InlistHash) SetNull() {
-	atomic.OrUint32(&this.hashFlags, INEXPR_HAS_NULL)
+	this.hashFlags.Or(INEXPR_HAS_NULL)
 }
 
 /*
@@ -250,10 +250,10 @@ Returns the hash table for the IN-list (nil if no hash table is used) and the ha
 The hash table is built on first call.
 */
 func (this *InlistHash) getHashTab(in *In, sa []any) (*util.HashTable, uint32, error) {
-	flags := atomic.LoadUint32(&this.hashFlags)
+	flags := this.hashFlags.Load()
 	if (flags & INEXPR_HASHTAB_CHECKED) == 0 {
 		this.hashLock.Lock()
-		flags = atomic.LoadUint32(&this.hashFlags)
+		flags = this.hashFlags.Load()
 		if (flags & INEXPR_HASHTAB_CHECKED) == 0 {
 			var err error
 			if this.IsHashEnabled() && len(sa) >= _INLIST_HASH_THRESHOLD && in.inlistHashable() {
@@ -263,7 +263,7 @@ func (this *InlistHash) getHashTab(in *In, sa []any) (*util.HashTable, uint32, e
 			// until INEXPR_HASHTAB_CHECKED is set, which must be set last
 			// if hash table build fails, the error is returned for this evaluation,
 			// and subsequent evaluations do a linear scan of the IN-list
-			flags = atomic.OrUint32(&this.hashFlags, INEXPR_HASHTAB_CHECKED) | INEXPR_HASHTAB_CHECKED
+			flags = this.hashFlags.Or(INEXPR_HASHTAB_CHECKED) | INEXPR_HASHTAB_CHECKED
 			if err != nil {
 				this.hashLock.Unlock()
 				return nil, flags, err
@@ -283,7 +283,7 @@ func (this *InlistHash) buildHashTab(sa []any) error {
 			err := hashTab.Put(v, true, value.MarshalValue, value.EqualValue, 0)
 			if err != nil {
 				hashTab.Drop()
-				atomic.StoreUint32(&this.hashFlags, 0)
+				this.hashFlags.Store(0)
 				return errors.NewHashTablePutError(err)
 			}
 		} else if v.Type() == value.MISSING {
@@ -306,7 +306,7 @@ func (this *InlistHash) DropHashTab() bool {
 			this.hashTab.Drop()
 			this.hashTab = nil
 		}
-		atomic.StoreUint32(&this.hashFlags, 0)
+		this.hashFlags.Store(0)
 		this.hashLock.Unlock()
 		return true
 	}

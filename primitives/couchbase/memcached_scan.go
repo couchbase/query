@@ -43,7 +43,7 @@ import (
 
 var _SS_MAX_CONCURRENT_VBSCANS_PER_SERVER = -1
 var initL sync.Mutex
-var scanNum uint64
+var scanNum atomic.Uint64
 
 const _SS_SMALL_RESULT_SET = 100
 const _SS_MAX_DURATION = time.Minute * 10
@@ -471,7 +471,7 @@ func NewSeqScan(requestId string, log logging.Log, collId uint32, ranges []*SeqS
 	snapshotReqs map[uint16]*memcached.SnapshotRequirements) *seqScan {
 
 	scan := &seqScan{
-		scanNum:       atomic.AddUint64(&scanNum, 1),
+		scanNum:       scanNum.Add(1),
 		requestId:     requestId,
 		log:           log,
 		collId:        collId,
@@ -506,7 +506,7 @@ func NewRandomScan(requestId string, log logging.Log, collId uint32, sampleSize 
 		sampleSize = _SS_MIN_SAMPLE_SIZE
 	}
 	scan := &seqScan{
-		scanNum:       atomic.AddUint64(&scanNum, 1),
+		scanNum:       scanNum.Add(1),
 		requestId:     requestId,
 		log:           log,
 		collId:        collId,

@@ -28,7 +28,7 @@ type entryQueue struct {
 	writeWaiters scanQueue
 	localEntries [1]*IndexEntry
 	vLock        sync.Mutex
-	count        int32
+	count        atomic.Int32
 }
 
 type scanState struct {
@@ -283,7 +283,7 @@ func (this *scanQueue) signal() {
 // first close (from whoever) means no more data
 // second close means no other active party and the connection can be disposed of
 func (this *EntryExchange) Close() {
-	c := atomic.AddInt32(&this.count, 1)
+	c := this.count.Add(1)
 	switch c {
 	case 1:
 		this.entryQueue.close()

@@ -49,7 +49,7 @@ const _MAX_CACHED_BUFFER = 2
 type ExpDecaySample struct {
 	alpha            float64
 	count            int64
-	next             uint64
+	next             atomic.Uint64
 	mutex            sync.RWMutex
 	reservoirSize    int
 	t0, t1           time.Time
@@ -270,7 +270,7 @@ func (s *ExpDecaySample) UpdateWithTimestamp(t time.Time, v int64) {
 	atomic.AddInt64(&s.count, 1)
 
 	// choose and amend reservoir
-	next := atomic.AddUint64(&s.next, 1) % _RESERVOIRS
+	next := s.next.Add(1) % _RESERVOIRS
 	ed := expDecaySample{
 		k: math.Exp(t.Sub(s.t0).Seconds()*s.alpha) / s.reservoirs[next].random.Float64(),
 		v: v,

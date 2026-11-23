@@ -202,7 +202,7 @@ func doHTTPRequestForUpdate(req *http.Request) (*http.Response, error) {
 	return res, err
 }
 
-var updaterId int32
+var updaterId atomic.Int32
 
 func (b *Bucket) RunBucketUpdater2(streamingFn StreamingFn, notify NotifyFn) bool {
 
@@ -215,7 +215,7 @@ func (b *Bucket) RunBucketUpdater2(streamingFn StreamingFn, notify NotifyFn) boo
 	b.Unlock()
 	if rv {
 		go func() {
-			id := atomic.AddInt32(&updaterId, 1) & 0xffff
+			id := updaterId.Add(1) & 0xffff
 			name := b.GetName()
 			abName := name
 			if len(abName) > 8 {
@@ -515,7 +515,7 @@ func (p *Pool) RunPoolUpdater2(streamingFn PoolStreamingFn, notify NotifyFn) {
 		return
 	}
 	go func() {
-		id := atomic.AddInt32(&updaterId, 1) & 0xffff
+		id := updaterId.Add(1) & 0xffff
 		msgPrefix := fmt.Sprintf("[%p:pool:%04x] Updater:", p, id)
 		err := p.UpdatePool2(msgPrefix, streamingFn)
 		if err != nil {

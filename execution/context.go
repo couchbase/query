@@ -400,7 +400,7 @@ type Context struct {
 	queryMutex *sync.RWMutex
 
 	pauseWg    sync.WaitGroup
-	pauseStart int64
+	pauseStart atomic.Int64
 
 	// Encryption related structures and the mutex that protects them must be shared across all context copies.
 	// Hence, the mutex that protects them is a pointer.
@@ -2738,17 +2738,17 @@ func (this *Context) GetDsQueryContext() datastore.QueryContext {
 
 func (this *Context) Pause(on bool) bool {
 	if on {
-		if atomic.LoadInt64(&this.pauseStart) != 0 {
+		if this.pauseStart.Load() != 0 {
 			return false
 		}
 		this.pauseWg.Add(1)
 		// don't need this to be atomic since worst case is one additional document it sent
-		atomic.StoreInt64(&this.pauseStart, int64(util.Now()))
+		this.pauseStart.Store(int64(util.Now()))
 	} else {
-		if atomic.LoadInt64(&this.pauseStart) == 0 {
+		if this.pauseStart.Load() == 0 {
 			return false
 		}
-		start := atomic.SwapInt64(&this.pauseStart, 0)
+		start := this.pauseStart.Swap(0)
 		this.pauseWg.Done()
 		this.AddPhaseTime(PIPELINE_PAUSED, util.Since(util.Time(start)))
 	}
@@ -2756,7 +2756,7 @@ func (this *Context) Pause(on bool) bool {
 }
 
 func (this *Context) checkPause(op *base) {
-	if atomic.LoadInt64(&this.pauseStart) != 0 {
+	if this.pauseStart.Load() != 0 {
 		phase := op.switchPhase(_PAUSETIME)
 		this.pauseWg.Wait()
 		op.switchPhase(phase)

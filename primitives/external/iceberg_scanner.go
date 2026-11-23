@@ -118,22 +118,22 @@ type Scanner struct {
 	decimalToDouble   bool               // When true, decimal columns are converted to float64
 	temporalToString  bool               // When true, TIMESTAMP/DATE/TIME columns render as ISO-8601 strings instead of raw epoch ints
 
-	filesScanned int64 // Number of data files touched by the scan (atomic)
-	bytesRead    int64 // Actual bytes read from storage across all files (atomic); for
+	filesScanned atomic.Int64 // Number of data files touched by the scan (atomic)
+	bytesRead    int64        // Actual bytes read from storage across all files (atomic); for
 	// range-read scans this reflects only the footer + pruned column chunks fetched,
 	// not the full file size.
-	bytesPlanned int64 // Sum of the touched files' on-disk size (atomic), i.e. what a
+	bytesPlanned atomic.Int64 // Sum of the touched files' on-disk size (atomic), i.e. what a
 	// whole-file read would have transferred. Lets callers report "read X of Y" when
 	// range-read pruning fetched less than the full file.
 
-	totalRowGroups int64 // Sum, across all parquet files touched, of each file's row-group count (atomic)
-	keptRowGroups  int64 // Sum, across all parquet files touched, of row groups NOT pruned (atomic)
-	totalCols      int64 // Leaf column count of the file schema (atomic store; same for every file in a scan)
-	selectedCols   int64 // Leaf column count actually projected (atomic store; same for every file in a scan)
+	totalRowGroups atomic.Int64 // Sum, across all parquet files touched, of each file's row-group count (atomic)
+	keptRowGroups  atomic.Int64 // Sum, across all parquet files touched, of row groups NOT pruned (atomic)
+	totalCols      atomic.Int64 // Leaf column count of the file schema (atomic store; same for every file in a scan)
+	selectedCols   atomic.Int64 // Leaf column count actually projected (atomic store; same for every file in a scan)
 }
 
 // FilesScanned returns the number of data files touched by the most recent scan.
-func (s *Scanner) FilesScanned() int64 { return atomic.LoadInt64(&s.filesScanned) }
+func (s *Scanner) FilesScanned() int64 { return s.filesScanned.Load() }
 
 // BytesRead returns the actual bytes read from storage across all files touched by
 // the most recent scan. For range-read (column/row-group pruned) scans this is the
@@ -144,19 +144,19 @@ func (s *Scanner) BytesRead() int64 { return atomic.LoadInt64(&s.bytesRead) }
 // BytesPlanned returns the total on-disk size of the files touched by the most recent
 // scan, i.e. what a whole-file read would have transferred. Compare against BytesRead
 // to see how much a range-read scan pruned away.
-func (s *Scanner) BytesPlanned() int64 { return atomic.LoadInt64(&s.bytesPlanned) }
+func (s *Scanner) BytesPlanned() int64 { return s.bytesPlanned.Load() }
 
 // RowGroupStats returns how many of the parquet row groups touched by the most recent
 // scan were kept vs. the total across all files (summed), i.e. what row-group pruning
 // eliminated. Zero/zero when no parquet files with row-group stats were read.
 func (s *Scanner) RowGroupStats() (kept, total int64) {
-	return atomic.LoadInt64(&s.keptRowGroups), atomic.LoadInt64(&s.totalRowGroups)
+	return s.keptRowGroups.Load(), s.totalRowGroups.Load()
 }
 
 // ColumnStats returns how many leaf columns were projected vs. the file schema's total,
 // i.e. what column-projection pruning eliminated. Zero/zero when no parquet files were read.
 func (s *Scanner) ColumnStats() (selected, total int64) {
-	return atomic.LoadInt64(&s.selectedCols), atomic.LoadInt64(&s.totalCols)
+	return s.selectedCols.Load(), s.totalCols.Load()
 }
 
 type ScanOptions struct {
@@ -1489,11 +1489,11 @@ func (s *Scanner) CreateReader(ctx go_context.Context) (*Reader, error) {
 	// via ToArrowRecords (no range-read pruning), so planned size approximates actual
 	// bytes read. Best-effort: a planning failure here doesn't block the actual scan.
 	if fileTasks, ferr := planFilesWithRecovery(scan, ctx); ferr == nil {
-		atomic.AddInt64(&s.filesScanned, int64(len(fileTasks)))
+		s.filesScanned.Add(int64(len(fileTasks)))
 		for _, task := range fileTasks {
 			sz := task.File.FileSizeBytes()
 			atomic.AddInt64(&s.bytesRead, sz)
-			atomic.AddInt64(&s.bytesPlanned, sz)
+			s.bytesPlanned.Add(sz)
 		}
 	} else {
 		logging.Debugf("Iceberg CreateReader: failed to plan files for stats: %v", ferr)
@@ -1731,11 +1731,11 @@ func (s *Scanner) ScanAndConvertWithPlanFiles(ctx go_context.Context) (<-chan ma
 
 	// This path reads each planned file in full via ReadTasks (no range-read
 	// pruning), so the planned file sizes are the actual bytes read.
-	atomic.AddInt64(&s.filesScanned, int64(len(fileTasks)))
+	s.filesScanned.Add(int64(len(fileTasks)))
 	for _, task := range fileTasks {
 		sz := task.File.FileSizeBytes()
 		atomic.AddInt64(&s.bytesRead, sz)
-		atomic.AddInt64(&s.bytesPlanned, sz)
+		s.bytesPlanned.Add(sz)
 	}
 
 	resultChan := make(chan map[string]any, 100)
@@ -2498,8 +2498,8 @@ func (s *Scanner) streamFileTask(ctx go_context.Context, dl fileDownloader, task
 			r, closer, err := rrd.openRangeReader(ctx, filePath)
 			if err == nil {
 				defer closer.Close()
-				atomic.AddInt64(&s.filesScanned, 1)
-				atomic.AddInt64(&s.bytesPlanned, task.File.FileSizeBytes())
+				s.filesScanned.Add(1)
+				s.bytesPlanned.Add(task.File.FileSizeBytes())
 				cr := &countingReaderAt{ReaderAtSeeker: r, counter: &s.bytesRead}
 				return s.streamParquetFile(ctx, cr, resultChan)
 			}
@@ -2512,9 +2512,9 @@ func (s *Scanner) streamFileTask(ctx go_context.Context, dl fileDownloader, task
 	if err != nil {
 		return fmt.Errorf("download failed: %w", err)
 	}
-	atomic.AddInt64(&s.filesScanned, 1)
+	s.filesScanned.Add(1)
 	atomic.AddInt64(&s.bytesRead, int64(len(fileData)))
-	atomic.AddInt64(&s.bytesPlanned, task.File.FileSizeBytes())
+	s.bytesPlanned.Add(task.File.FileSizeBytes())
 
 	switch format {
 	case iceberg.ParquetFile:
@@ -2555,8 +2555,8 @@ func (s *Scanner) streamParquetFile(ctx go_context.Context, r parquet.ReaderAtSe
 	if rowGroups != nil {
 		keptRowGroups = len(rowGroups)
 	}
-	atomic.AddInt64(&s.totalRowGroups, int64(totalRowGroups))
-	atomic.AddInt64(&s.keptRowGroups, int64(keptRowGroups))
+	s.totalRowGroups.Add(int64(totalRowGroups))
+	s.keptRowGroups.Add(int64(keptRowGroups))
 
 	totalCols := countLeafColumns(arrowReader.Manifest)
 	selectedCols := totalCols
@@ -2565,8 +2565,8 @@ func (s *Scanner) streamParquetFile(ctx go_context.Context, r parquet.ReaderAtSe
 	}
 	// Same for every file in a scan (schema/projection don't vary per file); plain
 	// store rather than accumulate.
-	atomic.StoreInt64(&s.totalCols, int64(totalCols))
-	atomic.StoreInt64(&s.selectedCols, int64(selectedCols))
+	s.totalCols.Store(int64(totalCols))
+	s.selectedCols.Store(int64(selectedCols))
 
 	rr, err := arrowReader.GetRecordReader(ctx, colIndices, rowGroups)
 	if err != nil {

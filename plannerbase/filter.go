@@ -68,10 +68,10 @@ type Filter struct {
 // element). Only the first of them carries the original predicate (origExpr), the others have
 // no origExpr. These filters share an origGroup, such that when the original predicate is used,
 // the other filters split from it (which it implies) can be left out.
-var _ORIG_GROUP uint64
+var _ORIG_GROUP atomic.Uint64
 
 func NewOrigGroup() uint64 {
-	return atomic.AddUint64(&_ORIG_GROUP, 1)
+	return _ORIG_GROUP.Add(1)
 }
 
 type EqElem interface {

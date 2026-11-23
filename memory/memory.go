@@ -32,7 +32,7 @@ type MemorySession interface {
 type memoryManager struct {
 	setting    uint64
 	max        uint64
-	curr       uint64
+	curr       atomic.Uint64
 	reserved   uint64
 	nodeQuota  uint64
 	valPercent uint
@@ -40,7 +40,7 @@ type memoryManager struct {
 
 type memorySession struct {
 	inUseMemory  uint64
-	currentLimit uint64
+	currentLimit atomic.Uint64
 	manager      *memoryManager
 }
 
@@ -77,8 +77,8 @@ func Config(maxMiB uint64, valPercent uint, servicers []int) {
 		manager.max = c
 		manager.setting = c / _MEMORY_TOKEN
 	}
-	atomic.AddUint64(&manager.curr, ^(manager.reserved - 1))
-	atomic.AddUint64(&manager.curr, c)
+	manager.curr.Add(^(manager.reserved - 1))
+	manager.curr.Add(c)
 	manager.reserved = c
 
 	if memLimitFunc != nil {
@@ -101,18 +101,20 @@ func Quota() uint64 {
 }
 
 func Register() MemorySession {
-	return &memorySession{0, _MEMORY_TOKEN, &manager}
+	rv := &memorySession{manager: &manager}
+	rv.currentLimit.Store(_MEMORY_TOKEN)
+	return rv
 }
 
 func AllocatedMemory() uint64 {
-	return atomic.LoadUint64(&manager.curr)
+	return manager.curr.Load()
 }
 
 func (this *memorySession) Track(size uint64) (uint64, uint64, errors.Error) {
 	var newSize uint64
 
 	top := atomic.AddUint64(&this.inUseMemory, size)
-	currentLimit := atomic.LoadUint64(&this.currentLimit)
+	currentLimit := this.currentLimit.Load()
 	max := this.manager.max
 
 	// only amend the curren memory limit if the manager has a limit
@@ -121,24 +123,24 @@ func (this *memorySession) Track(size uint64) (uint64, uint64, errors.Error) {
 		if newSize < _MEMORY_TOKEN {
 			newSize = _MEMORY_TOKEN
 		}
-		newCurr := atomic.AddUint64(&this.manager.curr, newSize)
+		newCurr := this.manager.curr.Add(newSize)
 		if newCurr > max {
-			atomic.AddUint64(&this.manager.curr, ^(newSize - 1))
+			this.manager.curr.Add(^(newSize - 1))
 			return top, newSize, errors.NewNodeQuotaExceededError(newCurr, max)
 		}
-		atomic.AddUint64(&this.currentLimit, newSize)
+		this.currentLimit.Add(newSize)
 	}
 	return top, newSize, nil
 }
 
 func (this *memorySession) Allocated() uint64 {
-	return atomic.LoadUint64(&this.currentLimit)
+	return this.currentLimit.Load()
 }
 
 func (this *memorySession) Release() {
-	size := atomic.LoadUint64(&this.currentLimit) - _MEMORY_TOKEN
+	size := this.currentLimit.Load() - _MEMORY_TOKEN
 	if size > 0 {
-		atomic.AddUint64(&this.manager.curr, ^(size - 1))
+		this.manager.curr.Add(^(size - 1))
 	}
 }
 

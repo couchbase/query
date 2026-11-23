@@ -566,7 +566,7 @@ type cbCluster struct {
 	lastCheck         util.Time                     `json:"-"`
 	lastFailure       util.Time                     `json:"-"`
 	lastErr           errors.Error                  `json:"-"`
-	refreshing        int32                         `json:"-"`
+	refreshing        atomic.Int32                  `json:"-"`
 }
 
 // Create a new cbCluster instance
@@ -648,11 +648,11 @@ func (this *cbCluster) QueryNodeNames() ([]string, errors.Error) {
 		return this.queryNodeNames, nil
 	}
 
-	if atomic.AddInt32(&this.refreshing, 1) != 1 && len(this.queryNodeNames) != 0 {
-		atomic.AddInt32(&this.refreshing, -1)
+	if this.refreshing.Add(1) != 1 && len(this.queryNodeNames) != 0 {
+		this.refreshing.Add(-1)
 		return this.queryNodeNames, nil
 	}
-	defer atomic.AddInt32(&this.refreshing, -1)
+	defer this.refreshing.Add(-1)
 
 	// If pool services and cluster rev do not match, update the cluster's rev and query node data:
 	nodes, err := configStore.cbConn.GetPoolNodes(configStore.poolName)

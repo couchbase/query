@@ -14,13 +14,13 @@ import (
 //////////////////////////////////////////////////////////////
 
 // memTotal, memFree account for cgroups if they are supported. See systemStats.go.
-var cpuPercent uint64    // (holds a float64) [0,GOMAXPROCS]*100% percent CPU this Go runtime is using
-var cpuTime uint64       // cpuTime utime+stime
-var cpuLastTime uint64   // last collection time
-var rss uint64           // size in bytes of the memory-resident portion of this Go runtime
-var memTotal uint64      // total memory in bytes available to this Go runtime
-var memFree uint64       // free mem in bytes (EXCLUDING inactive OS kernel pages in bare node case)
-var memActualFree uint64 // free mem in bytes (INCLUDING inactive OS kernel pages in bare node case)
+var cpuPercent atomic.Uint64    // (holds a float64) [0,GOMAXPROCS]*100% percent CPU this Go runtime is using
+var cpuTime atomic.Uint64       // cpuTime utime+stime
+var cpuLastTime atomic.Uint64   // last collection time
+var rss atomic.Uint64           // size in bytes of the memory-resident portion of this Go runtime
+var memTotal atomic.Uint64      // total memory in bytes available to this Go runtime
+var memFree atomic.Uint64       // free mem in bytes (EXCLUDING inactive OS kernel pages in bare node case)
+var memActualFree atomic.Uint64 // free mem in bytes (INCLUDING inactive OS kernel pages in bare node case)
 
 var _MIN_DURATION = uint64(time.Second.Milliseconds())
 
@@ -80,59 +80,59 @@ func GetSystemStats(stats *SystemStats, refresh, log bool) (cpu float64, rss, to
 //////////////////////////////////////////////////////////////
 
 func updateCpuStats(total, lastTime uint64, cpu float64) {
-	atomic.StoreUint64(&cpuTime, total)
-	atomic.StoreUint64(&cpuLastTime, lastTime)
-	atomic.StoreUint64(&cpuPercent, math.Float64bits(cpu))
+	cpuTime.Store(total)
+	cpuLastTime.Store(lastTime)
+	cpuPercent.Store(math.Float64bits(cpu))
 }
 
 func getCpuStats() (uint64, uint64, float64) {
-	return atomic.LoadUint64(&cpuTime), atomic.LoadUint64(&cpuLastTime), getCpuPercent()
+	return cpuTime.Load(), cpuLastTime.Load(), getCpuPercent()
 }
 
 func getCpuPercent() float64 {
-	bits := atomic.LoadUint64(&cpuPercent)
+	bits := cpuPercent.Load()
 	return math.Float64frombits(bits)
 }
 
 func updateRSS(mem uint64) {
-	atomic.StoreUint64(&rss, mem)
+	rss.Store(mem)
 }
 
 func getRSS() uint64 {
-	return atomic.LoadUint64(&rss)
+	return rss.Load()
 }
 
 func updateMemTotal(mem uint64) {
-	atomic.StoreUint64(&memTotal, mem)
+	memTotal.Store(mem)
 }
 
 func GetMemTotal() uint64 {
-	return atomic.LoadUint64(&memTotal)
+	return memTotal.Load()
 }
 
 func updateMemFree(mem uint64) {
-	atomic.StoreUint64(&memFree, mem)
+	memFree.Store(mem)
 }
 
 var lastFreeRefresh util.Time
-var freeRefresher int32
+var freeRefresher atomic.Int32
 
 func updateMemActualFree(mem uint64) {
-	atomic.StoreUint64(&memActualFree, mem)
+	memActualFree.Store(mem)
 	lastFreeRefresh = util.Now()
 }
 
 func GetMemFree() uint64 {
-	return atomic.LoadUint64(&memFree)
+	return memFree.Load()
 }
 
 func GetMemActualFree() uint64 {
-	return atomic.LoadUint64(&memActualFree)
+	return memActualFree.Load()
 }
 
 func GetMemActualFreePercent() float64 {
 	var f uint64
-	if util.Now().Sub(lastFreeRefresh) > time.Second && atomic.AddInt32(&freeRefresher, 1) == 1 {
+	if util.Now().Sub(lastFreeRefresh) > time.Second && freeRefresher.Add(1) == 1 {
 		stats, err := NewSystemStats()
 		if err == nil {
 			if f, err = stats.SystemActualFreeMem(); err == nil {
@@ -142,7 +142,7 @@ func GetMemActualFreePercent() float64 {
 			}
 			stats.Close()
 		}
-		atomic.StoreInt32(&freeRefresher, 0)
+		freeRefresher.Store(0)
 	}
 	t := GetMemTotal()
 	if f == 0 {

@@ -298,9 +298,9 @@ func TestDoProviderRequest_CredResolutionFailure(t *testing.T) {
 
 func TestDoProviderRequest_RetriesTransientThenSucceeds(t *testing.T) {
 	shrinkBackoff(t)
-	var attempts int32
+	var attempts atomic.Int32
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if atomic.AddInt32(&attempts, 1) <= 2 {
+		if attempts.Add(1) <= 2 {
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
@@ -317,16 +317,16 @@ func TestDoProviderRequest_RetriesTransientThenSucceeds(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status: got %d", resp.StatusCode)
 	}
-	if got := atomic.LoadInt32(&attempts); got != 3 {
+	if got := attempts.Load(); got != 3 {
 		t.Fatalf("attempts: got %d, want 3", got)
 	}
 }
 
 func TestDoProviderRequest_ExhaustsRetriesAndReturnsLastResponse(t *testing.T) {
 	shrinkBackoff(t)
-	var attempts int32
+	var attempts atomic.Int32
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&attempts, 1)
+		attempts.Add(1)
 		w.WriteHeader(http.StatusServiceUnavailable)
 		w.Write([]byte(`{"error":"still overloaded"}`))
 	}))
@@ -343,16 +343,16 @@ func TestDoProviderRequest_ExhaustsRetriesAndReturnsLastResponse(t *testing.T) {
 	if resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("status: got %d", resp.StatusCode)
 	}
-	if got := atomic.LoadInt32(&attempts); got != _COMPLETIONS_REQ_RETRY {
+	if got := attempts.Load(); got != _COMPLETIONS_REQ_RETRY {
 		t.Fatalf("attempts: got %d, want %d", got, _COMPLETIONS_REQ_RETRY)
 	}
 }
 
 func TestDoProviderRequest_NonTransientNotRetried(t *testing.T) {
 	shrinkBackoff(t)
-	var attempts int32
+	var attempts atomic.Int32
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&attempts, 1)
+		attempts.Add(1)
 		w.WriteHeader(http.StatusBadRequest)
 	}))
 	defer ts.Close()
@@ -366,7 +366,7 @@ func TestDoProviderRequest_NonTransientNotRetried(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status: got %d", resp.StatusCode)
 	}
-	if got := atomic.LoadInt32(&attempts); got != 1 {
+	if got := attempts.Load(); got != 1 {
 		t.Fatalf("attempts: got %d, want 1", got)
 	}
 }
