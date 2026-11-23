@@ -71,7 +71,7 @@ func TestRemapCacheNotFound(t *testing.T) {
 	pc := newPlanContext(nil, nil, true, cache, 0)
 
 	ix1 := &remapTestIndexer{keyspace: "c1"}
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		index, err := getRemapIndex("ix1", ix1, "checksum", pc)
 		if index != nil || !errors.IsIndexNotFoundError(err) {
 			t.Fatalf("call %d: expected index not found error, got index %v, err %v", i, index, err)
@@ -130,7 +130,7 @@ func TestRemapCacheChecksumMismatch(t *testing.T) {
 		t.Fatalf("unexpected checksum error: %v", err1)
 	}
 
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		index, err := getRemapIndex("ix1", ixr, "stale-checksum", pc)
 		if index != nil || err == nil || err.Code() != errors.W_INDEX_CHECKSUM_MISMATCH {
 			t.Fatalf("call %d: expected checksum mismatch error, got index %v, err %v", i, index, err)

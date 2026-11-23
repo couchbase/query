@@ -10,6 +10,7 @@ package execution
 
 import (
 	"encoding/json"
+	"maps"
 
 	"github.com/couchbase/query/datastore"
 	"github.com/couchbase/query/errors"
@@ -243,9 +244,7 @@ func (this *ExternalScan) MarshalJSON() ([]byte, error) {
 					stats = make(map[string]any, len(rv))
 					r["#stats"] = stats
 				}
-				for k, v := range rv {
-					stats[k] = v
-				}
+				maps.Copy(stats, rv)
 			}
 		}
 	})

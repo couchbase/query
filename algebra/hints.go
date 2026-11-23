@@ -11,6 +11,7 @@ package algebra
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 
@@ -603,7 +604,7 @@ func (this *HintIndex) equivalentDerivedHint(keyspace string, indexes []string) 
 		return false
 	}
 	// assume the same order of indexes
-	for i := 0; i < len(indexes); i++ {
+	for i := range indexes {
 		if this.indexes[i] != indexes[i] {
 			return false
 		}
@@ -726,7 +727,7 @@ func (this *HintFTSIndex) equivalentDerivedHint(keyspace string, indexes []strin
 		return false
 	}
 	// assume the same order of indexes
-	for i := 0; i < len(indexes); i++ {
+	for i := range indexes {
 		if this.indexes[i] != indexes[i] {
 			return false
 		}
@@ -1775,9 +1776,7 @@ func (this *HintInvalid) Copy() OptimHint {
 	}
 	if len(this.inputObj) > 0 {
 		inputObj := make(map[string]any, len(this.inputObj))
-		for k, v := range this.inputObj {
-			inputObj[k] = v
-		}
+		maps.Copy(inputObj, this.inputObj)
 		rv.inputObj = inputObj
 	}
 	return rv
@@ -1833,18 +1832,21 @@ func (this *HintInvalid) formatJSON() map[string]any {
 }
 
 func formatHint(hint_name string, hint_args []string) string {
-	s := hint_name
+	var s strings.Builder
+	s.WriteString(hint_name)
 	if hint_args != nil {
-		s += "("
+		s.WriteString("(")
 		for i, arg := range hint_args {
 			if i > 0 {
-				s += " "
+				s.WriteString(" ")
 			}
-			s += "`" + arg + "`"
+			s.WriteByte('`')
+			s.WriteString(arg)
+			s.WriteByte('`')
 		}
-		s += ")"
+		s.WriteString(")")
 	}
-	return s
+	return s.String()
 }
 
 func formatHintNoQuote(hint_name string, hint_args []string) string {

@@ -410,15 +410,15 @@ func (this SortTerms) Expressions() expression.Expressions {
 Representation as a N1QL string.
 */
 func (this SortTerms) String() string {
-	s := ""
+	var s strings.Builder
 
 	for i, term := range this {
 		if i > 0 {
-			s += ", "
+			s.WriteString(", ")
 		}
 
-		s += term.String()
+		s.WriteString(term.String())
 	}
 
-	return s
+	return s.String()
 }

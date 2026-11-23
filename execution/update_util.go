@@ -38,7 +38,7 @@ func buildFors(dimensions []expression.Bindings, vals value.Values, context *opC
 			return nil, mismatch, err
 		}
 
-		for i := 0; i < n; i++ {
+		for i := range n {
 			sv := value.NewScopeValue(make(map[string]any, len(bindings)), val)
 
 			for j, b := range bindings {

@@ -16,18 +16,16 @@ import (
 // MB-74936: operators on system:active_requests (scan, fetch, count) look up and cache the user they restrict
 // to concurrently. A reader must never see the cache set without the user: "" means no restriction.
 func TestFirstCredsConcurrent(t *testing.T) {
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		context := &Context{}
 		var wg sync.WaitGroup
-		for j := 0; j < 8; j++ {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+		for range 8 {
+			wg.Go(func() {
 				if creds, isSet := context.FirstCreds(); isSet && creds != "local:alice" {
 					t.Errorf("cached user %q, expected local:alice", creds)
 				}
 				context.SetFirstCreds("local:alice")
-			}()
+			})
 		}
 		wg.Wait()
 		if creds, isSet := context.FirstCreds(); !isSet || creds != "local:alice" {

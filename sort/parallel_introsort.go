@@ -103,7 +103,7 @@ func medianOfThree(data sort.Interface, a, b, c int) {
 }
 
 func swapRange(data sort.Interface, a, b, n int) {
-	for i := 0; i < n; i++ {
+	for i := range n {
 		data.Swap(a+i, b+i)
 	}
 }

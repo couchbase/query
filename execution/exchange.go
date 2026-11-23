@@ -81,10 +81,7 @@ func init() {
 	util.NewFastPool(&largeChildPool, func() any {
 		return make([]int, _LARGE_CHILD_POOL)
 	})
-	threshold = util.NumCPU()
-	if threshold > _MAX_THRESHOLD {
-		threshold = _MAX_THRESHOLD
-	}
+	threshold = min(util.NumCPU(), _MAX_THRESHOLD)
 }
 
 // constructor

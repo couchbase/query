@@ -222,11 +222,12 @@ func validateBucketOptions(with value.Value, alter bool) errors.Error {
 					}
 				}
 				if !found {
-					s := fmt.Sprintf("Value must be one of: %v", def.values[0])
+					var s strings.Builder
+					fmt.Fprintf(&s, "Value must be one of: %v", def.values[0])
 					for i := 1; i < len(def.values); i++ {
-						s += fmt.Sprintf(", %v", def.values[i])
+						fmt.Fprintf(&s, ", %v", def.values[i])
 					}
-					return errors.NewWithInvalidValueError(k, s)
+					return errors.NewWithInvalidValueError(k, s.String())
 				}
 			}
 		} else {

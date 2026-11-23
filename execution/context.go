@@ -760,11 +760,8 @@ func (this *Context) AdjustTimeout(timeout time.Duration, stmtType string, isPre
 			// Don't start timer for the commit and rollback
 			return 0
 		}
-		timeout = this.txContext.TxTimeRemaining()
 		// At least keep 10ms so that executor can lanunch before timer kicks in.
-		if timeout <= 10*time.Millisecond {
-			timeout = 10 * time.Millisecond
-		}
+		timeout = max(this.txContext.TxTimeRemaining(), 10*time.Millisecond)
 	}
 
 	return timeout
@@ -2469,10 +2466,7 @@ func (this *Context) AddKeyToSkip(key string) bool {
 			}
 		} else {
 			if this.keysToSkipMaxSize == 0 {
-				this.keysToSkipMaxSize = this.AvailableMemory() / uint64(util.NumCPU())
-				if this.keysToSkipMaxSize < _MIN_KEYS_TO_SKIP_SIZE {
-					this.keysToSkipMaxSize = _MIN_KEYS_TO_SKIP_SIZE
-				}
+				this.keysToSkipMaxSize = max(this.AvailableMemory()/uint64(util.NumCPU()), _MIN_KEYS_TO_SKIP_SIZE)
 			}
 			if atomic.AddUint64(&this.keysToSkipSize, uint64(len(key))) > this.keysToSkipMaxSize {
 				this.Error(errors.NewExecutionKeyValidationSpaceError())

@@ -139,15 +139,17 @@ func DecodeParsedRole(role string) string {
 		rolename := role[:i]
 		if keyspace := role[i+1 : len(role)-1]; len(keyspace) > 0 {
 			parts := strings.Split(keyspace, ":")
-			keyspacename := ""
+			var keyspacename strings.Builder
 			l := len(parts) - 1
 			for j, part := range parts {
-				keyspacename += "`" + part + "`"
+				keyspacename.WriteByte('`')
+				keyspacename.WriteString(part)
+				keyspacename.WriteByte('`')
 				if j != l {
-					keyspacename += "."
+					keyspacename.WriteString(".")
 				}
 			}
-			return "`" + auth.RoleToAlias(rolename) + "` ON " + keyspacename
+			return "`" + auth.RoleToAlias(rolename) + "` ON " + keyspacename.String()
 		}
 		return "`" + rolename + "`"
 	}

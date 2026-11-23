@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -86,15 +87,11 @@ func (this *ErrData) Contains(pattern string) bool {
 		if re.MatchString(fmt.Sprintf("%v", this.Code)) || re.MatchString(this.symbol) || re.MatchString(this.Description) {
 			return true
 		}
-		for i := range this.Reason {
-			if re.MatchString(this.Reason[i]) {
-				return true
-			}
+		if slices.ContainsFunc(this.Reason, re.MatchString) {
+			return true
 		}
-		for i := range this.Action {
-			if re.MatchString(this.Action[i]) {
-				return true
-			}
+		if slices.ContainsFunc(this.Action, re.MatchString) {
+			return true
 		}
 		if re.MatchString(strings.Join(this.AppliesTo, ", ")) {
 			return true

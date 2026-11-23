@@ -10,6 +10,7 @@ package execution
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/couchbase/query/algebra"
@@ -255,14 +256,7 @@ func (this *GrantRole) grantUserRoles(context *Context, cbDatastore datastore.Co
 		}
 		// Add to the user the roles they do not already have.
 		for _, newRole := range roleList {
-			alreadyHasRole := false
-			for _, existingRole := range user.Roles {
-				if newRole == existingRole {
-					alreadyHasRole = true
-					break
-				}
-			}
-			if alreadyHasRole {
+			if slices.Contains(user.Roles, newRole) {
 				context.Warning(errors.NewRoleAlreadyPresent("User", userId, auth.RoleToAlias(newRole.Name), newRole.Target, newRole.SourceType))
 				continue
 			}
@@ -318,14 +312,7 @@ func (this *GrantRole) grantGroupRoles(context *Context, cbDatastore datastore.C
 		}
 		// Add to the user the roles they do not already have.
 		for _, newRole := range roleList {
-			alreadyHasRole := false
-			for _, existingRole := range group.Roles {
-				if newRole == existingRole {
-					alreadyHasRole = true
-					break
-				}
-			}
-			if alreadyHasRole {
+			if slices.Contains(group.Roles, newRole) {
 				context.Warning(errors.NewRoleAlreadyPresent("Group", groupId, auth.RoleToAlias(newRole.Name), newRole.Target, newRole.SourceType))
 				continue
 			}

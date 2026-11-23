@@ -10,6 +10,7 @@ package errors
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 )
 
@@ -99,9 +100,7 @@ func NewDateWarning(e ErrorCode, info any) Error {
 		cm := make(map[string]any)
 		switch e := info.(type) {
 		case map[string]any:
-			for k, v := range e {
-				cm[k] = v
-			}
+			maps.Copy(cm, e)
 		case Error:
 			cm["error"] = e
 		case interface{ Error() string }:

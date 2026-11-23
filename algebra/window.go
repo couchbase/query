@@ -10,6 +10,7 @@ package algebra
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -128,8 +129,7 @@ func (this *WindowTerm) RewriteToNewWindowTerm(wterms WindowTerms) (err error) {
 		return err
 	}
 
-	for i := len(wterms) - 1; i >= 0; i-- {
-		w := wterms[i]
+	for _, w := range slices.Backward(wterms) {
 		if wterm.WindowName() == w.AsWindowName() {
 			if w.partitionBy != nil {
 				rv.partitionBy = w.partitionBy.Copy()

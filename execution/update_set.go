@@ -161,7 +161,7 @@ func setFor(t *algebra.SetTerm, clone, item value.AnnotatedValue, context *opCon
 		return clone, nil
 	}
 	when := t.UpdateFor().When()
-	for i := 0; i < len(cvals); i++ {
+	for i := range cvals {
 		if when != nil {
 			w, err := when.Evaluate(ivals[i], context)
 			if err != nil {

@@ -201,7 +201,7 @@ func medianOfMedian(data []value.Value, k int, even bool) value.Value {
 	medians := make([]value.Value, m)
 	var arr []value.Value
 
-	for i := 0; i < m; i++ {
+	for i := range m {
 
 		j := (i * _MEDIAN_SUB_LENGTH) + _MEDIAN_SUB_LENGTH
 		arr = nil

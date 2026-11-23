@@ -14,6 +14,7 @@ package plan
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/couchbase/query/datastore"
 	"github.com/couchbase/query/errors"
@@ -71,14 +72,7 @@ func (this *BitFilterIndex) sameAs(other *BitFilterIndex) bool {
 		return false
 	}
 	for _, exp1 := range this.exprs {
-		found := false
-		for _, exp2 := range other.exprs {
-			if exp1.EquivalentTo(exp2) {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !slices.ContainsFunc(other.exprs, exp1.EquivalentTo) {
 			return false
 		}
 	}

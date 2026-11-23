@@ -223,7 +223,7 @@ func (this Ranges2) EquivalentTo(other Ranges2) bool {
 		return false
 	}
 
-	for i := 0; i < len(this); i++ {
+	for i := range this {
 		if this[i] == other[i] {
 			continue
 		}
@@ -419,7 +419,7 @@ func (this Spans2) EquivalentTo(other Spans2) bool {
 		return false
 	}
 
-	for i := 0; i < len(this); i++ {
+	for i := range this {
 		if this[i] == other[i] {
 			continue
 		}

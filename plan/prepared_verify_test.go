@@ -53,11 +53,11 @@ func TestVerificationErrorNotEncoded(t *testing.T) {
 func TestPreparedConcurrentAccess(t *testing.T) {
 	prepared := NewPrepared(nil, nil, nil, nil, nil)
 	var wg sync.WaitGroup
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			for j := 0; j < 1000; j++ {
+			for j := range 1000 {
 				prepared.errCount.Add(1)
 				_ = prepared.HasVerificationError()
 				_ = prepared.ErrorCount()

@@ -84,12 +84,14 @@ func updateIndexStats(context scheduler.Context, parms any) (any, []errors.Error
 		return nil, []errors.Error{err}
 	}
 
-	var allNames string
+	var allNames strings.Builder
 	for i, name := range idxNames {
 		if i > 0 {
-			allNames += ","
+			allNames.WriteString(",")
 		}
-		allNames += "`" + name + "`"
+		allNames.WriteByte('`')
+		allNames.WriteString(name)
+		allNames.WriteByte('`')
 		// wait for index to be online
 		iteration := 0
 		interval := time.Second
@@ -133,7 +135,7 @@ func updateIndexStats(context scheduler.Context, parms any) (any, []errors.Error
 		fullName += "`" + scope.Id() + "`."
 	}
 	fullName += "`" + keyspace.Id() + "`"
-	query := "UPDATE STATISTICS FOR " + fullName + " INDEX(" + allNames + ")"
+	query := "UPDATE STATISTICS FOR " + fullName + " INDEX(" + allNames.String() + ")"
 
 	// MB-73749: Release any tracked memory back to the node-wide quota once the execution completes
 	defer context.Release()
@@ -143,7 +145,7 @@ func updateIndexStats(context scheduler.Context, parms any) (any, []errors.Error
 		// no need to repeat the same error, just log the fact that this is an automatic
 		// UPDATE STATISTICS statement
 		logging.Errorf("Error during automatic UPDATE STATISTICS from index CREATE/BUILD.")
-		return nil, []errors.Error{errors.NewIndexUpdStatsError(allNames, "error running Update Statistics statement", err1)}
+		return nil, []errors.Error{errors.NewIndexUpdStatsError(allNames.String(), "error running Update Statistics statement", err1)}
 	}
 	return nil, nil
 }

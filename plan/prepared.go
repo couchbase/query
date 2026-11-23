@@ -15,7 +15,8 @@ import (
 	"encoding/json"
 	goerrors "errors"
 	"fmt"
-	"io/ioutil"
+	"io"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -125,7 +126,7 @@ func NewPreparedFromEncodedPlan(prepared_stmt string, remap bool, remapCache *Re
 	if err != nil {
 		return prepared, nil, errors.NewPreparedDecodingError(err)
 	}
-	prepared_bytes, err := ioutil.ReadAll(reader)
+	prepared_bytes, err := io.ReadAll(reader)
 	if err != nil {
 		return prepared, nil, errors.NewPreparedDecodingError(err)
 	}
@@ -730,10 +731,8 @@ func operatorHasCountScan(op Operator) bool {
 	case *CountScan:
 		return true
 	case *Sequence:
-		for _, child := range o.children {
-			if operatorHasCountScan(child) {
-				return true
-			}
+		if slices.ContainsFunc(o.children, operatorHasCountScan) {
+			return true
 		}
 	case *Authorize:
 		return operatorHasCountScan(o.child)
@@ -742,10 +741,8 @@ func operatorHasCountScan(op Operator) bool {
 	case *With:
 		return operatorHasCountScan(o.child)
 	case *UnionAll:
-		for _, child := range o.children {
-			if operatorHasCountScan(child) {
-				return true
-			}
+		if slices.ContainsFunc(o.children, operatorHasCountScan) {
+			return true
 		}
 	case *ExceptAll:
 		return operatorHasCountScan(o.first) || operatorHasCountScan(o.second)
@@ -784,10 +781,8 @@ func (this *Prepared) addKeyspaceReference(keyspace datastore.Keyspace) {
 		return
 	}
 	ksRef := keyspace.QualifiedName()
-	for _, ks := range this.keyspaceRefs {
-		if ks == ksRef {
-			return
-		}
+	if slices.Contains(this.keyspaceRefs, ksRef) {
+		return
 	}
 	this.keyspaceRefs = append(this.keyspaceRefs, ksRef)
 }

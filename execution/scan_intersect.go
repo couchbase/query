@@ -10,6 +10,7 @@ package execution
 
 import (
 	"encoding/json"
+	"maps"
 
 	"github.com/couchbase/query/plan"
 	"github.com/couchbase/query/value"
@@ -280,9 +281,7 @@ func mergeSearchMeta(dest, src value.AnnotatedValue) {
 	} else {
 		s := srcMeta.(map[string]any)
 		d := destMeta.(map[string]any)
-		for n, v := range s {
-			d[n] = v
-		}
+		maps.Copy(d, s)
 		dest.SetAttachment(value.ATT_SMETA, d)
 	}
 }

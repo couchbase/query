@@ -154,7 +154,7 @@ func unsetFor(t *algebra.UnsetTerm, clone, item value.AnnotatedValue, context *o
 		return clone, nil
 	}
 
-	for i := 0; i < len(cvals); i++ {
+	for i := range cvals {
 		if when != nil {
 			w, err := when.Evaluate(ivals[i], context)
 			if err != nil {

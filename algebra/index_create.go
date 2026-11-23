@@ -355,7 +355,7 @@ const (
 )
 
 func NewIndexKeyTermAttributes(attributes ...uint32) (v uint32, b bool) {
-	for i := 0; i < len(attributes); i++ {
+	for i := range attributes {
 		for j := i + 1; j < len(attributes); j++ {
 			// Don't allow repeat of same attribute, ASC/DESC together.
 			if (attributes[i]&attributes[j]) != 0 ||
@@ -558,17 +558,17 @@ func (this IndexKeyTerms) Attributes() []uint32 {
 Representation as a N1QL string.
 */
 func (this IndexKeyTerms) String() string {
-	s := ""
+	var s strings.Builder
 
 	for i, term := range this {
 		if i > 0 {
-			s += ", "
+			s.WriteString(", ")
 		}
 
-		s += term.String(i)
+		s.WriteString(term.String(i))
 	}
 
-	return s
+	return s.String()
 }
 
 type IndexIncludeTerm struct {

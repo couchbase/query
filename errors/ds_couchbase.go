@@ -10,6 +10,7 @@ package errors
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 )
 
@@ -403,9 +404,7 @@ func NewDatastoreExternalCollectionError(e error, msg string, ec map[string]any)
 		if e != nil {
 			m["error"] = e.Error()
 		}
-		for s, v := range ec {
-			m[s] = v
-		}
+		maps.Copy(m, ec)
 		c = m
 	}
 	return &err{level: EXCEPTION, ICode: E_CB_EXTERNAL_COLLECTION, IKey: "datastore.couchbase.external_collection",

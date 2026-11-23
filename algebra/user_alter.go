@@ -161,8 +161,8 @@ func (this *AlterUser) String() string {
 }
 
 func DecodeUsername(user string) string {
-	if i := strings.Index(user, ":"); i != -1 {
-		return "`" + user[:i] + "`:`" + user[i+1:] + "`"
+	if before, after, ok := strings.Cut(user, ":"); ok {
+		return "`" + before + "`:`" + after + "`"
 	}
 	return "`" + user + "`"
 }
