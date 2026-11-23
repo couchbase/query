@@ -795,12 +795,8 @@ func (this *awrCB) reporter() {
 	// Calculate how many ticks should pass before refreshing the local node name
 	// whoAmI() in certain cases can cause a pool refresh. So only call whoAmI() every 20 minutes.
 	whoAmI := distributed.RemoteAccess().WhoAmI()
-	refreshEvery := int(_AWR_HOSTNAME_REFRESH.Minutes() / this.activeConfig.Interval().Minutes())
-
 	// If interval is at least 20 minutes, refresh every tick
-	if refreshEvery <= 1 {
-		refreshEvery = 1
-	}
+	refreshEvery := max(int(_AWR_HOSTNAME_REFRESH.Minutes()/this.activeConfig.Interval().Minutes()), 1)
 	refreshCounter := 0
 
 	for !stopProcessing {

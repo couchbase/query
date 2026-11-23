@@ -50,7 +50,7 @@ func parseKeyspacePaths(p string) [][]string {
 		return nil
 	}
 	var rv [][]string
-	for _, entry := range strings.Split(p, ",") {
+	for entry := range strings.SplitSeq(p, ",") {
 		path := parsePath(strings.TrimSpace(entry))
 		if len(path) == 0 || len(path) > 3 || path[0] == "" {
 			continue
@@ -66,7 +66,7 @@ func parseKeyspaceRemaps(p string) []keyspaceRemap {
 		return nil
 	}
 	var rv []keyspaceRemap
-	for _, entry := range strings.Split(p, ",") {
+	for entry := range strings.SplitSeq(p, ",") {
 		fromTo := strings.Split(strings.TrimSpace(entry), ":")
 		if len(fromTo) != 2 {
 			continue

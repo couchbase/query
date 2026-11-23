@@ -14,7 +14,6 @@ import (
 	go_errors "errors"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -682,7 +681,7 @@ func doPrepared(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Request
 		}
 		return true, nil
 	} else if req.Method == "PUT" {
-		body, err1 := ioutil.ReadAll(req.Body)
+		body, err1 := io.ReadAll(req.Body)
 		defer req.Body.Close()
 
 		// http.BasicAuth eats the body, so verify credentials after getting the body.
@@ -1271,7 +1270,7 @@ func doGlobalBackup(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Req
 		var iState json.IndexState
 
 		// http.BasicAuth eats the body, so verify credentials after getting the body.
-		bytes, e := ioutil.ReadAll(req.Body)
+		bytes, e := io.ReadAll(req.Body)
 		defer req.Body.Close()
 		if e != nil {
 			return nil, errors.NewServiceErrorBadValue(go_errors.New("unable to read body of request"), "restore body")
@@ -1620,7 +1619,7 @@ func doBucketBackup(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Req
 		var iState json.IndexState
 
 		// http.BasicAuth eats the body, so verify credentials after getting the body.
-		body, e := ioutil.ReadAll(req.Body)
+		body, e := io.ReadAll(req.Body)
 		defer req.Body.Close()
 		if e != nil {
 			return nil, errors.NewServiceErrorBadValue(go_errors.New("unable to read body of request"), "restore body")
@@ -3762,7 +3761,7 @@ func doPreparedsRestored(endpoint *HttpEndpoint, w http.ResponseWriter, req *htt
 	af.EventTypeId = audit.API_ADMIN_PREPAREDS
 
 	// http.BasicAuth eats the body, so verify credentials after getting the body.
-	body, err1 := ioutil.ReadAll(req.Body)
+	body, err1 := io.ReadAll(req.Body)
 	defer req.Body.Close()
 	err, _ := endpoint.verifyCredentialsFromRequest(getPrivileges("system:prepareds", auth.PRIV_SYSTEM_READ), req, af)
 	if err != nil {

@@ -12,7 +12,6 @@ import (
 	go_errors "errors"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"net"
 	"net/http"
 	"strconv"
@@ -821,9 +820,8 @@ func handleLogLevel(rv *httpRequest, httpArgs httpRequestArgs, parm string, val 
 	}
 	l, ok, filter := logging.ParseLevel(v)
 	if !ok {
-		i := strings.Index(v, ":")
-		if i != -1 {
-			lgr, err := resolver.NewLogger(strings.ToLower(v[:i]))
+		if before, after, found := strings.Cut(v, ":"); found {
+			lgr, err := resolver.NewLogger(strings.ToLower(before))
 			if err != nil {
 				return errors.NewServiceErrorBadValue(errors.NewServiceErrorUnrecognizedValue("logger", v), parm)
 			}
@@ -831,7 +829,7 @@ func handleLogLevel(rv *httpRequest, httpArgs httpRequestArgs, parm string, val 
 			if rl, ok := rv.logger.(logging.RequestLogger); ok {
 				rl.SetRequestId(rv.Id().String())
 			}
-			l, ok, filter = logging.ParseLevel(v[i+1:])
+			l, ok, filter = logging.ParseLevel(after)
 		}
 	}
 	if !ok {
@@ -1283,7 +1281,7 @@ func getClientID(client_id string) (string, errors.Error) {
 		client_id = string(id_trunc)
 	}
 	l := len(client_id)
-	for i := 0; i < l; i++ {
+	for i := range l {
 		switch client_id[i] {
 		case '"', '\\':
 			return client_id, errors.NewServiceErrorClientID(client_id)
@@ -1364,14 +1362,14 @@ func validateContentVersion(version string) bool {
 		r[i], _ = strconv.Atoi(strings.TrimSpace(parts[i]))
 	}
 
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		if r[i] < minVer[i] {
 			return false
 		} else if r[i] > ver[i] {
 			break
 		}
 	}
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		if r[i] > ver[i] {
 			return false
 		} else if r[i] < ver[i] {
@@ -1462,7 +1460,7 @@ func newUrlArgs(req *http.Request, urlArgs *urlArgs) errors.Error {
 		}
 	}
 	if req.Form[STATEMENT] == nil && req.Method == "POST" {
-		bytes, err := ioutil.ReadAll(req.Body)
+		bytes, err := io.ReadAll(req.Body)
 		if err != nil {
 			return errors.NewServiceErrorBadValue(go_errors.New("unable to read body of request"), STATEMENT)
 		}
@@ -1840,7 +1838,7 @@ func newJsonArgs(req *http.Request, p *jsonArgs) errors.Error {
 	var err error
 
 	if req.Method == "POST" {
-		bytes, err = ioutil.ReadAll(req.Body)
+		bytes, err = io.ReadAll(req.Body)
 		if err != nil {
 			return errors.NewServiceErrorBadValue(go_errors.New("unable to read body of request"), "JSON request body")
 		}

@@ -19,9 +19,9 @@ import (
 	goErr "errors"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -81,7 +81,7 @@ func (this *systemRemoteHttp) SetConnectionSecurityConfig(caFile string, certFil
 		if len(caFile) > 0 {
 			certFile = caFile
 		}
-		serverCert, err := ioutil.ReadFile(certFile)
+		serverCert, err := os.ReadFile(certFile)
 		if err != nil {
 			logging.Errorf("SystemRemoteHttp.SetCommunictionSecurityConfig: Unable to read cert file %s:%v", certFile, err)
 			return
@@ -563,7 +563,7 @@ func (this *systemRemoteHttp) doRemoteEndpointOp(fullEndpoint string, command st
 	}
 	defer resp.Body.Close()
 
-	body, err := ioutil.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		ep := ""
 		u, e := url.Parse(fullEndpoint)

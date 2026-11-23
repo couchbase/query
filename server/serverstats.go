@@ -63,7 +63,7 @@ func (this *Server) StartStatsCollector() (err error) {
 
 	collector := &statsCollector{server: this}
 
-	for i := 0; i < len(collector.loadFactors); i++ {
+	for i := range collector.loadFactors {
 		collector.loadFactors[i] = DEF_LOAD_FACTOR
 		collector.sumOfLoadFactors += collector.loadFactors[i]
 		collector.nLoadFactors += 1

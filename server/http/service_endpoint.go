@@ -12,9 +12,9 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
-	"io/ioutil"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -262,7 +262,7 @@ func (this *HttpEndpoint) ListenTLS() error {
 	}
 
 	if cbauthTLSsettings.ClientAuthType != tls.NoClientCert {
-		caCert, err := ioutil.ReadFile(this.cafile)
+		caCert, err := os.ReadFile(this.cafile)
 		if err != nil {
 			return fmt.Errorf(" Error in reading cacert file, err: %v", err)
 		}
@@ -324,7 +324,7 @@ func (this *HttpEndpoint) ListenTLS() error {
 			var ln net.Listener
 			var err error
 
-			for i := 0; i < _MAXRETRIES; i++ {
+			for i := range _MAXRETRIES {
 				if i != 0 {
 					time.Sleep(_LISTENINTERVAL)
 				}
@@ -489,7 +489,7 @@ func (this *HttpEndpoint) closeListener(l net.Listener) error {
 	var err error
 
 	if l != nil {
-		for i := 0; i < _MAXRETRIES; i++ {
+		for i := range _MAXRETRIES {
 			if i != 0 {
 				time.Sleep(_LISTENINTERVAL)
 			}

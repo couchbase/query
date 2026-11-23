@@ -1608,12 +1608,12 @@ func (this elemfilters) Equals(c any) bool {
 }
 
 func (this elemfilters) String() string {
-	s := ""
+	var s strings.Builder
 	for _, v := range this {
-		s += fmt.Sprintf(", %v", v)
+		fmt.Fprintf(&s, ", %v", v)
 	}
-	if len(s) > 0 {
-		return s[2:]
+	if s.Len() > 0 {
+		return s.String()[2:]
 	}
 	return ""
 }

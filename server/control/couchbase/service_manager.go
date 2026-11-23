@@ -12,6 +12,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -420,27 +421,13 @@ func (m *ServiceMgr) PrepareTopologyChange(change service.TopologyChange) error 
 	// always keep a local list of servers that are no longer present; only the master will ever act upon this list
 	var eject []service.NodeID
 	for _, o := range s {
-		found := false
-		for _, n := range servers {
-			if o == n {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !slices.Contains(servers, o) {
 			eject = append(eject, o)
 		}
 	}
 	// in the unlikely event a node is in the change's eject list but wasn't previously known, add it to the manager's eject list
 	for _, e := range change.EjectNodes {
-		found := false
-		for i := range eject {
-			if eject[i] == e.NodeID {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !slices.Contains(eject, e.NodeID) {
 			eject = append(eject, e.NodeID)
 		}
 	}

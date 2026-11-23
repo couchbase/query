@@ -110,12 +110,7 @@ func reportsKey(t *testing.T, s *requestLogStream, key string) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range keys {
-		if k == key {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(keys, key)
 }
 
 // A leftover active file from a previous run is archived at startup and tracked for key management (MB-75674)
@@ -414,7 +409,7 @@ func TestCRSArchiveConcurrentGetInUseKeys(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for i := 0; i < 500; i++ {
+		for range 500 {
 			write()
 		}
 	}()

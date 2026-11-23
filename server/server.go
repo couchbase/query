@@ -2820,10 +2820,7 @@ func (this *Server) MemoryUsage(refresh bool) (uint64, uint64, uint64) {
 		if mem_quota == 0 {
 			// no node quota; use 50% of the system memory as the Query memory quota
 			quota := uint64(float64(total) * _MEMORY_QUOTA)
-			mup = uint64((mem_used * 100) / quota)
-			if mup < _DEF_MEMORY_USAGE {
-				mup = _DEF_MEMORY_USAGE
-			}
+			mup = max(uint64((mem_used*100)/quota), _DEF_MEMORY_USAGE)
 		}
 		// report overall system free memory
 		musp = (free * 100) / total

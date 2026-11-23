@@ -1089,9 +1089,9 @@ func (this *BaseRequest) PhaseCount(p execution.Phases) uint64 {
 func (this *BaseRequest) FmtPhaseCounts() map[string]any {
 	var p map[string]any = nil
 
-	// Use simple iteration rather than a range clause to avoid a spurious data race report. MB-20692
+	// Index phaseStats rather than ranging over its elements, to avoid a spurious data race report. MB-20692
 	nr := len(this.phaseStats)
-	for i := 0; i < nr; i++ {
+	for i := range nr {
 		count := atomic.LoadUint64(&this.phaseStats[i].count)
 		if count > 0 {
 			if p == nil {
@@ -1114,9 +1114,9 @@ func (this *BaseRequest) PhaseOperator(p execution.Phases) uint64 {
 func (this *BaseRequest) FmtPhaseOperators() map[string]any {
 	var p map[string]any = nil
 
-	// Use simple iteration rather than a range clause to avoid a spurious data race report. MB-20692
+	// Index phaseStats rather than ranging over its elements, to avoid a spurious data race report. MB-20692
 	nr := len(this.phaseStats)
-	for i := 0; i < nr; i++ {
+	for i := range nr {
 		operators := atomic.LoadUint64(&this.phaseStats[i].operators)
 		if operators > 0 {
 			if p == nil {
@@ -1135,9 +1135,9 @@ func (this *BaseRequest) AddPhaseTime(p execution.Phases, duration time.Duration
 func (this *BaseRequest) FmtPhaseTimes(style util.DurationStyle) map[string]any {
 	var p map[string]any = nil
 
-	// Use simple iteration rather than a range clause to avoid a spurious data race report. MB-20692
+	// Index phaseStats rather than ranging over its elements, to avoid a spurious data race report. MB-20692
 	nr := len(this.phaseStats)
-	for i := 0; i < nr; i++ {
+	for i := range nr {
 		duration := atomic.LoadUint64(&this.phaseStats[i].duration)
 		if duration > 0 {
 			if p == nil {
@@ -1153,7 +1153,7 @@ func (this *BaseRequest) RawPhaseTimes() map[string]any {
 	var p map[string]any = nil
 
 	nr := len(this.phaseStats)
-	for i := 0; i < nr; i++ {
+	for i := range nr {
 		duration := atomic.LoadUint64(&this.phaseStats[i].duration)
 		if duration > 0 {
 			if p == nil {
