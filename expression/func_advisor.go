@@ -456,10 +456,7 @@ func getSettings(profile, tag, response_limit string, query_count float64, numbe
 	if numberOfNodes == 0 {
 		numberOfNodes = 1
 	}
-	countPerNode := int64(query_count / float64(numberOfNodes))
-	if countPerNode > _MAXCNTPERNODE {
-		countPerNode = _MAXCNTPERNODE
-	}
+	countPerNode := min(int64(query_count/float64(numberOfNodes)), _MAXCNTPERNODE)
 	if start {
 		if len(profile) > 0 {
 			tagMap["user"] = profile

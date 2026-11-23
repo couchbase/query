@@ -10,6 +10,7 @@ package expression
 
 import (
 	"encoding/base64"
+	"slices"
 	"strings"
 
 	"github.com/couchbase/query/errors"
@@ -206,10 +207,8 @@ func (this *Meta) CoveredBy(keyspace string, exprs Expressions, options CoveredO
 		}
 	}
 
-	for _, expr := range exprs {
-		if this.EquivalentTo(expr) {
-			return CoveredTrue
-		}
+	if slices.ContainsFunc(exprs, this.EquivalentTo) {
+		return CoveredTrue
 	}
 
 	return CoveredFalse
@@ -293,10 +292,8 @@ func (this *Self) CoveredBy(keyspace string, exprs Expressions, options CoveredO
 
 func (this *Self) SurvivesGrouping(groupKeys Expressions, allowed *value.ScopeValue) (
 	bool, Expression) {
-	for _, key := range groupKeys {
-		if this.EquivalentTo(key) {
-			return true, nil
-		}
+	if slices.ContainsFunc(groupKeys, this.EquivalentTo) {
+		return true, nil
 	}
 
 	return false, nil

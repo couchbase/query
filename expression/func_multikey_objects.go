@@ -9,6 +9,8 @@
 package expression
 
 import (
+	"maps"
+
 	"github.com/couchbase/query/value"
 )
 
@@ -432,12 +434,8 @@ func multiKeyObjectsCombine(combos []map[string]any, subRows []map[string]any) [
 	for _, c := range combos {
 		for _, s := range subRows {
 			merged := make(map[string]any, len(c)+len(s))
-			for k, v := range c {
-				merged[k] = v
-			}
-			for k, v := range s {
-				merged[k] = v
-			}
+			maps.Copy(merged, c)
+			maps.Copy(merged, s)
 			next = append(next, merged)
 		}
 	}

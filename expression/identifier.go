@@ -9,6 +9,7 @@
 package expression
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/couchbase/query/errors"
@@ -203,10 +204,8 @@ func (this *Identifier) Copy() Expression {
 
 func (this *Identifier) SurvivesGrouping(groupKeys Expressions, allowed *value.ScopeValue) (
 	bool, Expression) {
-	for _, key := range groupKeys {
-		if this.EquivalentTo(key) {
-			return true, nil
-		}
+	if slices.ContainsFunc(groupKeys, this.EquivalentTo) {
+		return true, nil
 	}
 
 	flags, found := allowed.Field(this.identifier)

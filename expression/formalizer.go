@@ -10,6 +10,7 @@ package expression
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/couchbase/query/errors"
@@ -60,9 +61,7 @@ func (this *WithInfo) Copy() *WithInfo {
 	}
 	if this.correlated {
 		rv.correlation = make(map[string]uint32, len(this.correlation))
-		for k, v := range this.correlation {
-			rv.correlation[k] = v
-		}
+		maps.Copy(rv.correlation, this.correlation)
 	}
 	return rv
 }
@@ -155,9 +154,7 @@ func newFormalizer(keyspace string, parent *Formalizer, mapSelf, mapKeyspace boo
 		}
 		if len(parent.correlation) > 0 {
 			correlation = make(map[string]uint32, len(parent.correlation))
-			for k, v := range parent.correlation {
-				correlation[k] = v
-			}
+			maps.Copy(correlation, parent.correlation)
 		}
 	}
 
@@ -200,9 +197,7 @@ func (this *Formalizer) Copy() *Formalizer {
 	f.flags = this.flags
 	if len(this.correlation) > 0 {
 		f.correlation = make(map[string]uint32, len(this.correlation))
-		for k, v := range this.correlation {
-			f.correlation[k] = v
-		}
+		maps.Copy(f.correlation, this.correlation)
 	}
 	return f
 }
@@ -447,9 +442,7 @@ func (this *Formalizer) VisitIdentifier(expr *Identifier) (any, error) {
 				if this.correlation == nil {
 					this.correlation = make(map[string]uint32, len(wi.correlation))
 				}
-				for k, v := range wi.correlation {
-					this.correlation[k] = v
-				}
+				maps.Copy(this.correlation, wi.correlation)
 			}
 			expr.SetWithAlias(true)
 			expr.SetStaticVariable(true) // WITH variables are considered "static"

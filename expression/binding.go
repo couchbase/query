@@ -173,7 +173,7 @@ func equivalentBindingsWithExpression(bindings1, bindings2 Bindings, exprs1, exp
 	}
 
 	differ := false
-	for i := 0; i < len(bindings1); i++ {
+	for i := range bindings1 {
 		b1 := bindings1[i]
 		b2 := bindings2[i]
 		if b1.descend != b2.descend ||
@@ -187,7 +187,7 @@ func equivalentBindingsWithExpression(bindings1, bindings2 Bindings, exprs1, exp
 
 	renamer := NewRenamer(bindings2, bindings1)
 
-	for i := 0; i < len(exprs2); i++ {
+	for i := range exprs2 {
 		expr1 := exprs1[i]
 		expr2 := exprs2[i]
 		if expr1 == nil && expr2 == nil {

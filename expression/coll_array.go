@@ -70,7 +70,7 @@ func (this *Array) Evaluate(item value.Value, context Context) (value.Value, err
 	}
 
 	rv := make([]any, 0, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		cv := value.NewScopeValue(make(map[string]any, len(this.bindings)), item)
 		for j, b := range this.bindings {
 			if b.NameVariable() == "" {
@@ -137,7 +137,7 @@ func (this *Array) EvaluateForIndex(item value.Value, context Context) (value.Va
 
 	rv := make([]any, 0, n)
 	var rvs value.Values
-	for i := 0; i < n; i++ {
+	for i := range n {
 		cv := value.NewScopeValue(make(map[string]any, len(this.bindings)), item)
 		for j, b := range this.bindings {
 			if b.NameVariable() == "" {

@@ -5423,20 +5423,14 @@ func timeToStrPercentFormat(t time.Time, format string) (string, error) {
 				w := d / 7
 				res = append(res, formatInt(width, 1, pad, w)...)
 			case '#':
-				n := t.Unix()
-				if n < 0 {
-					n = 0
-				}
+				n := max(t.Unix(), 0)
 				h := n / (60 * 60)
 				n -= h * (60 * 60)
 				m := n / 60
 				s := n % 60
 				res = append(res, []rune(fmt.Sprintf("%d:%02d:%02d", h, m, s))...)
 			case '@':
-				n := t.UnixMilli()
-				if n < 0 {
-					n = 0
-				}
+				n := max(t.UnixMilli(), 0)
 				h := n / (60 * 60 * 1000)
 				n -= h * (60 * 60 * 1000)
 				m := n / (60 * 1000)
@@ -5720,7 +5714,7 @@ func determineKnownFormat(s string) string {
 		if s[7] != s[4] {
 			return ""
 		}
-		for i := 0; i < 10; i++ {
+		for i := range 10 {
 			if !(i == 4 || i == 7 || isdigit(s[i])) {
 				return ""
 			}

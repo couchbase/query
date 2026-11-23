@@ -10,6 +10,7 @@ package search
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/couchbase/query/errors"
 	"github.com/couchbase/query/expression"
@@ -63,10 +64,8 @@ func (this *Search) CoveredBy(keyspace string, exprs expression.Expressions,
 		return expression.CoveredSkip
 	}
 
-	for _, expr := range exprs {
-		if this.EquivalentTo(expr) {
-			return expression.CoveredEquiv
-		}
+	if slices.ContainsFunc(exprs, this.EquivalentTo) {
+		return expression.CoveredEquiv
 	}
 
 	return expression.CoveredFalse
@@ -319,10 +318,8 @@ func (this *SearchMeta) CoveredBy(keyspace string, exprs expression.Expressions,
 		return expression.CoveredSkip
 	}
 
-	for _, expr := range exprs {
-		if this.EquivalentTo(expr) {
-			return expression.CoveredEquiv
-		}
+	if slices.ContainsFunc(exprs, this.EquivalentTo) {
+		return expression.CoveredEquiv
 	}
 
 	return expression.CoveredFalse
@@ -445,10 +442,8 @@ func (this *SearchScore) CoveredBy(keyspace string, exprs expression.Expressions
 		return expression.CoveredSkip
 	}
 
-	for _, expr := range exprs {
-		if this.EquivalentTo(expr) {
-			return expression.CoveredEquiv
-		}
+	if slices.ContainsFunc(exprs, this.EquivalentTo) {
+		return expression.CoveredEquiv
 	}
 
 	return expression.CoveredFalse

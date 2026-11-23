@@ -10,6 +10,7 @@ package expression
 
 import (
 	"reflect"
+	"slices"
 
 	"github.com/couchbase/query/value"
 )
@@ -123,10 +124,8 @@ func (this *collMapBase) MapChildren(mapper Mapper) (err error) {
 
 func (this *collMapBase) SurvivesGrouping(groupKeys Expressions, allowed *value.ScopeValue) (
 	bool, Expression) {
-	for _, key := range groupKeys {
-		if this.EquivalentTo(key) {
-			return true, nil
-		}
+	if slices.ContainsFunc(groupKeys, this.EquivalentTo) {
+		return true, nil
 	}
 
 	vars := _VARS_POOL.Get()

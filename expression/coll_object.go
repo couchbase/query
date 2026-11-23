@@ -56,7 +56,7 @@ func (this *Object) Evaluate(item value.Value, context Context) (value.Value, er
 	}
 
 	rv := make(map[string]any, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		cv := value.NewScopeValue(make(map[string]any, len(this.bindings)), item)
 		for j, b := range this.bindings {
 			if b.NameVariable() == "" {

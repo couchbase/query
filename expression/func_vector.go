@@ -13,6 +13,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
+	"maps"
 	"math"
 	"strings"
 
@@ -452,9 +453,7 @@ func (this *SparseVectorDistance) Copy() Expression {
 	}
 	rv.Init(this.name, this.operands.Copy()...)
 	rv.querySparseMap = make(map[int32]float32, len(this.querySparseMap))
-	for i, v := range this.querySparseMap {
-		rv.querySparseMap[i] = v
-	}
+	maps.Copy(rv.querySparseMap, this.querySparseMap)
 	rv.expr = rv
 	rv.BaseCopy(this)
 	return rv
@@ -873,7 +872,7 @@ func (this *DecodeVector) Evaluate(item value.Value, context Context) (value.Val
 	case _DENSE:
 		decodedVector = make([]any, n)
 		offset := 0
-		for i := 0; i < n; i++ {
+		for i := range n {
 			decodedVector[i] = read(decodedString[offset : offset+entry])
 			offset += entry
 		}
@@ -884,11 +883,11 @@ func (this *DecodeVector) Evaluate(item value.Value, context Context) (value.Val
 		indicesVector := make([]any, n)
 		valueVector := make([]any, n)
 		offset := 0
-		for i := 0; i < n; i++ {
+		for i := range n {
 			indicesVector[i] = byteOrder.Uint32(decodedString[offset : offset+4])
 			offset += 4
 		}
-		for i := 0; i < n; i++ {
+		for i := range n {
 			valueVector[i] = read(decodedString[offset : offset+valueSize])
 			offset += valueSize
 		}
@@ -1170,12 +1169,9 @@ case-insensitively. Required operands must be equivalent.
 */
 func vectorFuncEquivalent(this, that Function, defaults value.Values) bool {
 	ours, theirs := this.Operands(), that.Operands()
-	n := len(ours)
-	if len(theirs) > n {
-		n = len(theirs)
-	}
+	n := max(len(theirs), len(ours))
 
-	for i := 0; i < n; i++ {
+	for i := range n {
 		var a, b Expression
 		if i < len(ours) {
 			a = ours[i]

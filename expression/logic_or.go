@@ -9,6 +9,8 @@
 package expression
 
 import (
+	"maps"
+
 	"github.com/couchbase/query/util"
 	"github.com/couchbase/query/value"
 )
@@ -173,9 +175,7 @@ func (this *Or) FilterCovers(covers map[string]value.Value) map[string]value.Val
 		}
 	}
 
-	for s, v := range c {
-		covers[s] = v
-	}
+	maps.Copy(covers, c)
 
 	return covers
 }
@@ -204,9 +204,7 @@ func (this *Or) FilterExpressionCovers(covers map[Expression]value.Value) map[Ex
 		}
 	}
 
-	for s, v := range c {
-		covers[s] = v
-	}
+	maps.Copy(covers, c)
 
 	return covers
 }

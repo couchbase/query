@@ -23,7 +23,7 @@ var _ InlistContext = (*IndexContext)(nil)
 // in-list of n values 1000..1000+n-1, followed by extra
 func inlistConstant(n int, extra ...any) Expression {
 	vals := make([]any, 0, n+len(extra))
-	for i := 0; i < n; i++ {
+	for i := range n {
 		vals = append(vals, 1000+i)
 	}
 	vals = append(vals, extra...)
@@ -153,18 +153,16 @@ func TestIndexContextInlistHashConcurrent(t *testing.T) {
 
 	context := NewIndexContext().(*IndexContext)
 	const workers = 8
-	for w := 0; w < workers; w++ {
+	for range workers {
 		in.EnableInlistHash(context)
 		notIn.EnableInlistHash(context)
 	}
 
 	var wg sync.WaitGroup
 	errs := make(chan error, workers)
-	for w := 0; w < workers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for r := 0; r < 100; r++ {
+	for range workers {
+		wg.Go(func() {
+			for range 100 {
 				for i, item := range items {
 					for j, expr := range []Expression{in, notIn} {
 						actual, _, err := expr.EvaluateForIndex(item, context)
@@ -179,7 +177,7 @@ func TestIndexContextInlistHashConcurrent(t *testing.T) {
 					}
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)
@@ -192,7 +190,7 @@ func TestIndexContextInlistHashConcurrent(t *testing.T) {
 		t.Fatalf("expected hash table to be built")
 	}
 	// the hash table is kept until the last instance is done
-	for w := 0; w < workers; w++ {
+	for w := range workers {
 		if context.GetInlistHash(in) != ih || ih.hashTab == nil {
 			t.Fatalf("in-list hash released with %d instances remaining", workers-w)
 		}

@@ -1982,15 +1982,13 @@ func TestAWSSigV4Transport_Concurrent(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	errs := make(chan error, goroutines)
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range goroutines {
+		wg.Go(func() {
 			req, _ := http.NewRequest("GET", "http://s3.amazonaws.com/bucket/key", nil)
 			if _, err := transport.RoundTrip(req); err != nil {
 				errs <- err
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)
@@ -2011,15 +2009,13 @@ func TestAzureSharedKeyTransport_Concurrent(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	errs := make(chan error, goroutines)
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range goroutines {
+		wg.Go(func() {
 			req, _ := http.NewRequest("GET", "http://myaccount.blob.core.windows.net/container/blob", nil)
 			if _, err := transport.RoundTrip(req); err != nil {
 				errs <- err
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)
@@ -2038,15 +2034,13 @@ func TestAzureSASTransport_Concurrent(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	errs := make(chan error, goroutines)
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range goroutines {
+		wg.Go(func() {
 			req, _ := http.NewRequest("GET", "http://myaccount.blob.core.windows.net/container/blob", nil)
 			if _, err := transport.RoundTrip(req); err != nil {
 				errs <- err
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)

@@ -10,6 +10,7 @@ package expression
 
 import (
 	"fmt"
+	"maps"
 	"strconv"
 
 	"github.com/couchbase/query/value"
@@ -59,9 +60,7 @@ func (this *TimeSeries) Copy() Expression {
 	rv.Init("_timeseries", this.operands.Copy()...)
 	rv.BaseCopy(this)
 	rv.tsPaths = make(map[string]string, len(this.tsPaths))
-	for f, v := range this.tsPaths {
-		rv.tsPaths[f] = v
-	}
+	maps.Copy(rv.tsPaths, this.tsPaths)
 	rv.expr = rv
 	return rv
 }

@@ -10,6 +10,7 @@ package expression
 
 import (
 	"reflect"
+	"slices"
 
 	"github.com/couchbase/query/util"
 	"github.com/couchbase/query/value"
@@ -71,10 +72,8 @@ func (this *collPredBase) equivalentTo(other Expression, strict bool) bool {
 func (this *collPredBase) coveredBy(keyspace string, exprs Expressions,
 	options CoveredOptions) Covered {
 
-	for _, expr := range exprs {
-		if this.expr.EquivalentTo(expr) {
-			return CoveredEquiv
-		}
+	if slices.ContainsFunc(exprs, this.expr.EquivalentTo) {
+		return CoveredEquiv
 	}
 
 	// if not checking binding vars (called from IsArrayCovered()), just call
@@ -157,10 +156,8 @@ func (this *collPredBase) MapChildren(mapper Mapper) (err error) {
 
 func (this *collPredBase) SurvivesGrouping(groupKeys Expressions, allowed *value.ScopeValue) (
 	bool, Expression) {
-	for _, key := range groupKeys {
-		if this.EquivalentTo(key) {
-			return true, nil
-		}
+	if slices.ContainsFunc(groupKeys, this.EquivalentTo) {
+		return true, nil
 	}
 
 	vars := _VARS_POOL.Get()

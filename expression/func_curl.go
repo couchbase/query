@@ -15,7 +15,6 @@ import (
 	"crypto/x509"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"net"
 	"net/http"
 	"net/url"
@@ -248,9 +247,7 @@ func handleCurl(urlS string, options map[string]any, context Context) (
 		ctx = nil
 	} else if ctx.MemoryQuota() != 0 {
 		availableQuota = uint64(float64(ctx.MemoryQuota()) * (1.0 - ctx.CurrentQuotaUsage()))
-		if availableQuota < _MIN_RESPONSE_SIZE {
-			availableQuota = _MIN_RESPONSE_SIZE
-		}
+		availableQuota = max(availableQuota, _MIN_RESPONSE_SIZE)
 		if responseSize > availableQuota {
 			responseSize = availableQuota
 		}
@@ -491,7 +488,7 @@ func handleCurl(urlS string, options map[string]any, context Context) (
 			if err != nil {
 				return nil, err
 			}
-			caCert, err := ioutil.ReadFile(caFile)
+			caCert, err := os.ReadFile(caFile)
 			if err != nil {
 				return nil, fmt.Errorf("Error in reading %s file - %v", caFile, err)
 			}
@@ -752,10 +749,8 @@ func handleData(encodedData bool, val any, show_error bool) (string, error) {
 		// If data is to be url-encoded
 		// URL parameters are of the form: key=value
 		if encodedData {
-			if idx := strings.IndexByte(dataT, '='); idx >= 0 {
-				// Split string into key and value
-				key := dataT[:idx]
-				value := dataT[idx+1:]
+			// Split string into key and value
+			if key, value, ok := strings.Cut(dataT, "="); ok {
 				params.Add(key, value)
 			} else {
 				params.Add(dataT, "")
@@ -783,18 +778,8 @@ func handleData(encodedData bool, val any, show_error bool) (string, error) {
 // Given a string of the format: [username:password]
 // Returns username, password
 func splitUser(val string) (username string, password string) {
-	if val != "" {
-		if idx := strings.IndexByte(val, ':'); idx >= 0 {
-			username = val[:idx]
-			password = val[idx+1:]
-		} else {
-			username = val
-			// no specified password
-			// Password is an empty password if there isnt one
-			password = ""
-		}
-	}
-
+	// If there is no ":", Cut returns (val, ""): the password is empty
+	username, password, _ = strings.Cut(val, ":")
 	return username, password
 
 }
@@ -931,14 +916,12 @@ func headerOptionProcessing(options map[string]any) (http.Header, error) {
 
 			// Individual header string processing
 			// A header is of the form:-  Key: Value
-			if idx := strings.IndexByte(h, ':'); idx >= 0 {
-				key := strings.TrimSpace(h[:idx])
-				val := h[idx+1:]
+			if key, val, ok := strings.Cut(h, ":"); ok {
+				key = strings.TrimSpace(key)
 
 				// Multiple values associated with the header key
 				// will be separated by commas
-				split := strings.Split(val, ",")
-				for _, v := range split {
+				for v := range strings.SplitSeq(val, ",") {
 					header.Add(key, strings.TrimSpace(v))
 				}
 			} else {

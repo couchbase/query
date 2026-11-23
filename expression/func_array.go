@@ -1825,7 +1825,7 @@ func (this *ArrayRepeat) Evaluate(item value.Value, context Context) (value.Valu
 	}
 
 	ra := make([]any, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		ra[i] = first
 	}
 

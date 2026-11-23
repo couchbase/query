@@ -109,7 +109,7 @@ func (this *FusionBase) GetOptions(nargs int, item value.Value) error {
 	this.score = false
 	this.limit = 0
 	this.argsOptions = make([]*FusionArgOptions, nargs)
-	for i := 0; i < nargs; i++ {
+	for i := range nargs {
 		this.argsOptions[i] = &FusionArgOptions{aggregator: _FUSION_SUM,
 			normalization: _FUSION_NORMALIZATION_NONE,
 			weight:        1.0,

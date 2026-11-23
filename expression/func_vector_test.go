@@ -440,14 +440,14 @@ func TestFP64To16BitRoundsToNearestEven(t *testing.T) {
 		65519.999, 65520, // float32 would turn 65519.999 into 65520
 		math.Ldexp(1, -25), math.Nextafter(math.Ldexp(1, -25), 1), // 2^-25, and just above it
 	}
-	for i := 0; i < 1000000; i++ {
+	for range 1000000 {
 		inputs = append(inputs, math.Float64frombits(r.Uint64()))
 		inputs = append(inputs, math.Ldexp(r.Float64(), r.Intn(44)-28))
 		// halfway between two bf16 values
 		inputs = append(inputs, float64(math.Float32frombits(uint32(r.Intn(0xffff))<<16|0x8000)))
 	}
 	// halfway between each pair of fp16 values, and the values just next to it
-	for h := uint16(0); h < 0x7bff; h++ {
+	for h := range uint16(0x7bff) {
 		mid := (float64(FP16ToFP32(h)) + float64(FP16ToFP32(h+1))) / 2
 		for _, x := range []float64{mid, math.Nextafter(mid, 0), math.Nextafter(mid, math.Inf(1))} {
 			inputs = append(inputs, x, -x)

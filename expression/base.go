@@ -11,6 +11,7 @@ package expression
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 
 	"github.com/couchbase/query/auth"
 	"github.com/couchbase/query/logging"
@@ -507,10 +508,8 @@ func (this *ExpressionBase) MayOverlapSpans() bool {
 
 func (this *ExpressionBase) SurvivesGrouping(groupKeys Expressions, allowed *value.ScopeValue) (
 	bool, Expression) {
-	for _, key := range groupKeys {
-		if this.expr.EquivalentTo(key) {
-			return true, nil
-		}
+	if slices.ContainsFunc(groupKeys, this.expr.EquivalentTo) {
+		return true, nil
 	}
 
 	for _, child := range this.expr.Children() {

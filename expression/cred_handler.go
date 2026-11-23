@@ -39,6 +39,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"sort"
@@ -1141,9 +1142,7 @@ func (t *azureSASTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	if err != nil {
 		q.Set("sig", t.sas)
 	} else {
-		for k, vals := range sasParams {
-			q[k] = vals
-		}
+		maps.Copy(q, sasParams)
 	}
 	clone.URL.RawQuery = q.Encode()
 	return t.base.RoundTrip(clone)
