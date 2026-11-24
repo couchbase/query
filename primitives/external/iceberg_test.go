@@ -2041,3 +2041,92 @@ func TestN1qlValueToLiteralIntRange(t *testing.T) {
 		}
 	}
 }
+
+func TestRecoverScanPanicSendsError(t *testing.T) {
+	errorChan := make(chan error, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer recoverScanPanic("test", errorChan)
+		panic("boom")
+	}()
+	<-done
+	select {
+	case err := <-errorChan:
+		if !strings.Contains(err.Error(), "boom") {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	default:
+		t.Fatal("panic was not reported on errorChan")
+	}
+}
+
+// fakeDownloader runs downloadFunc in place of a real storage download.
+type fakeDownloader struct {
+	downloadFunc func(ctx go_context.Context) ([]byte, error)
+}
+
+func (d *fakeDownloader) download(ctx go_context.Context, _ string) ([]byte, error) {
+	return d.downloadFunc(ctx)
+}
+
+func newAvroFileTask(t *testing.T) table.FileScanTask {
+	t.Helper()
+	builder, err := iceberg.NewDataFileBuilder(*iceberg.UnpartitionedSpec,
+		iceberg.EntryContentData, "s3://bucket/data.avro", iceberg.AvroFile,
+		nil, nil, nil, 1, 1)
+	if err != nil {
+		t.Fatalf("NewDataFileBuilder: %v", err)
+	}
+	return table.FileScanTask{File: builder.Build()}
+}
+
+// runReadFileTasks returns the error that readFileTasks sends, or nil if it
+// sends none.
+func runReadFileTasks(t *testing.T, ctx go_context.Context, dl fileDownloader) error {
+	t.Helper()
+	s := &Scanner{parallelScans: 2}
+	resultChan := make(chan map[string]any, 10)
+	errorChan := make(chan error, 1)
+	s.readFileTasks(ctx, dl, []table.FileScanTask{newAvroFileTask(t)}, resultChan, errorChan)
+	select {
+	case err := <-errorChan:
+		return err
+	default:
+		return nil
+	}
+}
+
+func TestReadFileTasksWorkerPanicFailsScan(t *testing.T) {
+	dl := &fakeDownloader{downloadFunc: func(go_context.Context) ([]byte, error) {
+		panic("bad file")
+	}}
+	err := runReadFileTasks(t, go_context.Background(), dl)
+	if err == nil || !strings.Contains(err.Error(), "iceberg scan panic: bad file") {
+		t.Fatalf("got error %v, want the worker panic", err)
+	}
+}
+
+func TestReadFileTasksReadErrorFailsScan(t *testing.T) {
+	dl := &fakeDownloader{downloadFunc: func(go_context.Context) ([]byte, error) {
+		return nil, fmt.Errorf("access denied")
+	}}
+	err := runReadFileTasks(t, go_context.Background(), dl)
+	if err == nil || !strings.Contains(err.Error(), "access denied") {
+		t.Fatalf("got error %v, want the read error", err)
+	}
+}
+
+func TestReadFileTasksStoppedScanSendsNoError(t *testing.T) {
+	ctx, cancel := go_context.WithCancel(go_context.Background())
+	defer cancel()
+	// The context ends during the read, as on a timeout, and the storage
+	// client returns an error that does not wrap the context error.
+	dl := &fakeDownloader{downloadFunc: func(go_context.Context) ([]byte, error) {
+		cancel()
+		return nil, fmt.Errorf("stream closed")
+	}}
+	if err := runReadFileTasks(t, ctx, dl); err != nil {
+		t.Fatalf("got error %v, want none", err)
+	}
+}

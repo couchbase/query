@@ -1642,6 +1642,25 @@ func (s *Scanner) emitRow(ctx go_context.Context, resultChan chan<- map[string]a
 	}
 }
 
+// recoverScanPanic must be deferred in every scan goroutine: a recover in a
+// parent goroutine does not catch a panic in a child, so a decoder panic on a
+// malformed data file would otherwise crash cbq-engine instead of failing the query.
+func recoverScanPanic(where string, errorChan chan<- error) {
+	if r := recover(); r != nil {
+		logging.Stackf(logging.SEVERE, "%s: panic: %v", where, r)
+		sendScanError(errorChan, fmt.Errorf("iceberg scan panic: %v", r))
+	}
+}
+
+// sendScanError does not block: errorChan has room for one error, and the
+// consumer stops the scan on the first one it reads.
+func sendScanError(errorChan chan<- error, err error) {
+	select {
+	case errorChan <- err:
+	default:
+	}
+}
+
 // planFilesWithRecovery calls scan.PlanFiles catching any panic from iceberg-go (e.g. when a
 // filter references a column that is not in the partition spec).
 func planFilesWithRecovery(scan *table.Scan, ctx go_context.Context) (fileTasks []table.FileScanTask, err error) {
@@ -1723,6 +1742,7 @@ func (s *Scanner) ScanAndConvertWithPlanFiles(ctx go_context.Context) (<-chan ma
 	go func() {
 		defer close(errorChan)
 		defer close(resultChan)
+		defer recoverScanPanic("Iceberg ScanAndConvertWithPlanFiles", errorChan)
 
 		totalRowsSent := 0
 		totalExpectedRows := int64(0)
@@ -1950,6 +1970,7 @@ func (s *Scanner) scanAndConvertStreamFallback(ctx go_context.Context) (<-chan m
 		defer close(errorChan)
 		defer close(resultChan)
 		defer iterator.Close()
+		defer recoverScanPanic("Iceberg ScanAndConvertStream", errorChan)
 
 		rowsSent := 0
 
@@ -2358,11 +2379,7 @@ func (s *Scanner) ScanAndConvertParallelFiles(ctx go_context.Context) (<-chan ma
 	go func() {
 		defer close(errorChan)
 		defer close(resultChan)
-		defer func() {
-			if r := recover(); r != nil {
-				errorChan <- fmt.Errorf("iceberg scan panic: %v", r)
-			}
-		}()
+		defer recoverScanPanic("Iceberg ScanAndConvertParallelFiles", errorChan)
 
 		scan, err := s.Scan(ctx)
 		if err != nil {
@@ -2396,47 +2413,63 @@ func (s *Scanner) ScanAndConvertParallelFiles(ctx go_context.Context) (<-chan ma
 			return
 		}
 
-		parallelism := s.parallelScans
-		if parallelism <= 0 {
-			parallelism = 1
-		}
-
-		taskChan := make(chan table.FileScanTask, len(fileTasks))
-		for _, task := range fileTasks {
-			taskChan <- task
-		}
-		close(taskChan)
-
-		var wg sync.WaitGroup
-		for i := 0; i < parallelism; i++ {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				for task := range taskChan {
-					if ctx.Err() != nil {
-						return
-					}
-					if readErr := s.streamFileTask(ctx, downloader, task, resultChan); readErr != nil {
-						// A canceled context here means the caller (e.g. LIMIT being
-						// satisfied by another worker) stopped the scan early, not that
-						// this file read genuinely failed — don't log it as an error.
-						if errors.Is(readErr, go_context.Canceled) ||
-							strings.Contains(readErr.Error(), "context canceled") {
-							logging.Debugf("ScanAndConvertParallelFiles: read of %s stopped: %v",
-								task.File.FilePath(), readErr)
-						} else {
-							logging.Errorf("ScanAndConvertParallelFiles: error reading %s: %v",
-								task.File.FilePath(), readErr)
-						}
-					}
-				}
-			}()
-		}
-
-		wg.Wait()
+		s.readFileTasks(ctx, downloader, fileTasks, resultChan, errorChan)
 	}()
 
 	return resultChan, errorChan
+}
+
+// readFileTasks streams fileTasks to resultChan on s.parallelScans workers and
+// returns when all workers are done. The first read error or panic is sent to
+// errorChan.
+func (s *Scanner) readFileTasks(ctx go_context.Context, downloader fileDownloader,
+	fileTasks []table.FileScanTask, resultChan chan<- map[string]any, errorChan chan<- error) {
+
+	parallelism := s.parallelScans
+	if parallelism <= 0 {
+		parallelism = 1
+	}
+
+	taskChan := make(chan table.FileScanTask, len(fileTasks))
+	for _, task := range fileTasks {
+		taskChan <- task
+	}
+	close(taskChan)
+
+	var wg sync.WaitGroup
+	for i := 0; i < parallelism; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer recoverScanPanic("Iceberg ScanAndConvertParallelFiles worker", errorChan)
+			for task := range taskChan {
+				if ctx.Err() != nil {
+					return
+				}
+				readErr := s.streamFileTask(ctx, downloader, task, resultChan)
+				if readErr == nil {
+					continue
+				}
+				// A done context means the caller stopped the scan (LIMIT reached,
+				// or the scan timed out), not that this file is bad. The consumer
+				// reports the timeout itself. Storage clients do not always wrap
+				// the context error, so check ctx and not readErr.
+				if ctx.Err() != nil {
+					logging.Debugf("ScanAndConvertParallelFiles: read of %s stopped: %v",
+						task.File.FilePath(), readErr)
+					return
+				}
+				logging.Errorf("ScanAndConvertParallelFiles: error reading %s: %v",
+					task.File.FilePath(), readErr)
+				// Fail the query: skipping the file would return partial results.
+				sendScanError(errorChan, fmt.Errorf("error reading %s: %w",
+					task.File.FilePath(), readErr))
+				return
+			}
+		}()
+	}
+
+	wg.Wait()
 }
 
 // streamFileTask downloads a single data file and streams its rows to resultChan.
