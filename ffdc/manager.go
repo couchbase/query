@@ -98,7 +98,7 @@ func (this *ffdcManager) GetInUseKeys(dt encryption.KeyDataType) ([]string, erro
 	for _, f := range this.orphanFiles {
 		f.lock.RLock()
 		currKeyId := f.CurrentKeyId(false)
-		if currKeyId != _UNSET_KEY_ID {
+		if currKeyId != _UNSET_KEY_ID && currKeyId != _UNKNOWN_KEY_ID {
 			keys[currKeyId] = true
 		}
 
@@ -193,7 +193,9 @@ func (this *ffdcManager) DropKey(dt encryption.KeyDataType, keyIdToDrop string) 
 		success := true
 		this.RLock()
 		for _, of := range this.orphanFiles {
-			if of.CurrentKeyId(true) == keyIdToDrop || of.TargetKeyId(true) == keyIdToDrop {
+			// An orphan whose key is not known may be using the key to be dropped
+			currKeyId := of.CurrentKeyId(true)
+			if currKeyId == keyIdToDrop || currKeyId == _UNKNOWN_KEY_ID || of.TargetKeyId(true) == keyIdToDrop {
 				success = false
 				break
 			}
@@ -226,9 +228,11 @@ func (this *ffdcManager) trackOrphanFile(file *ffdcFile) {
 func (this *ffdcManager) trackOrphanFileFromName(fileName string) {
 	ffdc, queryGenerated, err := genFfdcFile(fileName)
 	if err != nil {
+		// The file could not be read to determine its key. Unencrypted files have a known extension and are always read
+		// successfully, so the file is likely encrypted, with a key that is not known.
 		of := &ffdcFile{
 			name:         fileName,
-			currentKeyId: _UNSET_KEY_ID,
+			currentKeyId: _UNKNOWN_KEY_ID,
 			targetKeyId:  _UNSET_KEY_ID,
 		}
 		this.trackOrphanFile(of)

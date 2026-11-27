@@ -342,24 +342,31 @@ func IsCBEFReader(r io.Reader) bool {
 }
 
 /*
-If the file header is a valid CBEF header, returns whether the file is in CBEF format and if it is, the keyID from the header
+Returns whether the file is in CBEF format and if so, the key ID from its header.
+Returns an error if the file's key cannot be determined, in which case the file may be encrypted with any key.
 This function expects that the reader's position is at the start of the CBEF file header. And will advance the reader's position.
 Callers should rewind the reader to the start of the reader after calling this function
 */
-func GetKeyIdFromCBEF(r io.Reader) (bool, string) {
-	// Read and validate file header
+func GetKeyIdFromCBEF(r io.Reader) (bool, string, error) {
 	header := make([]byte, _CBEF_HEADER_LENGTH)
 	if _, err := io.ReadFull(r, header); err != nil {
-		return false, ""
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
+			// encrypted data only follows a complete header
+			return false, "", nil
+		}
+		return false, "", err
 	}
 
-	if err := validateCBEFHeader(header); err != nil {
-		return false, ""
+	if !bytes.Equal(header[:_CBEF_VERSION_OFFSET], _CBEF_MAGIC) {
+		return false, "", nil
 	}
 
 	keyIDLength := int(header[_CBEF_KEY_ID_LENGTH_OFFSET])
+	if keyIDLength <= 0 || keyIDLength > (_CBEF_RANDOM_SALT_OFFSET-_CBEF_KEY_ID_OFFSET) {
+		return false, "", fmt.Errorf("Invalid keyID length: %d", keyIDLength)
+	}
 	keyID := string(header[_CBEF_KEY_ID_OFFSET : _CBEF_KEY_ID_OFFSET+keyIDLength])
-	return true, keyID
+	return true, keyID, nil
 }
 
 /*

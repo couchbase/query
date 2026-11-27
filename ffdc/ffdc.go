@@ -45,6 +45,9 @@ const _CPU_PROFILE_TIME = time.Second * 10
 const _ENCRYPTION_BUFFER_SIZE = 64 * util.KiB
 const _UNSET_KEY_ID = "UNSET"
 
+// the key of an orphan file whose key could not be determined; it may be encrypted with any key
+const _UNKNOWN_KEY_ID = "UNKNOWN"
+
 const (
 	Heap      = "heap"
 	MemStats  = "mems"
@@ -363,7 +366,8 @@ func (this *occurrence) cleanup(inaccessibleOnly bool) {
 	for i := 0; i < len(this.files); {
 		name := this.files[i].Name(true)
 		if inaccessibleOnly {
-			if _, err := os.Stat(path.Join(GetPath(), name)); err != nil {
+			// Only stop tracking files that no longer exist. Other errors may be transient and the file (and its key) still in use
+			if _, err := os.Stat(path.Join(GetPath(), name)); go_errors.Is(err, os.ErrNotExist) {
 				logging.Infof("FFDC: [%#x] dump has been removed: %v", this.id, name)
 				if i+1 < len(this.files) {
 					copy(this.files[i:], this.files[i+1:])

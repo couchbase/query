@@ -350,7 +350,11 @@ func genFfdcFile(fileName string) (*ffdcFile, bool, error) {
 	}
 	defer f.Close()
 
-	encrypted, keyID := encryption.GetKeyIdFromCBEF(f)
+	encrypted, keyID, err := encryption.GetKeyIdFromCBEF(f)
+	if err != nil {
+		// the file may be encrypted with any key
+		return nil, false, err
+	}
 
 	// If a file without ".gz" extension is not encrypted, then it was not a file created by the service
 	if !encrypted {
