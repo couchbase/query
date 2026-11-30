@@ -8,6 +8,10 @@
 
 package util
 
+import (
+	"encoding/binary"
+)
+
 // based on seahash, see https://ticki.github.io/blog/seahash-explained
 
 const (
@@ -44,27 +48,32 @@ func NewSeaHash() *seaHash {
 }
 
 func (this *seaHash) write(p []byte) {
-	var i int
-	// handle chucks of 8
-	for ; i < len(p)-7; i += 8 {
-		this.update(readInt64(p[i : i+8]))
+	a, b, c, d := this.a, this.b, this.c, this.d
+	n := len(p)
+
+	// 4 rounds of the a, b, c, d rotation mix word i into state value i, so the 4 words
+	// of a 32-byte block can be mixed independently with no rotation (same result)
+	for len(p) >= 32 {
+		a = diffuse(a ^ binary.LittleEndian.Uint64(p[0:8]))
+		b = diffuse(b ^ binary.LittleEndian.Uint64(p[8:16]))
+		c = diffuse(c ^ binary.LittleEndian.Uint64(p[16:24]))
+		d = diffuse(d ^ binary.LittleEndian.Uint64(p[24:32]))
+		p = p[32:]
+	}
+	// handle chunks of 8; a single little-endian word load is equivalent to readInt64() on 8 bytes
+	for len(p) >= 8 {
+		x := diffuse(a ^ binary.LittleEndian.Uint64(p))
+		a, b, c, d = b, c, d, x
+		p = p[8:]
 	}
 	// handle any remaining bytes
-	if i < len(p) {
-		this.update(readInt64(p[i:]))
+	if len(p) > 0 {
+		x := diffuse(a ^ readInt64(p))
+		a, b, c, d = b, c, d, x
 	}
 
-	this.inputLen += uint64(len(p))
-	return
-}
-
-func (this *seaHash) update(x uint64) {
-	a := diffuse(this.a ^ x)
-
-	this.a = this.b
-	this.b = this.c
-	this.c = this.d
-	this.d = a
+	this.a, this.b, this.c, this.d = a, b, c, d
+	this.inputLen += uint64(n)
 }
 
 func diffuse(x uint64) uint64 {
