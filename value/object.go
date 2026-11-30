@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 
@@ -440,7 +441,9 @@ func (this objectValue) Truth() bool {
 }
 
 func (this objectValue) Copy() Value {
-	return copiedObjectValue{objectValue: objectValue(copyMap(this, self))}
+	// shallow copy: maps.Clone copies the map as a whole instead of
+	// re-inserting every entry one at a time; elements stay shared
+	return copiedObjectValue{objectValue: objectValue(maps.Clone(this))}
 }
 
 func (this objectValue) CopyForUpdate() Value {
@@ -605,7 +608,8 @@ func (this objectValue) Successor() Value {
 		return _SMALL_OBJECT_VALUE
 	}
 
-	s := copyMap(this, self)
+	// shallow copy of the map, see Copy()
+	s := maps.Clone(this)
 
 	var nameBuf [_NAME_CAP]string
 	names, pooled := sortedNamesIn(this, &nameBuf)

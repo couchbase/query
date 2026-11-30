@@ -669,10 +669,20 @@ func self(val any) any {
 /*
 Calls the CopyForUpdate method for that particular value type
 and returns the interface returned by that call. This is used
-by array.go, when there is a necessity to copy all the elements
-of the array, which can have any JSON type.
+by array.go and object.go, when there is a necessity to copy all
+the elements of an array or object, which can have any JSON type.
+
+Scalars (raw or already boxed in a Value) are immutable and their
+CopyForUpdate() returns them unchanged, so they are returned as is:
+boxing a raw scalar with NewValue() only to get the same value back
+costs an allocation per element.
 */
 func copyForUpdate(val any) any {
+	switch val.(type) {
+	case string, bool, int64, float64, stringValue, boolValue, intValue, floatValue:
+		// immutable scalars: nothing to copy
+		return val
+	}
 	return NewValue(val).CopyForUpdate()
 }
 
