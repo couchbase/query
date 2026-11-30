@@ -95,6 +95,9 @@ const (
 	// indicates that the stream file is not encrypted;
 	// this is used to avoid unnecessary calls to the encryption provider when encryption is disabled
 	_STREAM_UNSET_KEY_ID = "UNSET"
+
+	// the key of an orphan file whose key could not be determined; it may be encrypted with any key
+	_STREAM_UNKNOWN_KEY_ID = "UNKNOWN"
 )
 
 var crsKeyDataType = encryption.KeyDataType{TypeName: encryption.LOG_KEY_DATATYPE}
@@ -182,6 +185,14 @@ func (this *requestStreamFile) create() error {
 		return err
 	}
 
+	// os.Create truncated the file, so data left from a previous file in this slot (one whose archiving failed) is gone. Reset the
+	// file state now, so that if the rest of the creation fails the empty file is neither archived nor tracked with the old key.
+	this.keyID = _STREAM_UNSET_KEY_ID
+	this.written = 0
+	this.offsets = nil
+	this.size = 0
+	this.mtime = time.Time{}
+
 	if encryptionKey != nil {
 		this.ew, err = encryption.NewCBEFWriterSize(this.f, encryptionKey, encryption.CBEF_ZLIB, _STREAM_BUF_SIZE)
 		if err != nil {
@@ -208,10 +219,6 @@ func (this *requestStreamFile) create() error {
 	}
 
 	this.encoder = json.NewEncoder(this)
-	this.written = 0
-	this.offsets = nil
-	this.size = 0
-	this.mtime = time.Time{}
 	return nil
 }
 
@@ -309,21 +316,29 @@ func crsFileBaseName(path string) string {
 }
 
 // Will acquire the requestLogStream's orphanLock for tracking files that failed to be removed. Will unlock after
-func removeArchiveFiles(num uint64, stream *requestLogStream) {
-	removeCRSFile(requestLogStreamFileName(num), stream)
+// keyID is the key the file is known to be encrypted with (UNENCRYPTED_KEY_ID if not encrypted), or _STREAM_UNKNOWN_KEY_ID if not
+// known. If the file cannot be removed, it is tracked as an orphan with the key read from the file, or with keyID if the
+// file header cannot be read.
+func removeArchiveFiles(num uint64, keyID string, stream *requestLogStream) {
+	removeCRSFile(requestLogStreamFileName(num), keyID, stream)
 	os.Remove(requestMetadataFileName(num))
 }
 
 // Will acquire the requestLogStream's orphanLock for tracking files that failed to be removed. Will unlock after
-
-func removeActiveFiles(num uint64, stream *requestLogStream) {
-	removeCRSFile(requestLogStreamActiveFileName(num), stream)
+// keyID is the key the file is known to be encrypted with (UNENCRYPTED_KEY_ID if not encrypted), or _STREAM_UNKNOWN_KEY_ID if not
+// known. If the file cannot be removed, it is tracked as an orphan with the key read from the file, or with keyID if the
+// file header cannot be read.
+func removeActiveFiles(num uint64, keyID string, stream *requestLogStream) {
+	removeCRSFile(requestLogStreamActiveFileName(num), keyID, stream)
 	os.Remove(requestMetadataActiveFileName(num))
 }
 
 // Use this to delete any sensitive files
 // Will acquire the requestLogStream's orphanLock for tracking files that failed to be removed. Will unlock after
-func removeCRSFile(path string, stream *requestLogStream) {
+// keyID is the key the file is known to be encrypted with (UNENCRYPTED_KEY_ID if not encrypted), or _STREAM_UNKNOWN_KEY_ID if not
+// known. If the file cannot be removed, it is tracked as an orphan with the key read from the file, or with keyID if the
+// file header cannot be read.
+func removeCRSFile(path string, keyID string, stream *requestLogStream) {
 	err := os.Remove(path)
 	if err == nil || go_errors.Is(err, os.ErrNotExist) {
 		return
@@ -334,12 +349,15 @@ func removeCRSFile(path string, stream *requestLogStream) {
 		return
 	}
 
-	f, err := os.Open(path)
-	keyid := encryption.UNENCRYPTED_KEY_ID
-	if err == nil {
-		encrypted, id := encryption.GetKeyIdFromCBEF(f)
-		if encrypted {
-			keyid = id
+	keyid := keyID
+	if f, oerr := os.Open(path); oerr == nil {
+		encrypted, id, herr := encryption.GetKeyIdFromCBEF(f)
+		if herr == nil {
+			if encrypted {
+				keyid = id
+			} else {
+				keyid = encryption.UNENCRYPTED_KEY_ID
+			}
 		}
 		f.Close()
 	}
@@ -533,6 +551,16 @@ type crsOrphanFile struct {
 	path  string
 }
 
+/*
+Lock order: when holding more than one of these locks, whether reading or modifying, acquire them in this order:
+
+	requestLogStream lock -> active stream file lock (requestStreamFile's lock ) -> filesLock ->
+		archive file lock (fileInfo.lock) -> orphanLock
+
+archive() depends on this order: it adds the archive to the files list while still holding the active stream file lock, so the
+file's key moves from the active stream file to the files list atomically and is never in neither place. So never acquire an
+active stream file lock, or call archive(), while holding filesLock.
+*/
 type requestLogStream struct {
 	sync.Mutex
 
@@ -589,19 +617,18 @@ func (this *requestLogStream) stopCapture() bool {
 		this.Unlock()
 		return false
 	}
-	this.filesLock.Lock()
+
 	for i := range this.streamFiles {
 		if file := this.streamFiles[i]; file != nil {
 			file.Lock()
 			file.close()
 			if file.size > 0 {
-				this.archive(file, false)
+				this.archive(file)
 			} else {
 				file.Unlock()
 			}
 		}
 	}
-	this.filesLock.Unlock()
 	close(this.stop)
 	this.stop = nil
 	this.configSize = 0
@@ -644,7 +671,7 @@ func (this *requestLogStream) loadFiles() {
 		return
 	}
 
-	active := atomic.LoadUint64(&this.active) == 0
+	inactive := atomic.LoadUint64(&this.active) == 0
 	this.filesLock.Lock()
 	this.files = list.New()
 	sz := uint64(0)
@@ -677,11 +704,17 @@ func (this *requestLogStream) loadFiles() {
 						if err != nil {
 							logging.Warnf(_MSG_PREFIX+"Failed to open file during loading %v (%v). Skipping file.",
 								ents[i].Name(), err)
-							removeArchiveFiles(num, this)
+							removeArchiveFiles(num, _STREAM_UNKNOWN_KEY_ID, this)
 							continue
 						}
-						encrypted, keyId := isEncrypted(f)
+						encrypted, keyId, err := isEncrypted(f)
 						f.Close()
+						if err != nil {
+							logging.Warnf(_MSG_PREFIX+"Failed to read header of file during loading %v (%v). Skipping file.",
+								ents[i].Name(), err)
+							removeArchiveFiles(num, _STREAM_UNKNOWN_KEY_ID, this)
+							continue
+						}
 
 						if encrypted {
 							// Include size of metadata file
@@ -691,7 +724,7 @@ func (this *requestLogStream) loadFiles() {
 							} else {
 								logging.Warnf(_MSG_PREFIX+"Failed to open metadata file during loading %v (%v). Skipping file.",
 									metadataFile, err)
-								removeArchiveFiles(num, this)
+								removeArchiveFiles(num, keyId, this)
 								continue
 							}
 						}
@@ -699,7 +732,7 @@ func (this *requestLogStream) loadFiles() {
 						sz += fsz
 						ffdcFi := newBaseFileInfo(num, fsz, -1, keyId)
 						fi = append(fi, ffdcFi)
-					} else if !active && strings.HasPrefix(ents[i].Name(), _REQUEST_LOG_STREAM_ACTIVE_FILE) {
+					} else if inactive && strings.HasPrefix(ents[i].Name(), _REQUEST_LOG_STREAM_ACTIVE_FILE) {
 						numStr := ents[i].Name()[len(_REQUEST_LOG_STREAM_ACTIVE_FILE):]
 						num, err := strconv.ParseUint(numStr, 10, 64)
 						if err != nil {
@@ -712,7 +745,7 @@ func (this *requestLogStream) loadFiles() {
 						}
 						actsz = append(actsz, fsz)
 					} else if strings.HasPrefix(ents[i].Name(), _STREAM_REENCRYPT_ARCHIVE_FILE_NAME_PREFIX) {
-						removeCRSFile(logFilePath(ents[i].Name()), this)
+						removeCRSFile(logFilePath(ents[i].Name()), _STREAM_UNKNOWN_KEY_ID, this)
 					}
 				}
 			}
@@ -721,6 +754,16 @@ func (this *requestLogStream) loadFiles() {
 			}
 		}
 		d.Close()
+
+		// archive numbers for leftover active files must follow the existing archives, else the rename overwrites them
+		maxNum := uint64(0)
+		for i := range fi {
+			maxNum = max(maxNum, fi[i].num)
+		}
+		if maxNum > atomic.LoadUint64(&this.fileNum) {
+			atomic.StoreUint64(&this.fileNum, maxNum)
+		}
+
 		// rename old active files (if any) and include them in the file info list
 		for i := range acts {
 			num := atomic.AddUint64(&this.fileNum, 1)
@@ -730,11 +773,18 @@ func (this *requestLogStream) loadFiles() {
 			if err != nil {
 				logging.Warnf(_MSG_PREFIX+"Failed to find/open past active file %v file during loading: %v. Skipping file.",
 					requestLogStreamActiveFileBaseName(acts[i]), err)
-				removeActiveFiles(acts[i], this)
+				removeActiveFiles(acts[i], _STREAM_UNKNOWN_KEY_ID, this)
 				continue
 			}
 
-			encrypted, keyId := isEncrypted(f)
+			encrypted, keyId, err := isEncrypted(f)
+			if err != nil {
+				f.Close()
+				logging.Warnf(_MSG_PREFIX+"Failed to read header of past active file %v during loading (%v). Skipping file.",
+					requestLogStreamActiveFileBaseName(acts[i]), err)
+				removeActiveFiles(acts[i], _STREAM_UNKNOWN_KEY_ID, this)
+				continue
+			}
 
 			// Check if there is valid TOC/metadata for the stream file
 			var metadataFile *os.File // The file that contains the TOC/metadata
@@ -744,7 +794,7 @@ func (this *requestLogStream) loadFiles() {
 					f.Close()
 					logging.Warnf(_MSG_PREFIX+"Failed to find/open past active metadata file %v during loading. Skipping file.",
 						requestMetadataActiveFileBaseName(acts[i]))
-					removeActiveFiles(acts[i], this)
+					removeActiveFiles(acts[i], keyId, this)
 					continue
 				}
 				metadataFile = m
@@ -777,14 +827,14 @@ func (this *requestLogStream) loadFiles() {
 			if !validMagic {
 				logging.Warnf(_MSG_PREFIX+"No valid metadata found for past active file %v during loading. Skipping file.",
 					requestLogStreamActiveFileBaseName(acts[i]))
-				removeActiveFiles(acts[i], this)
+				removeActiveFiles(acts[i], keyId, this)
 				continue
 			}
 
 			if e := os.Rename(activeFile, requestLogStreamFileName(num)); e != nil {
 				logging.Warnf(_MSG_PREFIX+"Failed to rename past active file %v to archive file %v. Skipping file.",
 					requestLogStreamActiveFileBaseName(acts[i]), requestLogStreamFileBaseName(num))
-				removeActiveFiles(acts[i], this)
+				removeActiveFiles(acts[i], keyId, this)
 				continue
 			}
 
@@ -793,7 +843,9 @@ func (this *requestLogStream) loadFiles() {
 					logging.Warnf(_MSG_PREFIX+
 						"Failed to rename past metadata active file %v to metadata archive file %v (%v). Skipping file.",
 						requestMetadataActiveFileBaseName(acts[i]), requestMetadataFileBaseName(num), e)
-					removeActiveFiles(acts[i], this)
+					removeActiveFiles(acts[i], keyId, this)
+					// the stream file has already been renamed to the archive name
+					removeArchiveFiles(num, keyId, this)
 					continue
 				}
 			}
@@ -842,14 +894,16 @@ func (this *requestLogStream) encode(i any) {
 		atomic.AddUint64(&this.streamErrors, 1)
 	}
 	if file.isClosed() && file.size > 0 {
-		this.archive(file, true)
+		this.archive(file)
 	} else {
 		file.Unlock()
 	}
 }
 
-// expects the file to be locked and will unlock when done
-func (this *requestLogStream) archive(file *requestStreamFile, lockFilesList bool) {
+// Archives the active stream file and adds it to the archive files list. The file's key moves from the active stream file to the
+// archive files list atomically, so key tracking never sees a moment where the key is in neither place.
+// Expects the file to be locked and will unlock when done.
+func (this *requestLogStream) archive(file *requestStreamFile) {
 	archive := newBaseFileInfo(atomic.AddUint64(&this.fileNum, 1), uint64(file.size), int(len(file.offsets)), _STREAM_UNSET_KEY_ID)
 	var renameErr error
 	renameErr = os.Rename(requestLogStreamActiveFileName(file.index), requestLogStreamFileName(archive.num))
@@ -880,18 +934,15 @@ func (this *requestLogStream) archive(file *requestStreamFile, lockFilesList boo
 			requestLogStreamFileBaseName(archive.num))
 	}
 
+	// Add the archive to the files list before releasing the active file lock, so the key move is atomic
+	this.filesLock.Lock()
+	atomic.AddUint64(&this.size, archive.size)
+	this.files.PushBack(archive)
+	this.filesLock.Unlock()
+
 	// Reset the keyID since there is no physical file associated with the file object anymore
 	file.keyID = _STREAM_UNSET_KEY_ID
 	file.Unlock()
-
-	if lockFilesList {
-		this.filesLock.Lock()
-	}
-	atomic.AddUint64(&this.size, archive.size)
-	this.files.PushBack(archive)
-	if lockFilesList {
-		this.filesLock.Unlock()
-	}
 }
 
 // background routine handling space management
@@ -935,7 +986,7 @@ func (this *requestLogStream) spaceManagementProc(stop chan bool) {
 				if (idle > _MAX_IDLE_1 && file.written > _MIN_RAW_SIZE) || idle > _MAX_IDLE_2 {
 					file.close()
 					if file.size > 0 {
-						this.archive(file, true)
+						this.archive(file)
 						file = nil
 					}
 				}
@@ -977,6 +1028,11 @@ func (this *requestLogStream) spaceManagementProc(stop chan bool) {
 						nit = it.Next()
 						itfi := it.Value.(*fileInfo)
 						if _, ok := fi[itfi.num]; !ok {
+							// The listing is taken without filesLock, so a file archived meanwhile can be missing from it.
+							// Only drop the record if the file is really gone, else the file would no longer be tracked.
+							if _, err := os.Stat(requestLogStreamFileName(itfi.num)); !os.IsNotExist(err) {
+								continue
+							}
 							archiveSz := itfi.getSize(true)
 							released += archiveSz
 							if atomic.LoadUint64(&this.size) >= archiveSz {
@@ -1010,7 +1066,7 @@ func (this *requestLogStream) spaceManagementProc(stop chan bool) {
 								atomic.StoreUint64(&this.size, 0)
 							}
 							this.files.Remove(it)
-							removeArchiveFiles(itfi.num, this)
+							removeArchiveFiles(itfi.num, itfi.getCurrKeyID(true), this)
 							itfi.endDelete()
 						}
 					}
@@ -1029,7 +1085,9 @@ func (this *requestLogStream) spaceManagementProc(stop chan bool) {
 
 func (this *requestLogStream) entryCounts() []uint64 {
 	if this.files == nil {
+		this.Lock() // loadFiles expects requestLogStream to be locked
 		this.loadFiles()
+		this.Unlock()
 		if this.files == nil {
 			return nil
 		}
@@ -1374,9 +1432,6 @@ func (this *requestLogStream) load(num uint64, pin bool) (*readCacheEntry, error
 func (this *requestLogStream) InitEncryptionProvider(encProvider encryption.EncryptionProvider) {
 	this.Lock()
 	this.encryptionProvider = encProvider
-	// Load existing files. This is needed to track encrypted files. Irrespective of whether completed request streaming is enabled
-	// or not
-	requestLog.stream.loadFiles()
 	this.Unlock()
 }
 
@@ -1392,7 +1447,6 @@ func (this *requestLogStream) GetInUseKeys(dt encryption.KeyDataType) ([]string,
 	keys := make(map[string]bool, 12)
 
 	// Get the keys used by the active stream files
-	this.filesLock.Lock()
 	for _, active := range this.streamFiles {
 		active.Lock()
 		if active.keyID != _STREAM_UNSET_KEY_ID {
@@ -1400,7 +1454,6 @@ func (this *requestLogStream) GetInUseKeys(dt encryption.KeyDataType) ([]string,
 		}
 		active.Unlock()
 	}
-	this.filesLock.Unlock()
 
 	// Get the keys used by the archived files
 	this.filesLock.Lock()
@@ -1425,7 +1478,7 @@ func (this *requestLogStream) GetInUseKeys(dt encryption.KeyDataType) ([]string,
 	// Get the keys being used by orphan files
 	this.orphanLock.RLock()
 	for _, o := range this.orphanFiles {
-		if o.keyID != _STREAM_UNSET_KEY_ID {
+		if o.keyID != _STREAM_UNSET_KEY_ID && o.keyID != _STREAM_UNKNOWN_KEY_ID {
 			keys[o.keyID] = true
 		}
 	}
@@ -1454,7 +1507,7 @@ func (this *requestLogStream) DropKey(dt encryption.KeyDataType, keyIdToDrop str
 			active.close()
 			if active.size > 0 {
 				// archive() will unlock the active file
-				this.archive(active, true)
+				this.archive(active)
 				continue
 			}
 		}
@@ -1535,17 +1588,16 @@ func (this *requestLogStream) DropKey(dt encryption.KeyDataType, keyIdToDrop str
 	}
 
 	// Check if any files are still using the key to be dropped
-	this.filesLock.Lock()
 	for _, active := range this.streamFiles {
 		active.Lock()
 		if active.keyID == keyIdToDrop {
 			active.Unlock()
-			this.filesLock.Unlock()
 			return fmt.Errorf("Key is still in use by active file %v", requestLogStreamActiveFileBaseName(active.index))
 		}
 		active.Unlock()
 	}
 
+	this.filesLock.Lock()
 	for archive := this.files.Front(); archive != nil; archive = archive.Next() {
 		a := archive.Value.(*fileInfo)
 		// No need to check target key ID since the transformation procedure was just completed earlier and the target key ID
@@ -1563,7 +1615,8 @@ func (this *requestLogStream) DropKey(dt encryption.KeyDataType, keyIdToDrop str
 
 	this.orphanLock.RLock()
 	for _, o := range this.orphanFiles {
-		if o.keyID == keyIdToDrop {
+		// An orphan whose key is not known may be using the key to be dropped
+		if o.keyID == keyIdToDrop || o.keyID == _STREAM_UNKNOWN_KEY_ID {
 			this.orphanLock.RUnlock()
 			return fmt.Errorf("Key is still in use by orphan file %v", crsFileBaseName(o.path))
 		}
@@ -1589,7 +1642,7 @@ func (this *requestLogStream) ActiveKeyRotated(dt encryption.KeyDataType) {
 			active.close()
 			if active.size > 0 {
 				// archive() will unlock the active file
-				this.archive(active, true)
+				this.archive(active)
 				continue
 			}
 		}
@@ -1600,7 +1653,8 @@ func (this *requestLogStream) ActiveKeyRotated(dt encryption.KeyDataType) {
 
 func (this *requestLogStream) cleanupOrphanFiles() {
 	this.orphanLock.Lock()
-	for i := 0; i < len(this.orphanFiles); i++ {
+	// i only advances past files that are kept: removing a file shifts the next one into slot i
+	for i := 0; i < len(this.orphanFiles); {
 		o := this.orphanFiles[i]
 		err := os.Remove(o.path)
 		if err != nil && !os.IsNotExist(err) {
@@ -1609,6 +1663,7 @@ func (this *requestLogStream) cleanupOrphanFiles() {
 
 		if err != nil && !os.IsNotExist(err) {
 			logging.Warnf(_MSG_PREFIX+"Failed to remove orphan file %v: %v", crsFileBaseName(o.path), err)
+			i++
 			continue
 		}
 
@@ -1836,7 +1891,7 @@ func (this *fileInfo) transformForKeyDrop(keyIdToDrop string, activeKey *encrypt
 	cleanup := func() {
 		// Delete the transform file (safe to call even though it was never created: removeCRSFile tolerates the
 		// file not existing)
-		removeCRSFile(transformPath, stream)
+		removeCRSFile(transformPath, targetKeyID, stream)
 		this.setTargetKeyID(true, _STREAM_UNSET_KEY_ID)
 	}
 
@@ -1917,6 +1972,10 @@ func (this *fileInfo) transformForKeyDrop(keyIdToDrop string, activeKey *encrypt
 // External API
 
 func InitRequestStream() keymgmt.TrackedEncryptor {
+	// Load existing files before the encryptor is registered for key tracking, so in-use keys are complete from the start
+	requestLog.stream.Lock()
+	requestLog.stream.loadFiles()
+	requestLog.stream.Unlock()
 	go requestLog.stream.periodicCRSCleanup()
 	return &requestLog.stream
 }
@@ -2046,8 +2105,11 @@ func streamToFile(e *RequestLogEntry) {
 	}
 }
 
-func isEncrypted(file *os.File) (bool, string) {
-	encrypted, keyID := encryption.GetKeyIdFromCBEF(file)
+// Returns whether the file is encrypted or not, the key id if the file is encrypted and an error if the encryption state or key id
+// could not be determined.
+// If an error is returned, callers are expected to track the file as an orphan file with UNKNOWN key id
+func isEncrypted(file *os.File) (bool, string, error) {
+	encrypted, keyID, err := encryption.GetKeyIdFromCBEF(file)
 	file.Seek(0, io.SeekStart)
-	return encrypted, keyID
+	return encrypted, keyID, err
 }
