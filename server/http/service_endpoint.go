@@ -258,6 +258,7 @@ func (this *HttpEndpoint) ListenTLS() error {
 			// Use the client auth CRL policy as Query has received an inbound connection from a client
 			return cbauth.CRLsValidate(rawCerts, verifiedChains, cbauth.CRLScopeClientAuth)
 		},
+		VerifyConnection: resumedCRLCheck(cbauth.CRLsValidate),
 	}
 
 	if cbauthTLSsettings.ClientAuthType != tls.NoClientCert {
@@ -772,4 +773,24 @@ func (this *httpOptions) Controls() bool {
 
 func (this *httpOptions) Profile() server.Profile {
 	return this.server.Profile()
+}
+
+type crlValidator func(rawCerts [][]byte, verifiedChains [][]*x509.Certificate, scope cbauth.CRLScope) error
+
+// MB-75748: crypto/tls does not call VerifyPeerCertificate on a resumed handshake
+// (TLS 1.2 session ticket or TLS 1.3 PSK), so a client certificate revoked after
+// its session was cached would keep being accepted. VerifyConnection runs on every
+// handshake; re-check the CRL there for resumed connections. Full handshakes are
+// already checked by VerifyPeerCertificate.
+func resumedCRLCheck(validate crlValidator) func(tls.ConnectionState) error {
+	return func(cs tls.ConnectionState) error {
+		if !cs.DidResume || len(cs.PeerCertificates) == 0 {
+			return nil
+		}
+		rawCerts := make([][]byte, len(cs.PeerCertificates))
+		for i, c := range cs.PeerCertificates {
+			rawCerts[i] = c.Raw
+		}
+		return validate(rawCerts, cs.VerifiedChains, cbauth.CRLScopeClientAuth)
+	}
 }
