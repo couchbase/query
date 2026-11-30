@@ -1215,10 +1215,12 @@ func (this *base) scanDeltaKeyspace(keyspace datastore.Keyspace, parent value.Va
 			if entry != nil {
 				this.addInDocs(1)
 				if entry.MetaData == nil {
-					av := this.newEmptyDocumentWithKey(entry.PrimaryKey, parent, context)
+					// one box for the key, shared by META().id and the key cover
+					pk := value.NewValue(entry.PrimaryKey)
+					av := this.newEmptyDocumentWithKey(pk, parent, context)
 					av.SetBit(this.bit)
 					if len(covers) > 0 { // only primary key
-						av.SetCover(covers[len(covers)-1].Text(), value.NewValue(entry.PrimaryKey))
+						av.SetCover(covers[len(covers)-1].Text(), pk)
 					}
 					ok = this.sendItem(av)
 					docs++
@@ -1369,7 +1371,7 @@ func (this *base) getDocumentKey(item value.AnnotatedValue, context *Context) (s
 			return key, true
 		case value.Value:
 			if key.Type() == value.STRING {
-				return key.Actual().(string), true
+				return key.ToString(), true
 			}
 		}
 		context.Error(errors.NewInvalidValueError(

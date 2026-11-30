@@ -244,7 +244,9 @@ func (this *spanScan) RunOnce(context *Context, parent value.Value) {
 					if _, sok := this.indexScan.keys[entry.PrimaryKey]; !sok {
 						this.addInDocs(1)
 
-						av := this.newEmptyDocumentWithKey(entry.PrimaryKey, scope_value, context)
+						// one box for the key, shared by META().id and the key cover
+						pk := value.NewValue(entry.PrimaryKey)
+						av := this.newEmptyDocumentWithKey(pk, scope_value, context)
 						covers := this.plan.Covers()
 						if len(covers) > 0 {
 							for c, v := range this.plan.FilterCovers() {
@@ -258,7 +260,7 @@ func (this *spanScan) RunOnce(context *Context, parent value.Value) {
 
 							// Matches planner.builder.buildCoveringScan()
 							av.SetCover(covers[len(covers)-1].Text(),
-								value.NewValue(entry.PrimaryKey))
+								pk)
 
 							av.SetField(this.plan.Term().Alias(), av)
 						}

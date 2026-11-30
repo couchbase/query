@@ -191,11 +191,13 @@ func (this *IndexJoin) joinCoveredEntries(item value.AnnotatedValue,
 			joined.SetCover(covers[i].Text(), ek)
 		}
 
+		// one box for the key, shared by the key cover and META().id of the joined side
+		pk := value.NewValue(entry.PrimaryKey)
 		joined.SetCover(covers[len(covers)-1].Text(),
-			value.NewValue(entry.PrimaryKey))
+			pk)
 
 		// For chained INDEX JOIN's
-		jv := this.setDocumentKey(entry.PrimaryKey, value.NewAnnotatedValue(nil), 0, context)
+		jv := this.setDocumentKey(pk, value.NewAnnotatedValue(nil), 0, context)
 		joined.SetField(this.plan.Term().Alias(), jv)
 
 		if useQuota {

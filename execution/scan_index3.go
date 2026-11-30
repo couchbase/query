@@ -257,7 +257,9 @@ func (this *IndexScan3) RunOnce(context *Context, parent value.Value) {
 				if entry != nil {
 					this.addInDocs(1)
 					if _, sok := this.keys[entry.PrimaryKey]; !sok {
-						av := this.newEmptyDocumentWithKey(entry.PrimaryKey, scope_value, context)
+						// one box for the key, shared by META().id and the key cover
+						pk := value.NewValue(entry.PrimaryKey)
+						av := this.newEmptyDocumentWithKey(pk, scope_value, context)
 						if lcovers > 0 {
 
 							for c, v := range this.plan.AllFilterCovers() {
@@ -302,7 +304,7 @@ func (this *IndexScan3) RunOnce(context *Context, parent value.Value) {
 							// Matches planner.builder.buildCoveringScan()
 							if proj == nil || proj.PrimaryKey {
 								av.SetCover(covers[len(covers)-1].Text(),
-									value.NewValue(entry.PrimaryKey))
+									pk)
 							}
 
 							av.SetField(alias, av)

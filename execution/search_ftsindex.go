@@ -118,14 +118,16 @@ func (this *IndexFtsSearch) RunOnce(context *Context, parent value.Value) {
 				if entry != nil {
 					this.addInDocs(1)
 					if _, sok := this.keys[entry.PrimaryKey]; !sok {
-						av := this.newEmptyDocumentWithKey(entry.PrimaryKey, scope_value, context)
+						// one box for the key, shared by META().id and the key cover
+						pk := value.NewValue(entry.PrimaryKey)
+						av := this.newEmptyDocumentWithKey(pk, scope_value, context)
 						if lc > 0 {
 							for c, v := range fc {
 								av.SetCover(c.Text(), v)
 							}
 
 							av.SetCover(covers[0].Text(), value.NewValue(true))
-							av.SetCover(covers[1].Text(), value.NewValue(entry.PrimaryKey))
+							av.SetCover(covers[1].Text(), pk)
 							smeta := entry.MetaData
 							var score value.Value
 							if smeta != nil {
