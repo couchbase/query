@@ -17,6 +17,7 @@ import (
 	"io"
 	"maps"
 	"math/rand"
+	"net"
 	"runtime"
 	"strconv"
 	"strings"
@@ -640,51 +641,88 @@ type refreshVB struct {
 	VBSMJson kVBucketServerMap `json:"vBucketServerMap"`
 }
 
+// the placeholder ns_server puts in a node's own configuration, in place of the address of any node that is addressed
+// as localhost; KV passes the configuration on as it is (e.g. in not my v-bucket responses)
+const localHostMarker = "$HOST"
+
+// resolveLocalHost replaces the localhost placeholder in a server list from KV with the host of the node it came from
+func resolveLocalHost(servers []string, from string) {
+	host, _, err := net.SplitHostPort(from)
+	if err != nil {
+		return
+	}
+	for i, s := range servers {
+		if h, port, err := net.SplitHostPort(s); err == nil && h == localHostMarker {
+			servers[i] = net.JoinHostPort(host, port)
+		}
+	}
+}
+
 func (b *Bucket) handleNMVB(vb uint32, oldNode string, resp *gomemcached.MCResponse) (*connectionPool, string) {
-	if resp != nil && len(resp.Body) > 0 {
-		tmpVB := &refreshVB{}
-		if json.Unmarshal(resp.Body, &tmpVB) == nil {
-			if len(tmpVB.VBSMJson.ServerList) > 0 {
-				var masterId int
-				node := oldNode
-				nodes := b.VBServerMap().ServerList
+	if m := parseNMVBMap(resp, oldNode); m != nil {
+		return b.nmvbPool(vb, oldNode, m)
+	}
+	return nil, ""
+}
 
-				// search the current map
-				// an entry can be empty, or -1 when there's no active copy
-				activeNode := func(vbMap [][]int) (int, string, bool) {
-					if int(vb) < len(vbMap) && len(vbMap[vb]) > 0 {
-						id := vbMap[vb][0]
-						if id >= 0 && id < len(tmpVB.VBSMJson.ServerList) {
-							return id, tmpVB.VBSMJson.ServerList[id], true
-						}
-					}
-					return 0, "", false
-				}
-				if id, n, ok := activeNode(tmpVB.VBSMJson.VBucketMap); ok {
-					masterId, node = id, n
-				}
+// parseNMVBMap returns the map in a not my v-bucket response from oldNode, with its localhost placeholders resolved, or
+// nil if it has none
+func parseNMVBMap(resp *gomemcached.MCResponse, oldNode string) *refreshVB {
+	if resp == nil || len(resp.Body) == 0 {
+		return nil
+	}
+	tmpVB := &refreshVB{}
+	if json.Unmarshal(resp.Body, &tmpVB) != nil || len(tmpVB.VBSMJson.ServerList) == 0 {
+		return nil
+	}
+	resolveLocalHost(tmpVB.VBSMJson.ServerList, oldNode)
+	return tmpVB
+}
 
-				// if we haven't found a different node and there's a future map, search there
-				if node == oldNode {
-					if id, n, ok := activeNode(tmpVB.VBSMJson.VBucketMapForward); ok {
-						masterId, node = id, n
-					}
-				}
-				if node != oldNode {
-					if masterId < len(nodes) && nodes[masterId] == node {
-						return b.getConnPool(masterId), node
-					}
-					for i := range nodes {
-						if nodes[i] == node {
-							return b.getConnPool(i), node
-						}
-					}
-					pool := b.getTempConnPool(masterId, tmpVB.VBSMJson.ServerList, node)
-					if pool != nil {
-						return pool, node
-					}
-				}
+// nmvbPool returns the pool for the node that the map from a not my v-bucket response from oldNode has v-bucket vb on
+// (in its current map, or in its future map if the current one still has oldNode), with the node; nil if there is no
+// other node, or no pool for it can be had
+func (b *Bucket) nmvbPool(vb uint32, oldNode string, tmpVB *refreshVB) (*connectionPool, string) {
+	var masterId int
+	node := oldNode
+	var nodes []string
+	if vbm := b.VBServerMap(); vbm != nil {
+		nodes = vbm.ServerList
+	}
+
+	// search the current map
+	// an entry can be empty, or -1 when there's no active copy
+	activeNode := func(vbMap [][]int) (int, string, bool) {
+		if int(vb) < len(vbMap) && len(vbMap[vb]) > 0 {
+			id := vbMap[vb][0]
+			if id >= 0 && id < len(tmpVB.VBSMJson.ServerList) {
+				return id, tmpVB.VBSMJson.ServerList[id], true
 			}
+		}
+		return 0, "", false
+	}
+	if id, n, ok := activeNode(tmpVB.VBSMJson.VBucketMap); ok {
+		masterId, node = id, n
+	}
+
+	// if we haven't found a different node and there's a future map, search there
+	if node == oldNode {
+		if id, n, ok := activeNode(tmpVB.VBSMJson.VBucketMapForward); ok {
+			masterId, node = id, n
+		}
+	}
+	if node != oldNode {
+		if masterId < len(nodes) && nodes[masterId] == node {
+			return b.getConnPool(masterId), node
+		}
+		for i := range nodes {
+			if nodes[i] == node {
+				return b.getConnPool(i), node
+			}
+		}
+		pool := b.getTempConnPool(masterId, tmpVB.VBSMJson.ServerList, node)
+		if pool != nil {
+			return pool, node
 		}
 	}
 	return nil, ""
@@ -1135,6 +1173,16 @@ func (b *Bucket) doBulkGet(vb uint16, keys []string, active func() bool, reqDead
 			}
 			lastError = nil
 
+			// GetBulk reads every response even when a key fails, so a retry gets only the keys not yet got
+			if len(rv) > 0 {
+				keys = keysNotIn(keys, rv)
+				if len(keys) == 0 {
+					pool.Return(conn)
+					done = true
+					return nil
+				}
+			}
+
 			// kvTimeout parameter is for a singular KV op but bulkGet handles multiple keys.
 			// Accomodate this by setting the kvTimeout for a bulk get as kvTimeout*numKeys
 			dl, err := getDeadline(reqDeadline, time.Duration(int64(kvTimeout)*int64(len(keys))), DefaultTimeout)
@@ -1206,6 +1254,7 @@ type errorStatus struct {
 }
 
 type vbBulkGet struct {
+	task        func() // a batch of a bulk get by node, run by a worker instead of the rest
 	b           *Bucket
 	ch          chan<- map[string]*gomemcached.MCResponse
 	ech         chan<- error
@@ -1260,6 +1309,10 @@ func vbBulkGetWorker(ch chan *vbBulkGet) {
 	}()
 
 	for vbg := range ch {
+		if vbg.task != nil {
+			vbg.task()
+			continue
+		}
 		delay := vbDoBulkGet(vbg)
 		if delay > time.Duration(0) {
 			go func(newVbg *vbBulkGet, delay time.Duration) {
@@ -1268,6 +1321,17 @@ func vbBulkGetWorker(ch chan *vbBulkGet) {
 			}(vbg, delay)
 		}
 	}
+}
+
+// keysNotIn returns, in a new slice, the keys not in rv
+func keysNotIn(keys []string, rv map[string]*gomemcached.MCResponse) []string {
+	left := make([]string, 0, len(keys))
+	for _, k := range keys {
+		if _, ok := rv[k]; !ok {
+			left = append(left, k)
+		}
+	}
+	return left
 }
 
 func vbDoBulkGet(vbg *vbBulkGet) time.Duration {
@@ -1300,14 +1364,7 @@ func vbDoBulkGet(vbg *vbBulkGet) time.Duration {
 
 		// find received documents and remove the keys from the key slice
 		if len(rv) > 0 {
-			newKeys := make([]string, 0, len(vbg.keys))
-			for _, k := range vbg.keys {
-				_, ok := rv[k]
-				if !ok {
-					newKeys = append(newKeys, k)
-				}
-			}
-			vbg.keys = newKeys
+			vbg.keys = keysNotIn(vbg.keys, rv)
 		}
 		// free the worker and try again (counted for the requeue at the end, so that a panic before then can't leave
 		// the count raised)
@@ -1470,11 +1527,510 @@ func errorCollector(ech <-chan error, eout chan<- error, eStatus *errorStatus) {
 // Unlike more convenient GETs, the entire response is returned in the
 // map array for each key.  Keys that were not found will not be included in
 // the map.
-
+//
+// With byHost, the keys are first got with one request batch per node (see getBulkByHost), and only those that
+// aren't got that way are got per v-bucket.
 func (b *Bucket) GetBulk(keys []string, active func() bool, reqDeadline time.Time, kvTimeout time.Duration, subPaths []string,
-	useReplica bool, context ...*memcached.ClientContext) (map[string]*gomemcached.MCResponse, error) {
+	useReplica bool, byHost bool, context ...*memcached.ClientContext) (map[string]*gomemcached.MCResponse, error) {
 
-	return b.getBulk(keys, active, reqDeadline, kvTimeout, subPaths, useReplica, context...)
+	if !byHost || useReplica {
+		return b.getBulk(keys, active, reqDeadline, kvTimeout, subPaths, useReplica, context...)
+	}
+
+	// the keys the first round leaves for the v-bucket way are got at once, while the others are retried by node
+	type result struct {
+		rv  map[string]*gomemcached.MCResponse
+		err error
+	}
+	var early chan result
+	startEarly := func(keys []string) {
+		if len(keys) == 0 || !active() {
+			return
+		}
+		early = make(chan result, 1)
+		go func() {
+			var r result
+			defer func() {
+				// the early fetch is waited for: it must send whatever happens
+				if p := recover(); p != nil {
+					r.err = fmt.Errorf("bulk get failed: %v", p)
+				}
+				early <- r
+			}()
+			r.rv, r.err = b.getBulk(keys, active, reqDeadline, kvTimeout, subPaths, false, context...)
+		}()
+	}
+
+	rv, rest := b.getBulkByHost(keys, active, reqDeadline, kvTimeout, subPaths, startEarly, context...)
+	merge := func(m map[string]*gomemcached.MCResponse) {
+		if m == nil {
+			return
+		}
+		if rv == nil {
+			rv = m
+			return
+		}
+		for k, v := range m {
+			rv[k] = v
+		}
+		_STRING_MCRESPONSE_POOL.Put(m)
+	}
+	var err error
+	if early != nil {
+		r := <-early
+		merge(r.rv)
+		err = r.err
+	}
+	if len(rest) > 0 && active() {
+		rv2, err2 := b.getBulk(rest, active, reqDeadline, kvTimeout, subPaths, false, context...)
+		merge(rv2)
+		if err == nil {
+			err = err2
+		}
+	}
+	return rv, err
+}
+
+// the map refresh after not my v-bucket answers to a bulk get by node (tests replace it)
+var hostBulkRefresh = func(b *Bucket) {
+	b.Refresh()
+}
+
+// bulk gets by node refresh the map at most this often between them (tests change it)
+var hostRefreshInterval = time.Second
+
+// refreshIfUnchanged refreshes the map unless it has changed since vbm was read (by a refresh or a streamed update,
+// which both replace it), and returns the map then. One refresh runs at a time: a bulk get that finds another one
+// running doesn't refresh too, nor wait for it (past its deadline, if ns_server is slow), but goes on with the map as
+// it is; the keys that map doesn't place are retried after a backoff, with the new map by then.
+//
+// A refresh replaces the map even when nothing has changed, so a bulk get finds the map it read replaced by its next
+// round, and would refresh again: while a node refuses connections and hasn't been failed over (e.g. its KV is
+// restarting), every bulk get touching it would refresh in every round, each a bucket fetch from ns_server. So bulk
+// gets refresh at most once every hostRefreshInterval between them; a failover still comes in at once with the
+// streamed map updates.
+func (b *Bucket) refreshIfUnchanged(vbm *VBucketServerMap) *VBucketServerMap {
+	if !b.hostRefreshLock.TryLock() {
+		return b.VBServerMap()
+	}
+	defer b.hostRefreshLock.Unlock()
+	if vbm == b.VBServerMap() {
+		if now := time.Now(); now.Sub(b.hostRefreshTime) >= hostRefreshInterval {
+			b.hostRefreshTime = now
+			hostBulkRefresh(b)
+		}
+	}
+	return b.VBServerMap()
+}
+
+// runBulkTask runs a node's batch of a bulk get by node on the bulk get workers, so that the batches of all requests
+// run no more at once than the workers, as v-bucket batches do. The task must not panic, nor wait for other work on the
+// workers. If the workers' queue is full (or they haven't been started), it runs on its own goroutine rather than fail.
+func runBulkTask(task func()) {
+	if len(_VB_BULK_GET_CHANNELS) > 0 {
+		vbg := &vbBulkGet{task: task}
+		c := (uintptr(unsafe.Pointer(vbg)) >> 4) % _NUM_CHANNELS
+		select {
+		case _VB_BULK_GET_CHANNELS[c] <- vbg:
+			return
+		default:
+		}
+	}
+	go task()
+}
+
+// a node's keys, with their v-buckets
+type hostKeys struct {
+	keys []string
+	vbs  []uint16
+}
+
+// getBulkByHost gets keys from their active nodes, with one connection and one request batch per node (in parallel),
+// rather than one per v-bucket: see memcached.Client.GetMulti(). It returns what it got, and the keys it didn't
+// (which it hasn't found not to exist), to be got per v-bucket, which handles every error and retry as it always has:
+//   - keys of a node that has only one, or of a v-bucket with no active copy
+//   - all the keys of a node it couldn't get a connection to, or whose batch failed (which includes timing out), less
+//     those that were got before it failed
+//   - keys answered with a status other than not found, e.g. throttled or a temporary failure
+//
+// Keys answered with not my v-bucket are retried by node until they are got, as their v-buckets move, with the same
+// backoff the v-bucket path uses: each goes to the node that the map in its response has its v-bucket on (as KV routes
+// with that map, it is usually ahead of ours during a rebalance). Only the keys that map can't place, and those of a
+// node that isn't answering, are grouped by our map, refreshed first (unless someone else has refreshed, or a streamed
+// update has come, in the meantime). The keys still on a node whose batch timed out go the v-bucket way, as do those
+// still not got when the retries run out, the request is no longer active or its deadline has passed.
+func (b *Bucket) getBulkByHost(keys []string, active func() bool, reqDeadline time.Time, kvTimeout time.Duration,
+	subPaths []string, early func([]string), context ...*memcached.ClientContext) (map[string]*gomemcached.MCResponse,
+	[]string) {
+
+	var rv map[string]*gomemcached.MCResponse
+	var rest []string
+
+	// a node whose batch timed out (it may have hung, or only have been slow) isn't tried again by this bulk get: a new
+	// connection to a node that has hung waits for the connect timeout. Its keys that the map, refreshed, still has on
+	// it go the v-bucket way, which retries them with its own backoff; those it has moved (e.g. the node has been
+	// failed over) are got from their new node.
+	down := map[*connectionPool]bool{}
+
+	if !active() {
+		return nil, keys
+	}
+	groups, vbm := b.groupByMap(keys, &rest)
+	moved := b.getByHostRound(groups, 2, &rv, &rest, active, reqDeadline, kvTimeout, subPaths, context...)
+
+	// the keys the first round leaves for the v-bucket way needn't wait for the retries of the others
+	if early != nil {
+		early(rest)
+		rest = nil
+	}
+	maxTries := 0
+	for attempt := 0; len(moved) > 0; attempt++ {
+		if attempt == 0 {
+			// half the budget: the keys still not got go the v-bucket way, which has a budget of its own, so that a
+			// node that stays unreachable isn't waited for twice as long as before
+			maxTries = (b.backOffRetries() + 1) / 2
+		}
+		if !active() || (!reqDeadline.IsZero() && time.Now().After(reqDeadline)) ||
+			!backOff(attempt, maxTries, backOffDuration, true) {
+			break
+		}
+
+		// the keys of a node that isn't answering (timed out, or refused or reset the connection, e.g. a node failed
+		// over or a port closed) go by our map, refreshed; those answered with not my v-bucket by the map in the
+		// response, or by ours, refreshed, if it can't place them
+		var nmvb []movedKey
+		var byMap []string
+		for _, m := range moved {
+			if m.down != nil {
+				down[m.down] = true
+			}
+			if m.res != nil {
+				nmvb = append(nmvb, m)
+			} else {
+				byMap = append(byMap, m.key)
+			}
+		}
+		groups, unplaced := b.groupByNMVB(nmvb)
+		if len(byMap) > 0 || len(unplaced) > 0 {
+			b.refreshIfUnchanged(vbm)
+		}
+		if byMap = append(byMap, unplaced...); len(byMap) > 0 {
+			var more map[*connectionPool]*hostKeys
+			more, vbm = b.groupByMap(byMap, &rest)
+			for pool, hk := range more {
+				if g := groups[pool]; g != nil {
+					g.keys = append(g.keys, hk.keys...)
+					g.vbs = append(g.vbs, hk.vbs...)
+				} else {
+					groups[pool] = hk
+				}
+			}
+		}
+
+		// the keys still on a node that has timed out go the v-bucket way
+		for pool, hk := range groups {
+			if down[pool] {
+				rest = append(rest, hk.keys...)
+				delete(groups, pool)
+			}
+		}
+
+		// a retry for each batch, as the v-bucket way counts one for each of its batches
+		atomic.AddUint64(&b.retryCount, uint64(len(groups)))
+
+		// few keys are left: a node's only one is retried with it too
+		moved = b.getByHostRound(groups, 1, &rv, &rest, active, reqDeadline, kvTimeout, subPaths, context...)
+	}
+	for _, m := range moved {
+		rest = append(rest, m.key)
+	}
+	return rv, rest
+}
+
+// a key answered with not my v-bucket, with the response and the node (as the server list names it) that sent it; or
+// a key of a node that isn't answering, with no response
+type movedKey struct {
+	key  string
+	vb   uint16
+	res  *gomemcached.MCResponse
+	node string
+	down *connectionPool // the pool of the node that isn't answering
+}
+
+// groupByMap groups keys by the node our map has their v-buckets on, adding to rest those it can't (a v-bucket with no
+// active copy, a node with no pool), and returns the map it used
+func (b *Bucket) groupByMap(keys []string, rest *[]string) (map[*connectionPool]*hostKeys, *VBucketServerMap) {
+	groups := make(map[*connectionPool]*hostKeys)
+	vbm := b.VBServerMap()
+	if vbm == nil {
+		*rest = append(*rest, keys...)
+		return groups, vbm
+	}
+	pools := map[int]*connectionPool{}
+	for _, k := range keys {
+		if k == "" {
+			continue
+		}
+		vb := b.VBHash(k)
+		if int(vb) >= len(vbm.VBucketMap) || len(vbm.VBucketMap[vb]) == 0 || vbm.VBucketMap[vb][0] < 0 {
+			*rest = append(*rest, k)
+			continue
+		}
+		h := vbm.VBucketMap[vb][0]
+		pool, ok := pools[h]
+		if !ok {
+			pool = b.getConnPool(h)
+			pools[h] = pool
+		}
+		if pool == nil {
+			*rest = append(*rest, k)
+			continue
+		}
+		hk := groups[pool]
+		if hk == nil {
+			hk = &hostKeys{}
+			groups[pool] = hk
+		}
+		hk.keys = append(hk.keys, k)
+		hk.vbs = append(hk.vbs, uint16(vb))
+	}
+	return groups, vbm
+}
+
+// groupByNMVB groups moved keys by the node that the map in their not my v-bucket responses has their v-buckets on,
+// returning those it can't place: no map in the response, no other node in it, or no pool for that node. A node sends
+// the same map with all its responses: each is parsed once.
+func (b *Bucket) groupByNMVB(moved []movedKey) (map[*connectionPool]*hostKeys, []string) {
+	groups := make(map[*connectionPool]*hostKeys)
+	var unplaced []string
+
+	// the keys a node moved share the response with its map (getFromHost), so each map is parsed once
+	maps := map[*gomemcached.MCResponse]*refreshVB{}
+	for _, m := range moved {
+		var vbMap *refreshVB
+		if m.res != nil {
+			var ok bool
+			if vbMap, ok = maps[m.res]; !ok {
+				vbMap = parseNMVBMap(m.res, m.node)
+				maps[m.res] = vbMap
+			}
+		}
+		var pool *connectionPool
+		if vbMap != nil {
+			pool, _ = b.nmvbPool(uint32(m.vb), m.node, vbMap)
+		}
+		if pool == nil {
+			unplaced = append(unplaced, m.key)
+			continue
+		}
+		hk := groups[pool]
+		if hk == nil {
+			hk = &hostKeys{}
+			groups[pool] = hk
+		}
+		hk.keys = append(hk.keys, m.key)
+		hk.vbs = append(hk.vbs, m.vb)
+	}
+	return groups, unplaced
+}
+
+// getByHostRound gets keys grouped by node, adding what it gets to rv and what it doesn't to rest, but for the keys
+// answered with not my v-bucket, which it returns. The keys of a node that has fewer than minKeys of them are left for
+// the v-bucket path, as are those of a node whose batch would start when the request is no longer active (it can wait
+// for a worker).
+func (b *Bucket) getByHostRound(groups map[*connectionPool]*hostKeys, minKeys int, rv *map[string]*gomemcached.MCResponse,
+	rest *[]string, active func() bool, reqDeadline time.Time, kvTimeout time.Duration, subPaths []string,
+	context ...*memcached.ClientContext) []movedKey {
+
+	type hostResult struct {
+		rv    map[string]*gomemcached.MCResponse
+		rest  []string
+		moved []movedKey
+	}
+	results := make([]hostResult, 0, len(groups))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	submit := func(pool *connectionPool, hk *hostKeys) {
+		wg.Add(1)
+		runBulkTask(func() {
+			defer wg.Done()
+			defer func() {
+				// the keys go the v-bucket way
+				if r := recover(); r != nil {
+					buf := make([]byte, 1<<16)
+					n := runtime.Stack(buf, false)
+					logging.Severef("Bulk get by node panic: <ud>%v</ud>\n%s", r, buf[:n])
+					mu.Lock()
+					results = append(results, hostResult{rest: hk.keys})
+					mu.Unlock()
+				}
+			}()
+			var res hostResult
+			if active() {
+				res.rv, res.rest, res.moved = b.getFromHost(pool, hk, reqDeadline, kvTimeout, subPaths, context...)
+			} else {
+				res.rest = hk.keys
+			}
+			mu.Lock()
+			results = append(results, res)
+			mu.Unlock()
+		})
+	}
+	for pool, hk := range groups {
+		// one key is got as cheaply per v-bucket
+		if len(hk.keys) < minKeys {
+			*rest = append(*rest, hk.keys...)
+			continue
+		}
+
+		submit(pool, hk)
+	}
+	wg.Wait()
+
+	var moved []movedKey
+	for _, res := range results {
+		if res.rv != nil {
+			if *rv == nil {
+				*rv = res.rv
+			} else {
+				for k, v := range res.rv {
+					(*rv)[k] = v
+				}
+				_STRING_MCRESPONSE_POOL.Put(res.rv)
+			}
+		}
+		*rest = append(*rest, res.rest...)
+		moved = append(moved, res.moved...)
+	}
+	return moved
+}
+
+// nodeUnreachable reports an error that says the node isn't answering (it timed out, refused or dropped the
+// connection), rather than one about the request: the node's keys are retried by node, as the map may move them (e.g.
+// when the node is failed over), rather than sent to the v-bucket path, which would try the same node again
+func nodeUnreachable(err error) bool {
+	return isTimeoutError(err) || IsReadTimeOutError(err) || isConnError(err) || isSeveredConnectionError(err)
+}
+
+// timedOut reports a network operation that hit its deadline (not one that failed fast, such as a reset connection)
+func timedOut(err error) bool {
+	var ne net.Error
+	if errors.As(err, &ne) {
+		return ne.Timeout()
+	}
+	return strings.Contains(err.Error(), "i/o timeout")
+}
+
+// unreached returns a node's keys to be retried by node, as keys that the map in a response doesn't place. A node
+// that timed out (it may have hung) is marked down, so that it isn't tried again at once: a dropped or refused
+// connection fails fast, and is retried at once.
+func unreached(hk *hostKeys, pool *connectionPool, err error) []movedKey {
+	var down *connectionPool
+	if timedOut(err) {
+		down = pool
+	}
+	moved := make([]movedKey, len(hk.keys))
+	for i, k := range hk.keys {
+		moved[i] = movedKey{key: k, vb: hk.vbs[i], node: pool.server, down: down}
+	}
+	return moved
+}
+
+// getFromHost gets a node's keys in one batch, returning what it got, what it didn't, and what is to be retried by
+// node: the keys answered with not my v-bucket, and all the keys it didn't get from a node that isn't answering.
+//
+// The batch's reads time out at the earliest of:
+//   - the request deadline
+//   - the KV timeout for each key, as a v-bucket batch is given, but at most the default timeout (2 minutes): one
+//     batch can hold hundreds of keys
+//   - the KV timeout after the last data was received: the node answers the keys in turn, so this is the KV timeout
+//     of each key, and finds a node that has stopped responding however many keys it has
+func (b *Bucket) getFromHost(pool *connectionPool, hk *hostKeys, reqDeadline time.Time, kvTimeout time.Duration,
+	subPaths []string, context ...*memcached.ClientContext) (rv map[string]*gomemcached.MCResponse, rest []string,
+	moved []movedKey) {
+
+	batchTimeout := time.Duration(int64(kvTimeout) * int64(len(hk.keys)))
+	if batchTimeout <= 0 || batchTimeout > DefaultTimeout {
+		batchTimeout = DefaultTimeout
+	}
+	dl, err := getDeadline(reqDeadline, batchTimeout, DefaultTimeout)
+	if err != nil {
+		// the request has timed out; it is reported as that
+		return nil, hk.keys, nil
+	}
+	// a node's pool can be busy (each bulk get by node holds one of its connections for the whole batch): wait for one
+	// no longer than the batch could take, rather than the pool's own timeout, and get the keys the v-bucket way after
+	wait := ConnPoolTimeout
+	if !dl.IsZero() {
+		if wait = time.Until(dl); wait <= 0 {
+			return nil, hk.keys, nil
+		}
+	}
+	if DefaultTimeout > 0 && wait > DefaultTimeout {
+		wait = DefaultTimeout
+	}
+	conn, err := pool.GetWithTimeout(wait)
+	if err != nil {
+		if nodeUnreachable(err) {
+			return nil, nil, unreached(hk, pool, err)
+		}
+		return nil, hk.keys, nil
+	}
+
+	// on a panic the connection is discarded, as it may still hold unread responses
+	returned := false
+	defer func() {
+		if !returned {
+			pool.Discard(conn)
+		}
+	}()
+
+	rv = _STRING_MCRESPONSE_POOL.Get()
+	mark := util.Now()
+	retry, err := conn.GetMulti(hk.keys, hk.vbs, rv, subPaths, dl, kvTimeout, context...)
+	atomic.AddUint64(&b.bulkTime, uint64(util.Since(mark)))
+
+	// an unhealthy connection is closed rather than kept
+	pool.Return(conn)
+	returned = true
+	if len(rv) > 0 {
+		atomic.AddUint64(&b.readCount, uint64(len(rv)))
+	}
+
+	if err != nil {
+		logging.Debugf("Bucket %s: bulk get of %d keys from %s failed: %v", b.Name, len(hk.keys), pool.Node(), err)
+		left := &hostKeys{}
+		for i, k := range hk.keys {
+			if _, ok := rv[k]; !ok {
+				left.keys = append(left.keys, k)
+				left.vbs = append(left.vbs, hk.vbs[i])
+			}
+		}
+		if nodeUnreachable(err) {
+			return rv, nil, unreached(left, pool, err)
+		}
+		return rv, left.keys, nil
+	}
+	// the node's map comes with the first of its not my v-bucket responses only (it is the same in all of them)
+	var mapRes *gomemcached.MCResponse
+	for _, r := range retry {
+		if r.Res != nil && r.Res.Status == gomemcached.NOT_MY_VBUCKET && len(r.Res.Body) > 0 {
+			mapRes = r.Res
+			break
+		}
+	}
+	for _, r := range retry {
+		if r.Res != nil && r.Res.Status == gomemcached.NOT_MY_VBUCKET {
+			res := r.Res
+			if len(res.Body) == 0 && mapRes != nil {
+				res = mapRes
+			}
+			moved = append(moved, movedKey{key: hk.keys[r.Index], vb: hk.vbs[r.Index], res: res, node: pool.server})
+		} else {
+			rest = append(rest, hk.keys[r.Index])
+		}
+	}
+	return rv, rest, moved
 }
 
 func (b *Bucket) ReleaseGetBulkPools(rv map[string]*gomemcached.MCResponse) {

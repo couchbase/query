@@ -428,13 +428,15 @@ type Bucket struct {
 	notAvailRefresh  int64          // MB-75752: time of the last refresh for a node that hadn't loaded the bucket
 	notAvailOutcome  unsafe.Pointer // *notAvailOutcome: MB-75752: the outcome of the latest of those refreshes
 
-	tempServers   []string          // temporary connections for forward NMVB handling
-	tempConnPools []*connectionPool // will be folded on standard connection pools on refresh
-	tempPoolLock  sync.Mutex        // one temporary pool creation at a time (see getTempConnPool)
-	commonSufix   string
-	ah            AuthHandler // auth handler
-	closed        bool
-	deleted       bool
+	tempServers     []string          // temporary connections for forward NMVB handling
+	tempConnPools   []*connectionPool // will be folded on standard connection pools on refresh
+	tempPoolLock    sync.Mutex        // one temporary pool creation at a time (see getTempConnPool)
+	hostRefreshLock sync.Mutex        // one refresh at a time for bulk gets by node (see refreshIfUnchanged)
+	hostRefreshTime time.Time         // when bulk gets by node last refreshed (under hostRefreshLock)
+	commonSufix     string
+	ah              AuthHandler // auth handler
+	closed          bool
+	deleted         bool
 
 	updater io.ReadCloser
 }

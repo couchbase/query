@@ -2806,6 +2806,15 @@ func (b *keyspace) Fetch(keys []string, fetchMap map[string]value.AnnotatedValue
 	return b.fetch(b.fullName, b.QualifiedName(), "", "", keys, fetchMap, context, subPaths, projection, useSubDoc)
 }
 
+// whether bulk gets are by node (util.N1QL_HOST_BULK_GET): the request's feature controls, or the node's for a context
+// without them
+func hostBulkGet(context datastore.QueryContext) bool {
+	if fc, ok := context.(interface{ IsFeatureEnabled(uint64) bool }); ok {
+		return fc.IsFeatureEnabled(util.N1QL_HOST_BULK_GET)
+	}
+	return util.IsFeatureEnabled(util.GetN1qlFeatureControl(), util.N1QL_HOST_BULK_GET)
+}
+
 func (b *keyspace) fetch(fullName, qualifiedName, scopeName, collectionName string, keys []string,
 	fetchMap map[string]value.AnnotatedValue, context datastore.QueryContext, subPaths []string,
 	projection []string, useSubDoc bool, clientContext ...*memcached.ClientContext) errors.Errors {
@@ -2852,13 +2861,16 @@ func (b *keyspace) fetch(fullName, qualifiedName, scopeName, collectionName stri
 		if l == 1 {
 			mcr, err = b.cbbucket.GetsSubDoc(keys[0], context.GetReqDeadline(), context.KvTimeout(), subPaths, clientContext...)
 		} else {
+			byHost := hostBulkGet(context)
+
 			// TODO TENANT handle refunds on transient failures
 			if useSubDoc && ls == 0 && len(projection) > 0 {
 				bulkResponse, err = b.cbbucket.GetBulk(keys, context.IsActive, context.GetReqDeadline(), context.KvTimeout(),
-					projection, context.UseReplica(), append(clientContext, &memcached.ClientContext{DocumentSubDocPaths: true})...)
+					projection, context.UseReplica(), byHost,
+					append(clientContext, &memcached.ClientContext{DocumentSubDocPaths: true})...)
 			} else {
 				bulkResponse, err = b.cbbucket.GetBulk(keys, context.IsActive, context.GetReqDeadline(), context.KvTimeout(),
-					subPaths, context.UseReplica(), clientContext...)
+					subPaths, context.UseReplica(), byHost, clientContext...)
 				useSubDoc = false
 			}
 			defer b.cbbucket.ReleaseGetBulkPools(bulkResponse)

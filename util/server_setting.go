@@ -65,6 +65,7 @@ const (
 	N1QL_NO_DEF_SELEC                                           // 0x0004000000
 	N1QL_HASH_TABLE_SIZE                                        // 0x0008000000
 	N1QL_INTROSORT                                              // 0x0010000000 set: ORDER BY uses parallel pdqsort
+	N1QL_HOST_BULK_GET                                          // 0x0020000000 set: bulk gets per v-bucket, not per node
 )
 
 const _NOT_APPLICABLE = "N/A"
@@ -99,6 +100,7 @@ var _N1QL_Features = map[uint64]string{
 	N1QL_NO_DEF_SELEC:                        "No use of default selectivity without histogram",
 	N1QL_HASH_TABLE_SIZE:                     "Default maximum hash table size",
 	N1QL_INTROSORT:                           "Parallel introsort for ORDER BY",
+	N1QL_HOST_BULK_GET:                       "Bulk document fetch per node",
 }
 
 const DEF_N1QL_FEAT_CTRL = (N1QL_ENCODED_PLAN | N1QL_GOLANG_UDF | N1QL_CBO_NEW)
