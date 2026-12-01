@@ -2515,49 +2515,97 @@ func doManualFFDC(ep *HttpEndpoint, w http.ResponseWriter, req *http.Request, af
 	}
 }
 
+// only query's own log files (query.log, its rotations and FFDC dumps) may be served
+func isQueryLogFile(name string) bool {
+	return name == "query.log" || strings.HasPrefix(name, "query.log.") || strings.HasPrefix(name, ffdc.FileNamePrefix+"_")
+}
+
+// queryLogFilePath returns the path of the requested query log file, which must be directly in the log directory,
+// or the HTTP status and error for the request
+func queryLogFilePath(logDir string, fileParam string) (string, int, error) {
+	if fileParam == "" {
+		fileParam = "query.log"
+	}
+	fileName := filepath.Clean(filepath.Join(logDir, fileParam))
+	if logDir != filepath.Dir(fileName) {
+		return "", http.StatusBadRequest, fmt.Errorf("Attempt to access a file outside of Couchbase log directory")
+	}
+	if !isQueryLogFile(filepath.Base(fileName)) {
+		return "", http.StatusForbidden, fmt.Errorf("Attempt to access a non-query log file")
+	}
+	return fileName, http.StatusOK, nil
+}
+
+// logError sets the HTTP status of a /admin/log request that fails before any of the log has been written
+// (writeError does not set it for log errors, as once streaming has started the header has already been sent)
+func logError(w http.ResponseWriter, af *audit.ApiAuditFields, status int, e error) errors.Error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	af.HttpResultCode = status
+	return errors.NewAdminLogError(e)
+}
+
+// the HTTP status for a failure to open a log file
+func logOpenStatus(e error) int {
+	switch {
+	case os.IsNotExist(e):
+		return http.StatusNotFound
+	case os.IsPermission(e):
+		return http.StatusForbidden
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
 func doLog(ep *HttpEndpoint, w http.ResponseWriter, req *http.Request, af *audit.ApiAuditFields) (interface{}, errors.Error) {
 
 	af.EventTypeId = audit.API_ADMIN_STREAM_LOG
-	err, _ := ep.verifyCredentialsFromRequest("", auth.PRIV_SYSTEM_READ, req, af)
+	err, _ := ep.verifyCredentialsFromRequest("", auth.PRIV_LOGS_READ, req, af)
 	if err != nil {
 		return nil, err
 	}
 
-	_, fileParam := router.RequestValue(req, "file")
-
 	// The fileParam is already URL decoded
-	if fileParam == "" {
-		fileParam = "query.log"
-	}
+	_, fileParam := router.RequestValue(req, "file")
 	stream := strings.Contains(req.URL.Path, "/stream/")
+
+	// audit the file as requested, so that rejected requests record it too
+	adt := make(map[string]interface{}, 2)
+	adt["file"] = fileParam
+	adt["stream"] = stream
+	af.Values = adt
 
 	var file *os.File
 	var e error
 	var n int64
 
+	defer func() {
+		if file != nil {
+			file.Close()
+		}
+	}()
+
 	logDir := ffdc.GetPath()
 	if logDir == "" {
-		return nil, errors.NewAdminLogError(fmt.Errorf("Couchbase log directory not set"))
+		return nil, logError(w, af, http.StatusInternalServerError, fmt.Errorf("Couchbase log directory not set"))
 	}
 
-	fileName := filepath.Clean(filepath.Join(logDir, fileParam))
-
-	if logDir != filepath.Dir(fileName) {
-		return nil, errors.NewAdminLogError(fmt.Errorf("Attempt to access a file outside of Couchbase log directory"))
+	fileName, status, e := queryLogFilePath(logDir, fileParam)
+	if e != nil {
+		return nil, logError(w, af, status, e)
 	}
-
-	adt := make(map[string]interface{}, 2)
 	adt["file"] = fileName
-	adt["stream"] = stream
-	af.Values = adt
 
 	if file, e = os.Open(fileName); e != nil {
-		return nil, errors.NewAdminLogError(e)
+		return nil, logError(w, af, logOpenStatus(e), e)
 	}
 
 	for {
 		n, e = io.Copy(w, file)
 		if e != nil && e != io.EOF {
+
+			// any part of the log already sent went with an implicit 200, which the error cannot change
+			af.HttpResultCode = http.StatusOK
 			return nil, errors.NewAdminLogError(e)
 		}
 		if !stream {
@@ -2571,6 +2619,7 @@ func doLog(ep *HttpEndpoint, w http.ResponseWriter, req *http.Request, af *audit
 		file = nil
 		time.Sleep(time.Second)
 		if file, e = os.Open(fileName); e != nil {
+			af.HttpResultCode = http.StatusOK
 			return nil, errors.NewAdminLogError(e)
 		}
 		if info, e := file.Stat(); e == nil && info.Size() >= pos {

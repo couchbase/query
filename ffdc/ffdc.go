@@ -47,7 +47,7 @@ const (
 	Vitals    = "vita"
 )
 
-const fileNamePrefix = "query_ffdc"
+const FileNamePrefix = "query_ffdc"
 const defaultLogsPath = "var/lib/couchbase/logs"
 const staticConfigFile = "etc/couchbase/static_config"
 
@@ -192,7 +192,7 @@ type occurrence struct {
 }
 
 func (this *occurrence) capture(event string, what string) {
-	name := strings.Join([]string{fileNamePrefix, event, what, pidString, this.ts}, "_") + ".gz"
+	name := strings.Join([]string{FileNamePrefix, event, what, pidString, this.ts}, "_") + ".gz"
 	f, err := os.Create(path.Join(GetPath(), name))
 	if err == nil {
 		this.files = append(this.files, name)
@@ -447,7 +447,7 @@ func Init() {
 			ents, err := d.ReadDir(10)
 			if err == nil {
 				for i := range ents {
-					if !ents[i].IsDir() && strings.HasPrefix(ents[i].Name(), fileNamePrefix) {
+					if !ents[i].IsDir() && strings.HasPrefix(ents[i].Name(), FileNamePrefix) {
 						files = append(files, ents[i].Name())
 						if i, err := ents[i].Info(); err == nil {
 							sz += i.Size()
@@ -467,7 +467,7 @@ func Init() {
 				return files[i][a:] < files[j][b:]
 			})
 			for i := range files {
-				parts := strings.Split(files[i][len(fileNamePrefix)+1:], "_")
+				parts := strings.Split(files[i][len(FileNamePrefix)+1:], "_")
 				if len(parts) < 4 {
 					continue
 				}
