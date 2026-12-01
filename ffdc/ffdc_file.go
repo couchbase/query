@@ -370,7 +370,7 @@ func genFfdcFile(fileName string) (*ffdcFile, bool, error) {
 // Pass a unique UUID to embed in the staging file name so that a new transformation attempt on the same FFDC file does not reuse
 // the exact same path and get accidentally deleted by the background orphan file cleanup routine
 func getStagingFileName(fileName string, isStagingEncrypted bool, uid string) string {
-	fileName = strings.TrimSuffix(fileName[len(fileNamePrefix)+1:], unencryptedFileExtension)
+	fileName = strings.TrimSuffix(fileName[len(FileNamePrefix)+1:], unencryptedFileExtension)
 
 	var sb strings.Builder
 	sb.WriteString(reencryptFileNamePrefix)
@@ -394,8 +394,8 @@ func checkFileSensitive(fileName string) bool {
 	var prefix string
 	if strings.HasPrefix(fileName, reencryptFileNamePrefix) {
 		prefix = reencryptFileNamePrefix
-	} else if strings.HasPrefix(fileName, fileNamePrefix) {
-		prefix = fileNamePrefix
+	} else if strings.HasPrefix(fileName, FileNamePrefix) {
+		prefix = FileNamePrefix
 	} else {
 		return false
 	}

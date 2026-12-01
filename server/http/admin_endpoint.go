@@ -63,7 +63,10 @@ func (this *HttpEndpoint) wrapAPI(w http.ResponseWriter, req *http.Request, f ap
 	if err != nil {
 		status := writeError(w, err)
 
-		auditFields.HttpResultCode = status
+		// the handler may already have sent the status (e.g. /admin/log)
+		if auditFields.HttpResultCode == 0 {
+			auditFields.HttpResultCode = status
+		}
 		auditFields.ErrorCode = int(err.Code())
 		auditFields.ErrorMessage = err.Error()
 		audit.SubmitApiRequest(&auditFields)

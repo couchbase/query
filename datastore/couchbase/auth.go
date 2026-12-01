@@ -109,6 +109,8 @@ func privilegeString(namespace, target, obj string, requested auth.Privilege) (s
 		permission = "cluster.admin.internal.nothrottle!read"
 	case auth.PRIV_CLUSTER_ADMIN:
 		permission = "cluster.admin!write"
+	case auth.PRIV_LOGS_READ:
+		permission = "cluster.admin.logs!read"
 
 	case auth.PRIV_QUERY_MANAGE_SEQUENCES:
 		permission = join5Strings("cluster.", obj, "[", target, "].n1ql.sequences!manage")

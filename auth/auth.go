@@ -75,6 +75,7 @@ const (
 	PRIV_CATALOG_INSERT                         Privilege = 53 // INSERT access to catalog
 	PRIV_CATALOG_DELETE                         Privilege = 54 // DELETE access to catalog
 	PRIV_CREDENTIAL_WRITE                       Privilege = 55 // Write (CRUD) access to cluster credentials store
+	PRIV_LOGS_READ                              Privilege = 56 // Read log files
 )
 
 type PrivilegePair struct {
