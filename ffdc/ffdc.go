@@ -59,9 +59,9 @@ const (
 	CPU       = "prof"
 )
 
-const fileNamePrefix = "query_ffdc"
+const FileNamePrefix = "query_ffdc"
 const reencryptPrefix = "reencrypt_"
-const reencryptFileNamePrefix = reencryptPrefix + fileNamePrefix
+const reencryptFileNamePrefix = reencryptPrefix + FileNamePrefix
 const unencryptedFileExtension = ".gz" // Encrypted files will not have the ".gz" extension
 
 var pidString string
@@ -278,7 +278,7 @@ func (this *occurrence) capture(event string, what string) {
 
 	encrypt := encryptionKey != nil && opConfig.sensitive
 	var nameBuilder strings.Builder
-	nameBuilder.WriteString(fileNamePrefix)
+	nameBuilder.WriteString(FileNamePrefix)
 	nameBuilder.WriteByte('_')
 	nameBuilder.WriteString(event)
 	nameBuilder.WriteByte('_')
@@ -690,7 +690,7 @@ func Init(logDir string) keymgmt.TrackedEncryptor {
 							ffdcMgr.trackOrphanFileFromName(name)
 						}
 						continue
-					} else if strings.HasPrefix(name, fileNamePrefix) {
+					} else if strings.HasPrefix(name, FileNamePrefix) {
 						ffdcFile, queryGenerated, err := genFfdcFile(name)
 						if err != nil {
 							ffdcMgr.trackOrphanFileFromName(name)
@@ -718,7 +718,7 @@ func Init(logDir string) keymgmt.TrackedEncryptor {
 				return strings.TrimSuffix(files[i].name[a:], unencryptedFileExtension) < strings.TrimSuffix(files[j].name[b:], unencryptedFileExtension)
 			})
 			for i := range files {
-				parts := strings.Split(files[i].name[len(fileNamePrefix)+1:], "_")
+				parts := strings.Split(files[i].name[len(FileNamePrefix)+1:], "_")
 				// This check is fine as the files list will only contain query_ffdc files
 				if len(parts) < 4 {
 					continue

@@ -118,7 +118,7 @@ func startup(dir string, p *testProvider) *ffdcManager {
 
 // dumpName returns the name of a dump of the given action, as capture() names it
 func dumpName(what string, ts string, encrypted bool) string {
-	name := fileNamePrefix + "_" + Manual + "_" + what + "_00012345_" + ts
+	name := FileNamePrefix + "_" + Manual + "_" + what + "_00012345_" + ts
 	if !encrypted {
 		name += unencryptedFileExtension
 	}
@@ -267,7 +267,7 @@ func TestInitTracksDumpsByKey(t *testing.T) {
 	encrypted := dumpName(Vitals, "2026-11-30-152738.995", true)
 	foreign := dumpName(Stacks, "2026-11-30-152738.995", true) // no .gz extension and not CBEF: not created by the service
 	corrupt := dumpName(Active, "2026-11-30-153012.421", true)
-	staging := reencryptFileNamePrefix + "_" + strings.TrimPrefix(encrypted, fileNamePrefix+"_") + "." + newUUID(t)
+	staging := reencryptFileNamePrefix + "_" + strings.TrimPrefix(encrypted, FileNamePrefix+"_") + "." + newUUID(t)
 
 	writePlainDump(t, dir, plain)
 	writeEncryptedDump(t, dir, encrypted, k1)
