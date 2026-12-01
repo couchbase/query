@@ -40,5 +40,241 @@
         "statements": "SELECT META(d).id FROM shellTest WHERE ANY v IN arr1 SATISFIES v.c1 = 1 AND v.c2 = 11 END AND ANY v IN arr1 SATISFIES v.c1 = 2 AND v.c2 = 21 END",
         "results": [
         ]
+    },
+    {
+        "testcase": "MB-75771, two ANY on same FLATTEN_KEYS array, no implicit cover",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'Fetch' END"
+        },
+        "statements": "SELECT RAW META(d).id FROM shellTest AS d WHERE ANY i IN d.items SATISFIES i.sku = 'A1' END AND ANY i IN d.items SATISFIES i.qty > 2 END ORDER BY META(d).id",
+        "results": [
+            "mb75771_1",
+            "mb75771_2",
+            "mb75771_4"
+        ]
+    },
+    {
+        "testcase": "MB-75771, two ANY with different bindings, no implicit cover",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'Fetch' END"
+        },
+        "statements": "SELECT RAW META(d).id FROM shellTest AS d WHERE ANY x IN d.items SATISFIES x.sku = 'A1' END AND ANY y IN d.items SATISFIES y.qty > 2 END ORDER BY META(d).id",
+        "results": [
+            "mb75771_1",
+            "mb75771_2",
+            "mb75771_4"
+        ]
+    },
+    {
+        "testcase": "MB-75771, ANY AND NOT ANY, no implicit cover",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'Fetch' END"
+        },
+        "statements": "SELECT RAW META(d).id FROM shellTest AS d WHERE ANY i IN d.items SATISFIES i.sku = 'A1' END AND NOT ANY i IN d.items SATISFIES i.qty < 2 END ORDER BY META(d).id",
+        "results": [
+            "mb75771_2"
+        ]
+    },
+    {
+        "testcase": "MB-75771, ANY in projection, no implicit cover",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'Fetch' END"
+        },
+        "statements": "SELECT META(d).id, ANY i IN d.items SATISFIES i.qty < 2 END AS lt2 FROM shellTest AS d WHERE ANY i IN d.items SATISFIES i.sku = 'A1' END ORDER BY META(d).id",
+        "results": [
+            {
+                "id": "mb75771_1",
+                "lt2": true
+            },
+            {
+                "id": "mb75771_2",
+                "lt2": false
+            },
+            {
+                "id": "mb75771_4",
+                "lt2": true
+            }
+        ]
+    },
+    {
+        "testcase": "MB-75771, ANY in ORDER BY, no implicit cover",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'Fetch' END"
+        },
+        "statements": "SELECT RAW META(d).id FROM shellTest AS d WHERE ANY i IN d.items SATISFIES i.sku = 'A1' END ORDER BY ANY i IN d.items SATISFIES i.qty < 2 END, META(d).id",
+        "results": [
+            "mb75771_2",
+            "mb75771_1",
+            "mb75771_4"
+        ]
+    },
+    {
+        "testcase": "MB-75771, single ANY, implicit cover",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ix11' AND v.`covers` IS NOT MISSING END AND NOT ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'Fetch' END"
+        },
+        "statements": "SELECT RAW META(d).id FROM shellTest AS d WHERE ANY i IN d.items SATISFIES i.sku = 'A1' AND i.qty > 2 END ORDER BY META(d).id",
+        "results": [
+            "mb75771_2",
+            "mb75771_4"
+        ]
+    },
+    {
+        "testcase": "MB-75771, ANY OR ANY, implicit cover",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ix11' AND v.`covers` IS NOT MISSING END AND NOT ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'Fetch' END"
+        },
+        "statements": "SELECT RAW META(d).id FROM shellTest AS d WHERE ANY i IN d.items SATISFIES i.sku = 'A1' END OR ANY i IN d.items SATISFIES i.sku = 'B1' AND i.qty > 4 END ORDER BY META(d).id",
+        "results": [
+            "mb75771_1",
+            "mb75771_2",
+            "mb75771_4"
+        ]
+    },
+    {
+        "testcase": "MB-75771, ANY AND NOT ANY with LIMIT, no LIMIT pushdown",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'Fetch' END AND NOT ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` IN ['DistinctScan', 'IndexScan3'] AND (v.`limit` IS NOT MISSING OR v.`offset` IS NOT MISSING) END"
+        },
+        "statements": "SELECT RAW META(d).id FROM shellTest AS d WHERE ANY i IN d.items SATISFIES i.sku = 'A1' END AND NOT ANY i IN d.items SATISFIES i.qty < 2 END LIMIT 1",
+        "results": [
+            "mb75771_2"
+        ]
+    },
+    {
+        "testcase": "MB-75771, ANY AND NOT ANY with OFFSET, no OFFSET pushdown",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'Fetch' END AND NOT ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` IN ['DistinctScan', 'IndexScan3'] AND (v.`limit` IS NOT MISSING OR v.`offset` IS NOT MISSING) END"
+        },
+        "statements": "SELECT RAW META(d).id FROM shellTest AS d WHERE ANY i IN d.items SATISFIES i.sku = 'A1' END AND NOT ANY i IN d.items SATISFIES i.qty < 2 END OFFSET 1",
+        "results": [
+        ]
+    },
+    {
+        "testcase": "MB-75771, single ANY with LIMIT, implicit cover keeps LIMIT pushdown",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ix11' AND v.`covers` IS NOT MISSING END AND ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` IN ['DistinctScan', 'IndexScan3'] AND v.`limit` IS NOT MISSING END"
+        },
+        "statements": "SELECT RAW META(d).id FROM shellTest AS d WHERE ANY i IN d.items SATISFIES i.sku = 'A1' END LIMIT 1",
+        "results": [
+            "mb75771_1"
+        ]
+    },
+    {
+        "testcase": "MB-75771, projected ANY same as WHERE ANY, no implicit cover",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'Fetch' END"
+        },
+        "statements": "SELECT META(d).id, ANY i IN d.items SATISFIES i.sku = 'A1' END AS a FROM shellTest AS d WHERE ANY i IN d.items SATISFIES i.sku = 'A1' END ORDER BY META(d).id",
+        "results": [
+            {
+                "id": "mb75771_1",
+                "a": true
+            },
+            {
+                "id": "mb75771_2",
+                "a": true
+            },
+            {
+                "id": "mb75771_4",
+                "a": true
+            }
+        ]
+    },
+    {
+        "testcase": "MB-75771, two ANY in ANSI JOIN ON clause, no implicit cover",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'NestedLoopJoin' AND ANY w WITHIN v SATISFIES w.`#operator` LIKE 'IndexScan%' AND w.`index` = 'ix11' AND w.`covers` IS MISSING END AND ANY w WITHIN v SATISFIES w.`#operator` = 'Fetch' AND w.`as` = 'd' END END"
+        },
+        "statements": "SELECT RAW META(d).id FROM shellTest AS a USE KEYS 'mb75771_3' JOIN shellTest AS d ON ANY i IN d.items SATISFIES i.sku = 'A1' END AND ANY i IN d.items SATISFIES i.qty > 2 END ORDER BY META(d).id",
+        "results": [
+            "mb75771_1",
+            "mb75771_2",
+            "mb75771_4"
+        ]
     }
 ]

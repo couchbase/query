@@ -58,7 +58,7 @@ func (this *builder) buildSecondaryScan(indexes, arrayIndexes, flex map[datastor
 	for idx, entry := range indexes {
 		entry.pushDownProperty = this.indexPushDownProperty(entry, entry.keys, nil,
 			pred, origPred, node.Alias(), nil, false, false, (len(this.baseKeyspaces) == 1),
-			implicitAnyCover(entry, true, this.context.FeatureControls()))
+			implicitAnyFilterCover(entry, this.context.FeatureControls(), pred, origPred))
 
 		err = this.getIndexFilters(entry, node, baseKeyspace, id)
 		if err != nil {
