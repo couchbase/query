@@ -3028,10 +3028,56 @@ func queryLogFilePath(logDir string, fileParam string) (string, int, error) {
 // logError sets the HTTP status of a /admin/log request that fails before any of the log has been written
 // (writeError does not set it for log errors, as once streaming has started the header has already been sent)
 func logError(w http.ResponseWriter, af *audit.ApiAuditFields, status int, e error) errors.Error {
+	setLogErrorStatus(w, af, status)
+	return errors.NewAdminLogError(e)
+}
+
+func setLogErrorStatus(w http.ResponseWriter, af *audit.ApiAuditFields, status int) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	af.HttpResultCode = status
-	return errors.NewAdminLogError(e)
+}
+
+// logResumePos returns where to resume sending a log that has been reopened at pos: from the start if it is not the
+// file sent so far (it has been rotated), it has shrunk (it has been truncated) or it cannot be checked
+func logResumePos(prev os.FileInfo, cur os.FileInfo, pos int64) int64 {
+	if cur == nil || cur.Size() < pos || (prev != nil && !os.SameFile(prev, cur)) {
+		return 0
+	}
+	return pos
+}
+
+// openLogReader returns a reader for the log in file, decrypting it if it is encrypted, positioned at pos in the file
+// (0 is the start of the log); getKey is nil when there is no encryption manager
+func openLogReader(file *os.File, pos int64, getKey func(keyId string) (*encryption.EaRKey, errors.Error)) (
+	io.ReadSeekCloser, errors.Error) {
+
+	if !encryption.IsCBEFReader(file) {
+
+		// IsCBEFReader has read the start of the file
+		if _, e := file.Seek(pos, io.SeekStart); e != nil {
+			return nil, errors.NewAdminLogError(e)
+		}
+		return file, nil
+	}
+	if getKey == nil {
+		return nil, errors.NewEncryptionError(errors.E_NO_ENCRYPTION_MANAGER, nil)
+	}
+	if _, e := file.Seek(0, io.SeekStart); e != nil {
+		return nil, errors.NewAdminLogError(e)
+	}
+	cursor, e := encryption.NewCBEFCursor(file, getKey)
+	if e != nil {
+		return nil, errors.NewAdminLogError(e)
+	}
+
+	// a new cursor is already past the header, where the log starts
+	if pos > 0 {
+		if _, e := cursor.Seek(pos, io.SeekStart); e != nil {
+			return nil, errors.NewAdminLogError(e)
+		}
+	}
+	return cursor, nil
 }
 
 // the HTTP status for a failure to open a log file
@@ -3065,14 +3111,23 @@ func doLog(ep *HttpEndpoint, w http.ResponseWriter, req *http.Request, af *audit
 	af.Values = adt
 
 	var file *os.File
+	var reader io.ReadSeekCloser
+	var info os.FileInfo
 	var e error
 	var n int64
 
-	defer func() {
+	// a plain log's reader is the file itself; an encrypted log's reader does not close the file
+	closeLog := func() {
+		if reader != nil && reader != file {
+			reader.Close()
+		}
 		if file != nil {
 			file.Close()
 		}
-	}()
+		reader = nil
+		file = nil
+	}
+	defer closeLog()
 
 	logDir := ffdc.GetPath()
 	if logDir == "" {
@@ -3088,35 +3143,29 @@ func doLog(ep *HttpEndpoint, w http.ResponseWriter, req *http.Request, af *audit
 	if file, e = os.Open(fileName); e != nil {
 		return nil, logError(w, af, logOpenStatus(e), e)
 	}
+	info, _ = file.Stat()
 
-	var reader io.ReadSeekCloser
-	if encryption.IsCBEFReader(file) {
-		file.Seek(0, io.SeekStart)
-
-		encMgr := ep.server.EncryptionManager()
-		if encMgr == nil {
-			file.Close()
-			return nil, errors.NewEncryptionError(errors.E_NO_ENCRYPTION_MANAGER, nil)
-		}
-
-		cbefr, err1 := encryption.NewCBEFCursor(file, func(keyId string) (*encryption.EaRKey, errors.Error) {
+	var getKey func(keyId string) (*encryption.EaRKey, errors.Error)
+	if encMgr := ep.server.EncryptionManager(); encMgr != nil {
+		getKey = func(keyId string) (*encryption.EaRKey, errors.Error) {
 			return encMgr.GetKey(encryption.KeyDataType{TypeName: encryption.LOG_KEY_DATATYPE}, keyId)
-		})
-		if err1 != nil {
-			file.Close()
-			return nil, logError(w, af, http.StatusInternalServerError, err1)
 		}
-		reader = cbefr
-	} else {
-		reader = file
+	}
+
+	if reader, err = openLogReader(file, 0, getKey); err != nil {
+
+		// writeError sets the status only for errors other than log errors
+		if err.Code() == errors.E_ADMIN_LOG {
+			setLogErrorStatus(w, af, http.StatusInternalServerError)
+		}
+		return nil, err
 	}
 
 	for {
 
 		n, e = io.Copy(w, reader)
 		if e != nil && e != io.EOF {
-			reader.Close()
-			file.Close()
+
 			// any part of the log already sent went with an implicit 200, which the error cannot change
 			af.HttpResultCode = http.StatusOK
 			return nil, errors.NewAdminLogError(e)
@@ -3125,45 +3174,23 @@ func doLog(ep *HttpEndpoint, w http.ResponseWriter, req *http.Request, af *audit
 			return textPlain(""), nil
 		}
 		if n == 0 && req.Context().Err() != nil {
-			reader.Close()
-			file.Close()
 			return textPlain(""), nil
 		}
 
 		pos, _ := file.Seek(0, io.SeekCurrent)
-		reader.Close()
-		file.Close()
-		file = nil
-		reader = nil
+		closeLog()
 
 		time.Sleep(time.Second)
 		if file, e = os.Open(fileName); e != nil {
 			af.HttpResultCode = http.StatusOK
 			return nil, errors.NewAdminLogError(e)
 		}
-		if info, e := file.Stat(); e == nil && info.Size() >= pos {
-			if encryption.IsCBEFReader(file) {
-
-				encMgr := ep.server.EncryptionManager()
-				if encMgr == nil {
-					file.Close()
-					return nil, errors.NewEncryptionError(errors.E_NO_ENCRYPTION_MANAGER, nil)
-				}
-
-				file.Seek(0, io.SeekStart)
-				cbefr, err1 := encryption.NewCBEFCursor(file, func(keyId string) (*encryption.EaRKey, errors.Error) {
-					return encMgr.GetKey(encryption.KeyDataType{TypeName: encryption.LOG_KEY_DATATYPE}, keyId)
-				})
-				if err1 != nil {
-					file.Close()
-					return nil, errors.NewAdminLogError(e)
-				}
-				reader = cbefr
-				reader.Seek(pos, io.SeekStart)
-			} else {
-				reader = file
-				file.Seek(pos, io.SeekStart)
-			}
+		prev := info
+		info, _ = file.Stat()
+		pos = logResumePos(prev, info, pos)
+		if reader, err = openLogReader(file, pos, getKey); err != nil {
+			af.HttpResultCode = http.StatusOK
+			return nil, err
 		}
 	}
 }
