@@ -111,7 +111,7 @@ func sargForOr(or *expression.Or, vpred expression.Expression, entry *indexEntry
 				if err != nil {
 					return nil, false, nil, false, err
 				}
-				implicitAny := implicitAnyCover(entry, true, context.FeatureControls())
+				implicitAny := implicitAnyFilterCover(entry, context.FeatureControls(), c)
 				if !expression.IsCovered(c, baseKeyspace.Name(), exprs, implicitAny) {
 					entry.SetFlags(IE_OR_NON_SARG_EXPR, true)
 					setFlag = true
