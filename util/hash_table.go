@@ -388,6 +388,8 @@ const (
 )
 
 // calculate number of memcopies due to doubling of hash table
+// NOTE: no longer used; hash join costing no longer includes doubling cost since the
+// runtime hash table is pre-sized from the build cardinality (see NewHashTable)
 func GetNumMemCopy(purpose int, size float64) float64 {
 	if size <= 0.0 {
 		return NUMBER_NOT_AVAIL
@@ -406,13 +408,11 @@ func GetNumMemCopy(purpose int, size float64) float64 {
 	}
 
 	tSize := size / HTLoadThreshold
-	maxN = int(math.Log2(tSize))
-	if (math.Pow(float64(maxN), 2) - tSize) < _ERR_MARGIN {
-		maxN -= 1
-	}
+	// final hash table size is 2 ^^ maxN, the smallest power of 2 that is >= tSize
+	maxN = int(math.Ceil(math.Log2(tSize) - _ERR_MARGIN))
 
 	if maxN > minN {
-		total = math.Pow(float64(maxN), 2) - math.Pow(float64(minN), 2)
+		total = math.Pow(2, float64(maxN)) - math.Pow(2, float64(minN))
 	}
 
 	return total * HTLoadThreshold
