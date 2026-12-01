@@ -23,6 +23,7 @@ func messageForDeniedPrivilege(pair auth.PrivilegePair) (string, string, string)
 	privilege := ""
 	role := ""
 	base_role := ""
+	goal := "allow the statement to run"
 	switch pair.Priv {
 	case auth.PRIV_SREAD:
 		privilege = "run data read queries on collections in the system scope"
@@ -138,6 +139,10 @@ func messageForDeniedPrivilege(pair auth.PrivilegePair) (string, string, string)
 	case auth.PRIV_USERS_WRITE:
 		privilege = "Local User Admin"
 		base_role = "user_admin_local"
+	case auth.PRIV_LOGS_READ:
+		privilege = "read log files"
+		goal = "allow access"
+		base_role = "admin"
 	default:
 		privilege = "run this type of query"
 		base_role = "admin"
@@ -146,6 +151,6 @@ func messageForDeniedPrivilege(pair auth.PrivilegePair) (string, string, string)
 		role = base_role
 	}
 
-	return fmt.Sprintf("User does not have credentials to %s. Add role %s to allow the statement to run.", privilege, role),
+	return fmt.Sprintf("User does not have credentials to %s. Add role %s to %s.", privilege, role, goal),
 		base_role, action
 }

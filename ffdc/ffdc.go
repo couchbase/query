@@ -48,7 +48,7 @@ const (
 	CPU       = "prof"
 )
 
-const fileNamePrefix = "query_ffdc"
+const FileNamePrefix = "query_ffdc"
 const defaultLogsPath = "var/lib/couchbase/logs"
 const staticConfigFile = "etc/couchbase/static_config"
 
@@ -207,7 +207,7 @@ type occurrence struct {
 
 func (this *occurrence) capture(event string, what string) {
 	var nameBuilder strings.Builder
-	nameBuilder.WriteString(fileNamePrefix)
+	nameBuilder.WriteString(FileNamePrefix)
 	nameBuilder.WriteByte('_')
 	nameBuilder.WriteString(event)
 	nameBuilder.WriteByte('_')
@@ -460,7 +460,7 @@ func Init(logDir string) {
 			ents, err := d.ReadDir(10)
 			if err == nil {
 				for i := range ents {
-					if !ents[i].IsDir() && strings.HasPrefix(ents[i].Name(), fileNamePrefix) {
+					if !ents[i].IsDir() && strings.HasPrefix(ents[i].Name(), FileNamePrefix) {
 						files = append(files, ents[i].Name())
 						if i, err := ents[i].Info(); err == nil {
 							sz += i.Size()
@@ -480,7 +480,7 @@ func Init(logDir string) {
 				return files[i][a:] < files[j][b:]
 			})
 			for i := range files {
-				parts := strings.Split(files[i][len(fileNamePrefix)+1:], "_")
+				parts := strings.Split(files[i][len(FileNamePrefix)+1:], "_")
 				if len(parts) < 4 {
 					continue
 				}

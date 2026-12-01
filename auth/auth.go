@@ -67,6 +67,7 @@ const (
 	PRIV_CLUSTER_SETTINGS_WRITE                 Privilege = 45 // Write access to cluster settings
 	PRIV_USERS_READ                             Privilege = 46 // Read access to users
 	PRIV_USERS_WRITE                            Privilege = 47 // Write access to users
+	PRIV_LOGS_READ                              Privilege = 48 // Read log files
 )
 
 type PrivilegePair struct {
