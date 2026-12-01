@@ -301,3 +301,97 @@ func (this *gatherAny) VisitAny(expr *Any) (any, error) {
 	}
 	return nil, nil
 }
+
+/*
+ImplicitAnyFilterSafe reports whether pred can be evaluated against a single
+element of arrayKey (one entry of a FLATTEN_KEYS index) and still give the same
+answer as evaluating it against the whole array, after the DISTINCT scan
+collapses a document's entries.
+
+An ANY over arrayKey is element-safe only when it is reachable from pred
+through AND/OR alone, and at most one operand of each AND holds such an ANY:
+
+	ANY x AND ANY y   ->  needs one element satisfying both   (not safe)
+	ANY x OR ANY y    ->  same as one element satisfying either (safe)
+	NOT ANY x         ->  true for any element failing x        (not safe)
+
+For nested array keys, the same rule is applied to the ANY's SATISFIES clause
+against the inner array key.
+*/
+func ImplicitAnyFilterSafe(pred Expression, arrayKey *All) bool {
+	if pred == nil || arrayKey == nil {
+		return true
+	}
+	safe, _ := implicitAnySafe(pred, arrayKey)
+	return safe
+}
+
+/*
+HasImplicitAny reports whether expr holds an ANY over arrayKey. Such an ANY
+outside a filter (projection, LET, GROUP BY, ...) yields a per-array value and
+cannot be computed from a single index entry.
+*/
+func HasImplicitAny(expr Expression, arrayKey *All) bool {
+	if expr == nil || arrayKey == nil {
+		return false
+	}
+	if any, ok := expr.(*Any); ok && isImplicitAny(any, arrayKey) {
+		return true
+	}
+	for _, child := range expr.Children() {
+		if HasImplicitAny(child, arrayKey) {
+			return true
+		}
+	}
+	return false
+}
+
+func isImplicitAny(any *Any, arrayKey *All) bool {
+	array, ok := arrayKey.Array().(*Array)
+	return ok && equivalentBindingsWithExpression(any.Bindings(), array.Bindings(), nil, nil)
+}
+
+// returns (safe, holds an ANY over arrayKey)
+func implicitAnySafe(expr Expression, arrayKey *All) (bool, bool) {
+	switch expr := expr.(type) {
+	case *And:
+		found := false
+		for _, op := range expr.Operands() {
+			safe, has := implicitAnySafe(op, arrayKey)
+			if !safe || (has && found) {
+				return false, true
+			}
+			found = found || has
+		}
+		return true, found
+	case *Or:
+		found := false
+		for _, op := range expr.Operands() {
+			safe, has := implicitAnySafe(op, arrayKey)
+			if !safe {
+				return false, true
+			}
+			found = found || has
+		}
+		return true, found
+	case *Any:
+		if isImplicitAny(expr, arrayKey) {
+			array, _ := arrayKey.Array().(*Array)
+			inner, ok := array.valueMapping.(*All)
+			if !ok {
+				return true, true
+			}
+			cnflict, _, nExpr := renameBindings(expr, arrayKey, true)
+			any, ok := nExpr.(*Any)
+			if cnflict || !ok {
+				return false, true
+			}
+			safe, _ := implicitAnySafe(any.Satisfies(), inner)
+			return safe, true
+		}
+	}
+	if HasImplicitAny(expr, arrayKey) {
+		return false, true
+	}
+	return true, false
+}

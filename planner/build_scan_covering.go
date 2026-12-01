@@ -95,6 +95,9 @@ func (this *builder) buildCoveringScan(idxs map[datastore.Index]*indexEntry,
 	coveringEntries := _COVERING_ENTRY_POOL.Get()
 	defer _COVERING_ENTRY_POOL.Put(coveringEntries)
 
+	// WHERE and ON clauses, for implicit ANY cover; computed on first use
+	var anyFilters expression.Expressions
+
 outer:
 	for index, entry := range indexes {
 		if !useCBO && entry.arrayKey != nil && narrays < len(coveringEntries) {
@@ -129,6 +132,12 @@ outer:
 		}
 
 		implicitAny := implicitAnyCover(entry, true, this.context.FeatureControls())
+		if implicitAny {
+			if anyFilters == nil {
+				anyFilters = this.implicitAnyFilters()
+			}
+			implicitAny = implicitAnyCoverSafe(exprs, anyFilters, entry.arrayKey)
+		}
 
 		// Skip non-covering index
 		for _, expr := range exprs {
@@ -1135,6 +1144,93 @@ func implicitAnyCover(entry *indexEntry, flatten bool, featControl uint64) bool 
 	enabled := !flatten || (util.IsFeatureEnabled(featControl, util.N1QL_IMPLICIT_ARRAY_COVER) &&
 		!bindingExpressionInIndexKeys(entry))
 	return enabled && (flatten == entry.arrayKey.Flatten())
+}
+
+/*
+A FLATTEN_KEYS index entry holds a single array element, so implicit covering
+evaluates each ANY over the array key against that one element. That is only
+equivalent to evaluating it against the whole array when the ANY sits in a
+filter (WHERE or ON clause) in a position where one element suffices (see
+expression.ImplicitAnyFilterSafe).
+*/
+func implicitAnyFilterCover(entry *indexEntry, featControl uint64, preds ...expression.Expression) bool {
+	if !implicitAnyCover(entry, true, featControl) {
+		return false
+	}
+	for _, pred := range preds {
+		if !expression.ImplicitAnyFilterSafe(pred, entry.arrayKey) {
+			return false
+		}
+	}
+	return true
+}
+
+/*
+WHERE and ANSI JOIN/NEST ON clauses of the current query block.
+*/
+func (this *builder) implicitAnyFilters() expression.Expressions {
+	filters := make(expression.Expressions, 0, 4)
+	if this.where != nil {
+		filters = append(filters, this.where)
+	}
+	var cover expression.HasExpressions = this.cover
+	if sel, ok := cover.(*algebra.Select); ok {
+		// with ORDER BY, the cover is the Select itself
+		cover = sel.Subresult()
+	}
+	if sub, ok := cover.(*algebra.Subselect); ok {
+		if sub.Where() != nil {
+			filters = append(filters, sub.Where())
+		}
+		// ANSI JOIN/NEST terms are left-deep: the right side is a keyspace term
+		for term := sub.From(); term != nil; {
+			switch t := term.(type) {
+			case *algebra.AnsiJoin:
+				if !t.IsCommaJoin() {
+					filters = append(filters, t.Onclause())
+				}
+			case *algebra.AnsiNest:
+				filters = append(filters, t.Onclause())
+			}
+			if join, ok := term.(algebra.JoinTerm); ok {
+				term = join.Left()
+			} else {
+				term = nil
+			}
+		}
+	}
+	return filters
+}
+
+/*
+Covering scan: an ANY over the array key in a filter (see implicitAnyFilters)
+must be element-safe. Anywhere else (projection, ORDER BY, LET, GROUP BY, ...)
+the ANY's value depends on the whole array, so it cannot be covered.
+*/
+func implicitAnyCoverSafe(exprs, filters expression.Expressions, arrayKey *expression.All) bool {
+	if arrayKey == nil {
+		return true
+	}
+
+	isFilter := func(expr expression.Expression) bool {
+		for _, f := range filters {
+			if f == expr {
+				return true
+			}
+		}
+		return false
+	}
+
+	for _, expr := range exprs {
+		if isFilter(expr) {
+			if !expression.ImplicitAnyFilterSafe(expr, arrayKey) {
+				return false
+			}
+		} else if expression.HasImplicitAny(expr, arrayKey) {
+			return false
+		}
+	}
+	return true
 }
 
 func bindingExpressionInIndexKeys(entry *indexEntry) bool {
