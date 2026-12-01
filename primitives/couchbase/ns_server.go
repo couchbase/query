@@ -293,6 +293,8 @@ type Bucket struct {
 	connPools        unsafe.Pointer // *[]*connectionPool
 	vBucketServerMap unsafe.Pointer // *VBucketServerMap
 	nodeList         unsafe.Pointer // *[]Node
+	notAvailRefresh  int64          // MB-75752: time of the last refresh for a node that hadn't loaded the bucket
+	notAvailOutcome  unsafe.Pointer // *notAvailOutcome: MB-75752: the outcome of the latest of those refreshes
 
 	tempServers   []string          // temporary connections for forward NMVB handling
 	tempConnPools []*connectionPool // will be folded on standard connection pools on refresh
@@ -1163,6 +1165,7 @@ func (b *Bucket) GetCollectionsManifest() (*Manifest, error) {
 		if lastError == nil {
 			res, lastError = conn.GetCollectionsManifest()
 		} else {
+			lastError = selectBucketError(lastError, b.Name, pool.Node())
 			selectFailed = true
 		}
 		b.processOpError(vb, lastError, pool.Node(), desc, pool)
