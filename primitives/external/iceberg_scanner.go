@@ -1698,7 +1698,9 @@ func (s *Scanner) CountRows(ctx go_context.Context) (int64, error) {
 	return total, nil
 }
 
-// ScanAndConvertWithPlanFiles reads data using PlanFiles approach to avoid NESSIE context cancellation
+// ScanAndConvertWithPlanFiles plans the scan's data files once and reads them through
+// iceberg-go's ReadTasks. ScanAndConvertStream uses it for multi-file NESSIE, REST,
+// NESSIE_REST and UNITY_CATALOG scans without a storage collection credential.
 func (s *Scanner) ScanAndConvertWithPlanFiles(ctx go_context.Context) (<-chan map[string]any, <-chan error) {
 	logging.Debugf("Iceberg ScanAndConvertWithPlanFiles: starting NESSIE multi-file scan for %s.%s", s.databaseName, s.tableName)
 
@@ -1727,7 +1729,7 @@ func (s *Scanner) ScanAndConvertWithPlanFiles(ctx go_context.Context) (<-chan ma
 
 	logging.Debugf("Iceberg ScanAndConvertWithPlanFiles: NESSIE catalog planned %d data files", len(fileTasks))
 
-	// This path reads each planned file in full via ToArrowRecords (no range-read
+	// This path reads each planned file in full via ReadTasks (no range-read
 	// pruning), so the planned file sizes are the actual bytes read.
 	atomic.AddInt64(&s.filesScanned, int64(len(fileTasks)))
 	for _, task := range fileTasks {
@@ -1753,8 +1755,9 @@ func (s *Scanner) ScanAndConvertWithPlanFiles(ctx go_context.Context) (<-chan ma
 		logging.Debugf("Iceberg ScanAndConvertWithPlanFiles: NESSIE catalog expecting %d total rows from %d files",
 			totalExpectedRows, len(fileTasks))
 
-		// Use the original ToArrowRecords but with our own file processing
-		schema, recordIter, err := scan.ToArrowRecords(ctx)
+		// Read the tasks planned above. ToArrowRecords would call PlanFiles again
+		// and read every manifest a second time.
+		schema, recordIter, err := scan.ReadTasks(ctx, fileTasks)
 		if err != nil {
 			logging.Errorf("Iceberg ScanAndConvertWithPlanFiles: failed to create arrow records iterator: %v", err)
 			errorChan <- err
@@ -1766,17 +1769,19 @@ func (s *Scanner) ScanAndConvertWithPlanFiles(ctx go_context.Context) (<-chan ma
 		recordBatchCount := 0
 		for recordBatch, err := range recordIter {
 			if err != nil {
-				// Check if this is the context cancellation bug
-				if err.Error() == "context canceled" {
-					logging.Warnf("Iceberg ScanAndConvertWithPlanFiles: NESSIE context canceled (iceberg-go v0.4.0 limitation), sent %d/%d rows",
-						totalRowsSent, totalExpectedRows)
-					// Don't treat this as an error since we got partial data
-					break
-				} else {
-					logging.Errorf("Iceberg ScanAndConvertWithPlanFiles: error reading record batch: %v", err)
-					errorChan <- err
+				// Decide on our own context, not on the error text. If it has ended
+				// (LIMIT reached, client stopped, scan deadline passed), stop quietly:
+				// the consumer reports the timeout or stop itself. Otherwise the
+				// iterator failed (iceberg-go returns the worker's error as the cause)
+				// and the query must fail.
+				if ctx.Err() != nil {
+					logging.Debugf("Iceberg ScanAndConvertWithPlanFiles: scan stopped after %d/%d rows: %v",
+						totalRowsSent, totalExpectedRows, err)
 					return
 				}
+				logging.Errorf("Iceberg ScanAndConvertWithPlanFiles: error reading record batch: %v", err)
+				errorChan <- err
+				return
 			}
 
 			recordBatchCount++
@@ -1792,9 +1797,12 @@ func (s *Scanner) ScanAndConvertWithPlanFiles(ctx go_context.Context) (<-chan ma
 							// Convert Arrow value to Go interface{}
 							val, convErr := s.convertArrowValue(column, rowIdx, field.Type)
 							if convErr != nil {
-								logging.Warnf("Iceberg ScanAndConvertWithPlanFiles: failed to convert field %s: %v",
+								// Fail the query rather than return the row without this field.
+								logging.Errorf("Iceberg ScanAndConvertWithPlanFiles: failed to convert field %s: %v",
 									field.Name, convErr)
-								continue
+								recordBatch.Release()
+								errorChan <- fmt.Errorf("failed to convert field %s: %w", field.Name, convErr)
+								return
 							}
 							rowData[field.Name] = val
 						}
@@ -1807,6 +1815,7 @@ func (s *Scanner) ScanAndConvertWithPlanFiles(ctx go_context.Context) (<-chan ma
 					// Row sent successfully
 				case <-ctx.Done():
 					logging.Debugf("Iceberg ScanAndConvertWithPlanFiles: context canceled by caller after %d rows", totalRowsSent)
+					recordBatch.Release()
 					return
 				}
 			}
