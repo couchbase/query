@@ -42,8 +42,8 @@ type MutationToken struct {
 const maxBulkRetries = 5000
 const backOffDuration time.Duration = 100 * time.Millisecond
 const deadlineGranularity time.Duration = 100 * time.Millisecond
-const minBackOffRetriesLimit = 25  // exponential backOff result in over 30sec (25*13*0.1s)
-const maxBackOffRetriesLimit = 100 // exponential backOff result in over 2min (100*13*0.1s)
+const minBackOffRetriesLimit = 25  // backOff() sleeps 0.1s * attempt: 0.1s * (1 + ... + 24), about 30s in all
+const maxBackOffRetriesLimit = 100 // 0.1s * (1 + ... + 99), about 8 min in all
 
 // if KV has dealt with too many requests in the current period, we will wait this much
 const defThrottleRequeue = 500 * time.Millisecond
@@ -116,6 +116,44 @@ func IsBucketNotFound(err error) bool {
 		strings.Contains(err.Error(), BUCKET_UUID_MISMATCH)
 }
 
+// MB-75752: after memcached on a KV node restarts, the bucket isn't available on that node until it has been loaded
+// again, and SELECT_BUCKET on a new connection fails with KEY_ENOENT in the meantime. That isn't a document that
+// doesn't exist, so it is replaced by a bucketNotAvailableError, which getVbConnection() retries. Its text must contain
+// neither "KEY_ENOENT", which is taken for a key not found, nor BUCKET_NOT_FOUND, which isn't retried.
+const BUCKET_NOT_AVAILABLE = "Bucket not available on KV node"
+
+type bucketNotAvailableError struct {
+	bucket string
+	node   string
+}
+
+func (e *bucketNotAvailableError) Error() string {
+	if e.node == "" {
+		return BUCKET_NOT_AVAILABLE + ": " + e.bucket
+	}
+	return BUCKET_NOT_AVAILABLE + " " + e.node + ": " + e.bucket
+}
+
+// Return true if a KV node didn't have the bucket when a connection selected it, possibly wrapped in another error
+func IsBucketNotAvailable(err error) bool {
+	if err == nil {
+		return false
+	}
+	if _, ok := err.(*bucketNotAvailableError); ok {
+		return true
+	}
+	return strings.Contains(err.Error(), BUCKET_NOT_AVAILABLE)
+}
+
+// Replace a SELECT_BUCKET KEY_ENOENT response with a bucketNotAvailableError, leaving any other error as it is
+func selectBucketError(err error, bucket, node string) error {
+	if res, ok := err.(*gomemcached.MCResponse); ok && res.Opcode == gomemcached.SELECT_BUCKET &&
+		res.Status == gomemcached.KEY_ENOENT {
+		return &bucketNotAvailableError{bucket: bucket, node: node}
+	}
+	return err
+}
+
 // Return true if a collection is not known
 func IsUnknownCollection(err error) bool {
 
@@ -141,6 +179,58 @@ type doDescriptor struct {
 	errorString     string
 	amendReplica    bool
 	pool            *connectionPool
+	notAvailSince   int64 // MB-75752: when the operation began waiting for a node to load the bucket
+}
+
+// MB-75752: while a node loads the bucket, the operations waiting for it refresh the bucket at most this often
+// between them: often enough to stop early if the bucket was dropped, without an ns_server request, a bucket lock and
+// a log line from every waiting operation
+var notAvailRefreshInterval = time.Second
+
+// Return true if the caller is to refresh the bucket now, for a node that hasn't loaded it
+func (b *Bucket) notAvailRefreshDue(now int64) bool {
+	last := atomic.LoadInt64(&b.notAvailRefresh)
+	return now-last >= int64(notAvailRefreshInterval) && atomic.CompareAndSwapInt64(&b.notAvailRefresh, last, now)
+}
+
+// The outcome of a refresh for a node that hadn't loaded the bucket, kept for the operations that didn't make it
+type notAvailOutcome struct {
+	at          int64  // when the refresh ended
+	errorString string // the error format for a dropped bucket or a new UUID, or "" if neither
+}
+
+// Keep the outcome of a refresh, unless that of one that ended later is already kept
+func (b *Bucket) setNotAvailOutcome(o *notAvailOutcome) {
+	for {
+		cur := atomic.LoadPointer(&b.notAvailOutcome)
+		if cur != nil && (*notAvailOutcome)(cur).at >= o.at {
+			return
+		}
+		if atomic.CompareAndSwapPointer(&b.notAvailOutcome, cur, unsafe.Pointer(o)) {
+			return
+		}
+	}
+}
+
+// Return the error format of the last refresh for a node that hadn't loaded the bucket, if it ended at or after the
+// given time and found the bucket dropped or with a new UUID; "" otherwise
+func (b *Bucket) notAvailGone(since int64) string {
+	cur := atomic.LoadPointer(&b.notAvailOutcome)
+	if cur == nil || (*notAvailOutcome)(cur).at < since {
+		return ""
+	}
+	return (*notAvailOutcome)(cur).errorString
+}
+
+// Return true if a node is assigned to the vbucket's replica after this one, for a use_replica read to move to: a
+// vbucket's chain has -1 for a replica without a node, e.g. on a single node or after a failover before a rebalance
+func (b *Bucket) nextReplicaAssigned(vb uint32, replica int) bool {
+	vbm := b.VBServerMap()
+	if replica >= vbm.NumReplicas || int(vb) >= len(vbm.VBucketMap) {
+		return false
+	}
+	chain := vbm.VBucketMap[vb]
+	return replica+1 < len(chain) && chain[replica+1] >= 0
 }
 
 const BUCKET_UUID_MISMATCH = "Bucket uuid does not match the requested"
@@ -245,7 +335,7 @@ func (b *Bucket) getVbConnection(vb uint32, desc *doDescriptor, random bool) (co
 				desc.version = b.Version
 				desc.replica = 0
 				desc.amendReplica = false
-			} else if desc.useReplicas && desc.replica < b.VBServerMap().NumReplicas {
+			} else if desc.useReplicas && b.nextReplicaAssigned(vb, desc.replica) {
 
 				// see if we can use a replica
 				desc.replica++
@@ -263,6 +353,56 @@ func (b *Bucket) getVbConnection(vb uint32, desc *doDescriptor, random bool) (co
 			desc.retry = true
 		} else {
 			desc.errorString = "Out of ephemeral ports: %v : %v"
+		}
+	} else if IsBucketNotAvailable(err) {
+		// MB-75752: the node is up but hasn't loaded the bucket yet (e.g. memcached restarted): wait and retry. The
+		// operation is waiting from now, before its first backoff, so that it acts on a refresh that ends meanwhile
+		if desc.notAvailSince == 0 {
+			desc.notAvailSince = time.Now().UnixNano()
+		}
+		if backOff(desc.backOffAttempts, desc.maxTries, backOffDuration, true) {
+			desc.retry = true
+
+			// refresh now and then, unless another refresh has brought a new vbmap in the meantime, to stop early if
+			// the bucket was dropped. Only one of the waiting operations refreshes at a time; the others act on the
+			// outcome of a refresh made since they began waiting
+			if desc.version == b.Version {
+				if b.notAvailRefreshDue(time.Now().UnixNano()) {
+					outcome := &notAvailOutcome{}
+					if rerr := b.Refresh(); rerr != nil {
+						errStr := rerr.Error()
+						switch {
+						case strings.Contains(errStr, BUCKET_UUID_MISMATCH):
+							outcome.errorString = BUCKET_UUID_MISMATCH + " %v : %v"
+						case strings.Contains(errStr, HTTP_404):
+							outcome.errorString = BUCKET_NOT_FOUND + " %v : %v"
+						}
+					}
+					outcome.at = time.Now().UnixNano()
+					b.setNotAvailOutcome(outcome)
+				}
+				if errorString := b.notAvailGone(desc.notAvailSince); errorString != "" {
+					desc.retry = false
+					desc.errorString = errorString
+				}
+			}
+
+			// a new vbmap may have moved the vbucket; otherwise, as for a connection error, try a replica if allowed
+			if desc.version != b.Version {
+				desc.version = b.Version
+				desc.replica = 0
+				desc.amendReplica = false
+			} else if desc.useReplicas && b.nextReplicaAssigned(vb, desc.replica) {
+				desc.replica++
+				desc.amendReplica = true
+			}
+			desc.backOffAttempts++
+		} else if errorString := b.notAvailGone(desc.notAvailSince); errorString != "" {
+
+			// out of retries: still report a dropped bucket that a refresh found
+			desc.errorString = errorString
+		} else {
+			desc.errorString = "Connection Error %v : %v"
 		}
 	} else if isTimeoutError(err) {
 		desc.retry = true
@@ -282,12 +422,11 @@ func (b *Bucket) getVbConnection(vb uint32, desc *doDescriptor, random bool) (co
 			desc.version = b.Version
 			desc.replica = 0
 			desc.amendReplica = false
-		} else if desc.useReplicas {
+		} else if desc.useReplicas && b.nextReplicaAssigned(vb, desc.replica) {
 
 			// see if we can use a replica
 			desc.replica++
 			desc.amendReplica = true
-			desc.retry = desc.replica <= b.VBServerMap().NumReplicas
 		} else {
 			desc.retry = false
 		}
@@ -409,6 +548,13 @@ func (b *Bucket) processOpError(vb uint32, lastError error, node string, desc *d
 			// We got an out of bounds error or a read timeout error; retry the operation
 			desc.discard = true
 			desc.retry = true
+		} else if IsBucketNotAvailable(lastError) {
+
+			// MB-75752: the operation selected the bucket again, and the node didn't have it: retry on a new
+			// connection, which getVbConnection() waits for while the node loads the bucket
+			desc.discard = true
+			desc.backOffAttempts++
+			desc.retry = backOff(desc.backOffAttempts, desc.maxTries, backOffDuration, true)
 		} else if isConnError(lastError) {
 			desc.discard = true
 			desc.backOffAttempts++
@@ -449,12 +595,11 @@ func (b *Bucket) processOpError(vb uint32, lastError error, node string, desc *d
 				desc.version = b.Version
 				desc.replica = 0
 				desc.amendReplica = false
-			} else if desc.useReplicas {
+			} else if desc.useReplicas && b.nextReplicaAssigned(vb, desc.replica) {
 
 				// see if we can use a replica
 				desc.replica++
 				desc.amendReplica = true
-				desc.retry = desc.replica <= b.VBServerMap().NumReplicas
 			} else {
 				desc.retry = false
 			}
@@ -1601,7 +1746,7 @@ func (b *Bucket) GetCollectionCID(scope string, collection string, reqDeadline t
 		_, err1 = mc.SelectBucket(b.Name)
 		atomic.AddUint64(&b.opTime, uint64(util.Since(mark)))
 		if err1 != nil {
-			return err1
+			return selectBucketError(err1, b.Name, "")
 		}
 
 		mark = util.Now()
@@ -1715,6 +1860,28 @@ func (b *Bucket) SetsSubDoc(key string, ops []memcached.SubDocOp, context ...*me
 	return response, err
 }
 
+// getRandomConnection() with the retries of transient errors that getVbConnection() does, e.g. MB-75752: a node that
+// hasn't loaded the bucket yet after memcached restarted
+func (b *Bucket) getRandomConnectionWithRetry() (*memcached.Client, *connectionPool, error) {
+	var err error
+	desc := &doDescriptor{version: b.Version, maxTries: b.backOffRetries()}
+	for desc.attempts = 0; desc.attempts < desc.maxTries; desc.attempts++ {
+		var conn *memcached.Client
+		var pool *connectionPool
+		conn, pool, err = b.getVbConnection(0, desc, true)
+		if err == nil {
+			return conn, pool, nil
+		}
+		if !desc.retry {
+			break
+		}
+	}
+	if desc.errorString != "" {
+		err = fmt.Errorf(desc.errorString, b.Name, err)
+	}
+	return nil, nil, err
+}
+
 // To get random documents, we need to cover all the nodes, so select a connection at random.
 func (b *Bucket) getRandomConnection() (*memcached.Client, *connectionPool, error) {
 	for {
@@ -1743,7 +1910,7 @@ func (b *Bucket) getRandomConnection() (*memcached.Client, *connectionPool, erro
 func (b *Bucket) GetRandomDoc(xattrs bool, context ...*memcached.ClientContext) (*gomemcached.MCResponse, error) {
 
 	// get a connection from the pool
-	conn, pool, err := b.getRandomConnection()
+	conn, pool, err := b.getRandomConnectionWithRetry()
 	if err != nil {
 		return nil, err
 	}
@@ -1756,7 +1923,9 @@ func (b *Bucket) GetRandomDoc(xattrs bool, context ...*memcached.ClientContext) 
 	// but not always, depending on the auth type.
 	if conn.LastBucket() != b.Name {
 		_, err = conn.SelectBucket(b.Name)
+		err = selectBucketError(err, b.Name, pool.Node())
 		if err != nil {
+			pool.Discard(conn)
 			return nil, err
 		}
 	}

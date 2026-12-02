@@ -456,6 +456,9 @@ func (cp *connectionPool) GetWithTimeout(d time.Duration) (rv *memcached.Client,
 			if err != nil {
 				// On error, release our create hold
 				<-cp.createsem
+
+				// MB-75752: the node hasn't loaded the bucket yet (e.g. memcached restarted); not a key not found
+				err = selectBucketError(err, cp.bucket, cp.host)
 			} else {
 				// Record IP on first connection then validate all others match
 				if cp.initialAddr == "" {
