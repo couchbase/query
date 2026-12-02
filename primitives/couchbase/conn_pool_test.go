@@ -13,6 +13,8 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -393,4 +395,63 @@ func BenchmarkBestCaseCPGet(b *testing.B) {
 		}
 		cp.Return(c)
 	}
+}
+
+// The address of a pool's first connection is recorded once, whichever connections are made at the same time, and a
+// connection to another address is refused (and closed)
+func TestConnPoolInitialAddr(t *testing.T) {
+	addr := "10.0.0.1:11210"
+	var closed atomic.Int32
+	cp := newConnectionPool("a", &basicAuth{}, false, 16, 0, nil, "default", false)
+	cp.mkConn = func(h string, ah AuthHandler, tlsConfig *tls.Config, bucketName string) (*memcached.Client, string,
+		error) {
+		c, e := memcached.Wrap(&countClose{closed: &closed})
+		return c, addr, e
+	}
+
+	var wg sync.WaitGroup
+	conns := make(chan *memcached.Client, 8)
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c, err := cp.Get()
+			if err != nil {
+				t.Errorf("Get: %v", err)
+				return
+			}
+			conns <- c
+		}()
+	}
+	wg.Wait()
+	close(conns)
+	for c := range conns {
+		cp.Return(c)
+	}
+
+	// the node's address changes: the pooled connections are used, and then a new one is made
+	addr = "10.0.0.2:11210"
+	for i := 0; i < 8; i++ {
+		c, err := cp.Get()
+		if err != nil {
+			t.Fatalf("Get of a pooled connection: %v", err)
+		}
+		defer cp.Return(c)
+	}
+	if _, err := cp.GetWithTimeout(time.Second); err != errHostChanged {
+		t.Errorf("Get of a new connection to another address = %v, expected %v", err, errHostChanged)
+	}
+	if closed.Load() != 1 {
+		t.Errorf("%d connections closed, expected the one to the other address", closed.Load())
+	}
+}
+
+type countClose struct {
+	testT
+	closed *atomic.Int32
+}
+
+func (c *countClose) Close() error {
+	c.closed.Add(1)
+	return nil
 }

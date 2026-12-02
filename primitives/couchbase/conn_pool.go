@@ -13,6 +13,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"net"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -50,6 +51,7 @@ var ConnPoolAvailWaitTime = time.Millisecond
 
 type connectionPool struct {
 	host        string
+	addrLock    sync.Mutex // initialAddr is set by whichever connection is made first, maybe concurrently
 	initialAddr string
 	mkConn      func(host string, ah AuthHandler, tlsConfig *tls.Config, bucketName string) (*memcached.Client, string, error)
 	auth        AuthHandler
@@ -318,9 +320,8 @@ func (cp *connectionPool) GetWithTimeout(d time.Duration) (rv *memcached.Client,
 				err = selectBucketError(err, cp.bucket, cp.host)
 			} else {
 				// Record IP on first connection then validate all others match
-				if cp.initialAddr == "" {
-					cp.initialAddr = ip
-				} else if cp.initialAddr != ip {
+				if !cp.checkAddr(ip) {
+					rv.Close()
 					<-cp.createsem
 					return nil, errHostChanged
 				}
@@ -332,6 +333,17 @@ func (cp *connectionPool) GetWithTimeout(d time.Duration) (rv *memcached.Client,
 			return nil, ErrTimeout
 		}
 	}
+}
+
+// checkAddr records the address of the pool's first connection, and reports whether ip is that address
+func (cp *connectionPool) checkAddr(ip string) bool {
+	cp.addrLock.Lock()
+	defer cp.addrLock.Unlock()
+	if cp.initialAddr == "" {
+		cp.initialAddr = ip
+		return true
+	}
+	return cp.initialAddr == ip
 }
 
 func (cp *connectionPool) Get() (*memcached.Client, error) {
