@@ -824,5 +824,222 @@
             "id": "vec_adidas_7_9464"
         }
         ]
+    },
+    {
+        "testcase": "MB-75808 part 1: NOT IN with a constant list on include column, inline filter is the NOT IN only (no < comparisons from != terms), cover",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement":"SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND ARRAY_LENGTH(v.`covers`) > 0 AND CONTAINS(v.`filter`, 'not (lower(') AND NOT CONTAINS(v.`filter`, '<') AND v.`limit` IS NOT MISSING END"
+        },
+        "queryParams": {"query_context": "product._default"},
+        "namedArgs": {"qvec": [7.0, 9.0, 1.0, 4.0, 5.0, 0.0, 1.0, 3.0, 38.0, 117.0, 60.0, 2.0, 0.0, 0.0, 1.0, 11.0, 60.0, 109.0, 59.0, 32.0, 1.0, 1.0, 6.0, 26.0, 12.0, 22.0, 7.0, 69.0, 46.0, 20.0, 14.0, 21.0, 72.0, 41.0, 6.0, 25.0, 24.0, 0.0, 0.0, 4.0, 130.0, 130.0, 71.0, 7.0, 0.0, 0.0, 0.0, 45.0, 8.0, 32.0, 85.0, 130.0, 15.0, 3.0, 6.0, 12.0, 0.0, 8.0, 21.0, 78.0, 80.0, 28.0, 11.0, 9.0, 47.0, 11.0, 6.0, 11.0, 10.0, 4.0, 2.0, 14.0, 130.0, 5.0, 0.0, 0.0, 0.0, 9.0, 109.0, 130.0, 10.0, 0.0, 0.0, 22.0, 18.0, 56.0, 130.0, 25.0, 9.0, 8.0, 12.0, 39.0, 36.0, 25.0, 88.0, 19.0, 2.0, 0.0, 0.0, 0.0, 11.0, 18.0, 11.0, 8.0, 12.0, 0.0, 0.0, 0.0, 0.0, 7.0, 101.0, 57.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0, 119.0, 32.0, 89.0, 19.0, 3.0, 0.0, 0.0, 0.0, 32.0, 25.0]},
+        "statements":"SELECT meta().id FROM vectors WHERE LOWER(brand) NOT IN [\"b00\", \"b01\", \"b02\", \"b03\", \"b04\", \"b05\", \"b06\", \"b07\", \"b08\", \"b09\", \"b10\", \"b11\", \"b12\", \"b13\", \"b14\", \"b15\", \"b16\", \"b17\", \"nike\", \"puma\"] ORDER BY approx_vector_distance(vec, $qvec, 'l2_squared', 16) LIMIT 4",
+        "ordered": true,
+        "results": [
+        {
+            "id": "vec_asic_6_4630"
+        },
+        {
+            "id": "vec_asic_9_4623"
+        },
+        {
+            "id": "vec_hoka_12_28681"
+        },
+        {
+            "id": "vec_asic_9_25153"
+        }
+        ]
+    },
+    {
+        "testcase": "MB-75808 part 2: NOT IN with a constant list on include column, inline filter is the NOT IN only (no < comparisons from != terms), no cover",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement":"SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`covers` IS MISSING AND CONTAINS(v.`filter`, 'not (') AND NOT CONTAINS(v.`filter`, '<') END"
+        },
+        "queryParams": {"query_context": "product._default"},
+        "namedArgs": {"qvec": [7.0, 9.0, 1.0, 4.0, 5.0, 0.0, 1.0, 3.0, 38.0, 117.0, 60.0, 2.0, 0.0, 0.0, 1.0, 11.0, 60.0, 109.0, 59.0, 32.0, 1.0, 1.0, 6.0, 26.0, 12.0, 22.0, 7.0, 69.0, 46.0, 20.0, 14.0, 21.0, 72.0, 41.0, 6.0, 25.0, 24.0, 0.0, 0.0, 4.0, 130.0, 130.0, 71.0, 7.0, 0.0, 0.0, 0.0, 45.0, 8.0, 32.0, 85.0, 130.0, 15.0, 3.0, 6.0, 12.0, 0.0, 8.0, 21.0, 78.0, 80.0, 28.0, 11.0, 9.0, 47.0, 11.0, 6.0, 11.0, 10.0, 4.0, 2.0, 14.0, 130.0, 5.0, 0.0, 0.0, 0.0, 9.0, 109.0, 130.0, 10.0, 0.0, 0.0, 22.0, 18.0, 56.0, 130.0, 25.0, 9.0, 8.0, 12.0, 39.0, 36.0, 25.0, 88.0, 19.0, 2.0, 0.0, 0.0, 0.0, 11.0, 18.0, 11.0, 8.0, 12.0, 0.0, 0.0, 0.0, 0.0, 7.0, 101.0, 57.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0, 119.0, 32.0, 89.0, 19.0, 3.0, 0.0, 0.0, 0.0, 32.0, 25.0]},
+        "statements":"SELECT meta().id, xxx FROM vectors WHERE brand NOT IN [\"b00\", \"b01\", \"b02\", \"b03\", \"b04\", \"b05\", \"b06\", \"b07\", \"b08\", \"b09\", \"b10\", \"b11\", \"b12\", \"b13\", \"b14\", \"b15\", \"b16\", \"b17\", \"nike\", \"puma\"] ORDER BY approx_vector_distance(vec, $qvec, 'l2_squared', 16) LIMIT 4",
+        "ordered": true,
+        "results": [
+        {
+            "id": "vec_asic_6_4630"
+        },
+        {
+            "id": "vec_asic_9_4623"
+        },
+        {
+            "id": "vec_hoka_12_28681"
+        },
+        {
+            "id": "vec_asic_9_25153"
+        }
+        ]
+    },
+    {
+        "testcase": "MB-75808 part 3: negative - UDF in original predicate of NOT IN terms not pushed to indexer as inline filter, != terms used, cover",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement":"SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND ARRAY_LENGTH(v.`covers`) > 0 AND CONTAINS(v.`filter`, '<') AND NOT CONTAINS(v.`filter`, 'vec_id_ok') END"
+        },
+        "queryParams": {"query_context": "product._default"},
+        "namedArgs": {"qvec": [7.0, 9.0, 1.0, 4.0, 5.0, 0.0, 1.0, 3.0, 38.0, 117.0, 60.0, 2.0, 0.0, 0.0, 1.0, 11.0, 60.0, 109.0, 59.0, 32.0, 1.0, 1.0, 6.0, 26.0, 12.0, 22.0, 7.0, 69.0, 46.0, 20.0, 14.0, 21.0, 72.0, 41.0, 6.0, 25.0, 24.0, 0.0, 0.0, 4.0, 130.0, 130.0, 71.0, 7.0, 0.0, 0.0, 0.0, 45.0, 8.0, 32.0, 85.0, 130.0, 15.0, 3.0, 6.0, 12.0, 0.0, 8.0, 21.0, 78.0, 80.0, 28.0, 11.0, 9.0, 47.0, 11.0, 6.0, 11.0, 10.0, 4.0, 2.0, 14.0, 130.0, 5.0, 0.0, 0.0, 0.0, 9.0, 109.0, 130.0, 10.0, 0.0, 0.0, 22.0, 18.0, 56.0, 130.0, 25.0, 9.0, 8.0, 12.0, 39.0, 36.0, 25.0, 88.0, 19.0, 2.0, 0.0, 0.0, 0.0, 11.0, 18.0, 11.0, 8.0, 12.0, 0.0, 0.0, 0.0, 0.0, 7.0, 101.0, 57.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0, 119.0, 32.0, 89.0, 19.0, 3.0, 0.0, 0.0, 0.0, 32.0, 25.0]},
+        "statements":"SELECT meta().id FROM vectors WHERE NOT (LOWER(brand) IN [\"nike\", \"puma\"] OR NOT default:vec_id_ok(META().id)) ORDER BY approx_vector_distance(vec, $qvec, 'l2_squared', 16) LIMIT 4",
+        "ordered": true,
+        "results": [
+        {
+            "id": "vec_asic_6_4630"
+        },
+        {
+            "id": "vec_asic_9_4623"
+        },
+        {
+            "id": "vec_hoka_12_28681"
+        },
+        {
+            "id": "vec_asic_9_25153"
+        }
+        ]
+    },
+    {
+        "testcase": "MB-75808 part 4: negative - UDF in original predicate of NOT IN terms not pushed to indexer as inline filter, != terms used, no cover",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement":"SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`covers` IS MISSING AND CONTAINS(v.`filter`, '<') AND NOT CONTAINS(v.`filter`, 'vec_id_ok') END"
+        },
+        "queryParams": {"query_context": "product._default"},
+        "namedArgs": {"qvec": [7.0, 9.0, 1.0, 4.0, 5.0, 0.0, 1.0, 3.0, 38.0, 117.0, 60.0, 2.0, 0.0, 0.0, 1.0, 11.0, 60.0, 109.0, 59.0, 32.0, 1.0, 1.0, 6.0, 26.0, 12.0, 22.0, 7.0, 69.0, 46.0, 20.0, 14.0, 21.0, 72.0, 41.0, 6.0, 25.0, 24.0, 0.0, 0.0, 4.0, 130.0, 130.0, 71.0, 7.0, 0.0, 0.0, 0.0, 45.0, 8.0, 32.0, 85.0, 130.0, 15.0, 3.0, 6.0, 12.0, 0.0, 8.0, 21.0, 78.0, 80.0, 28.0, 11.0, 9.0, 47.0, 11.0, 6.0, 11.0, 10.0, 4.0, 2.0, 14.0, 130.0, 5.0, 0.0, 0.0, 0.0, 9.0, 109.0, 130.0, 10.0, 0.0, 0.0, 22.0, 18.0, 56.0, 130.0, 25.0, 9.0, 8.0, 12.0, 39.0, 36.0, 25.0, 88.0, 19.0, 2.0, 0.0, 0.0, 0.0, 11.0, 18.0, 11.0, 8.0, 12.0, 0.0, 0.0, 0.0, 0.0, 7.0, 101.0, 57.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0, 119.0, 32.0, 89.0, 19.0, 3.0, 0.0, 0.0, 0.0, 32.0, 25.0]},
+        "statements":"SELECT meta().id, xxx FROM vectors WHERE NOT (brand IN [\"nike\", \"puma\"] OR NOT default:vec_id_ok(META().id)) ORDER BY approx_vector_distance(vec, $qvec, 'l2_squared', 16) LIMIT 4",
+        "ordered": true,
+        "results": [
+        {
+            "id": "vec_asic_6_4630"
+        },
+        {
+            "id": "vec_asic_9_4623"
+        },
+        {
+            "id": "vec_hoka_12_28681"
+        },
+        {
+            "id": "vec_asic_9_25153"
+        }
+        ]
+    },
+    {
+        "testcase": "MB-75808 part 5: UDF term carrying original predicate not in inline filter, other != terms split from it kept, no cover",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement":"SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`covers` IS MISSING AND CONTAINS(v.`filter`, '\"puma\" <') AND NOT CONTAINS(v.`filter`, 'vec_id_ok') END"
+        },
+        "queryParams": {"query_context": "product._default"},
+        "namedArgs": {"qvec": [7.0, 9.0, 1.0, 4.0, 5.0, 0.0, 1.0, 3.0, 38.0, 117.0, 60.0, 2.0, 0.0, 0.0, 1.0, 11.0, 60.0, 109.0, 59.0, 32.0, 1.0, 1.0, 6.0, 26.0, 12.0, 22.0, 7.0, 69.0, 46.0, 20.0, 14.0, 21.0, 72.0, 41.0, 6.0, 25.0, 24.0, 0.0, 0.0, 4.0, 130.0, 130.0, 71.0, 7.0, 0.0, 0.0, 0.0, 45.0, 8.0, 32.0, 85.0, 130.0, 15.0, 3.0, 6.0, 12.0, 0.0, 8.0, 21.0, 78.0, 80.0, 28.0, 11.0, 9.0, 47.0, 11.0, 6.0, 11.0, 10.0, 4.0, 2.0, 14.0, 130.0, 5.0, 0.0, 0.0, 0.0, 9.0, 109.0, 130.0, 10.0, 0.0, 0.0, 22.0, 18.0, 56.0, 130.0, 25.0, 9.0, 8.0, 12.0, 39.0, 36.0, 25.0, 88.0, 19.0, 2.0, 0.0, 0.0, 0.0, 11.0, 18.0, 11.0, 8.0, 12.0, 0.0, 0.0, 0.0, 0.0, 7.0, 101.0, 57.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0, 119.0, 32.0, 89.0, 19.0, 3.0, 0.0, 0.0, 0.0, 32.0, 25.0]},
+        "statements":"SELECT meta().id, xxx FROM vectors WHERE NOT (NOT default:vec_id_ok(META().id) OR LOWER(brand) IN [\"nike\", \"puma\"]) ORDER BY approx_vector_distance(vec, $qvec, 'l2_squared', 16) LIMIT 4",
+        "ordered": true,
+        "results": [
+        {
+            "id": "vec_asic_6_4630"
+        },
+        {
+            "id": "vec_asic_9_4623"
+        },
+        {
+            "id": "vec_hoka_12_28681"
+        },
+        {
+            "id": "vec_asic_9_25153"
+        }
+        ]
+    },
+    {
+        "testcase": "MB-75808 part 6: negative - UDF in original BETWEEN of derived range term not pushed to indexer as inline filter, derived range term used, cover",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement":"SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND ARRAY_LENGTH(v.`covers`) > 0 AND CONTAINS(v.`filter`, '\"a\" <= lower(') AND NOT CONTAINS(v.`filter`, 'between') AND NOT CONTAINS(v.`filter`, 'vec_id_ok') END"
+        },
+        "queryParams": {"query_context": "product._default"},
+        "namedArgs": {"qvec": [7.0, 9.0, 1.0, 4.0, 5.0, 0.0, 1.0, 3.0, 38.0, 117.0, 60.0, 2.0, 0.0, 0.0, 1.0, 11.0, 60.0, 109.0, 59.0, 32.0, 1.0, 1.0, 6.0, 26.0, 12.0, 22.0, 7.0, 69.0, 46.0, 20.0, 14.0, 21.0, 72.0, 41.0, 6.0, 25.0, 24.0, 0.0, 0.0, 4.0, 130.0, 130.0, 71.0, 7.0, 0.0, 0.0, 0.0, 45.0, 8.0, 32.0, 85.0, 130.0, 15.0, 3.0, 6.0, 12.0, 0.0, 8.0, 21.0, 78.0, 80.0, 28.0, 11.0, 9.0, 47.0, 11.0, 6.0, 11.0, 10.0, 4.0, 2.0, 14.0, 130.0, 5.0, 0.0, 0.0, 0.0, 9.0, 109.0, 130.0, 10.0, 0.0, 0.0, 22.0, 18.0, 56.0, 130.0, 25.0, 9.0, 8.0, 12.0, 39.0, 36.0, 25.0, 88.0, 19.0, 2.0, 0.0, 0.0, 0.0, 11.0, 18.0, 11.0, 8.0, 12.0, 0.0, 0.0, 0.0, 0.0, 7.0, 101.0, 57.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0, 119.0, 32.0, 89.0, 19.0, 3.0, 0.0, 0.0, 0.0, 32.0, 25.0]},
+        "statements":"SELECT meta().id FROM vectors WHERE LOWER(brand) BETWEEN \"a\" AND (CASE WHEN default:vec_id_ok(META().id) THEN \"c\" ELSE \"\" END) ORDER BY approx_vector_distance(vec, $qvec, 'l2_squared', 16) LIMIT 4",
+        "ordered": true,
+        "results": [
+        {
+            "id": "vec_asic_6_4630"
+        },
+        {
+            "id": "vec_asic_9_4623"
+        },
+        {
+            "id": "vec_asic_9_25153"
+        },
+        {
+            "id": "vec_adidas_12_5302"
+        }
+        ]
+    },
+    {
+        "testcase": "MB-75808 part 7: negative - UDF in original BETWEEN of derived range term not pushed to indexer as inline filter, derived range term used, no cover",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement":"SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`covers` IS MISSING AND CONTAINS(v.`filter`, '\"a\" <= lower(') AND NOT CONTAINS(v.`filter`, 'between') AND NOT CONTAINS(v.`filter`, 'vec_id_ok') END"
+        },
+        "queryParams": {"query_context": "product._default"},
+        "namedArgs": {"qvec": [7.0, 9.0, 1.0, 4.0, 5.0, 0.0, 1.0, 3.0, 38.0, 117.0, 60.0, 2.0, 0.0, 0.0, 1.0, 11.0, 60.0, 109.0, 59.0, 32.0, 1.0, 1.0, 6.0, 26.0, 12.0, 22.0, 7.0, 69.0, 46.0, 20.0, 14.0, 21.0, 72.0, 41.0, 6.0, 25.0, 24.0, 0.0, 0.0, 4.0, 130.0, 130.0, 71.0, 7.0, 0.0, 0.0, 0.0, 45.0, 8.0, 32.0, 85.0, 130.0, 15.0, 3.0, 6.0, 12.0, 0.0, 8.0, 21.0, 78.0, 80.0, 28.0, 11.0, 9.0, 47.0, 11.0, 6.0, 11.0, 10.0, 4.0, 2.0, 14.0, 130.0, 5.0, 0.0, 0.0, 0.0, 9.0, 109.0, 130.0, 10.0, 0.0, 0.0, 22.0, 18.0, 56.0, 130.0, 25.0, 9.0, 8.0, 12.0, 39.0, 36.0, 25.0, 88.0, 19.0, 2.0, 0.0, 0.0, 0.0, 11.0, 18.0, 11.0, 8.0, 12.0, 0.0, 0.0, 0.0, 0.0, 7.0, 101.0, 57.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0, 119.0, 32.0, 89.0, 19.0, 3.0, 0.0, 0.0, 0.0, 32.0, 25.0]},
+        "statements":"SELECT meta().id, xxx FROM vectors WHERE LOWER(brand) BETWEEN \"a\" AND (CASE WHEN default:vec_id_ok(META().id) THEN \"c\" ELSE \"\" END) ORDER BY approx_vector_distance(vec, $qvec, 'l2_squared', 16) LIMIT 4",
+        "ordered": true,
+        "results": [
+        {
+            "id": "vec_asic_6_4630"
+        },
+        {
+            "id": "vec_asic_9_4623"
+        },
+        {
+            "id": "vec_asic_9_25153"
+        },
+        {
+            "id": "vec_adidas_12_5302"
+        }
+        ]
     }
 ]

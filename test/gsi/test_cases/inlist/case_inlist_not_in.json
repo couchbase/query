@@ -1,0 +1,88 @@
+[
+    {
+        "testcase": "MB-75808 part 1: NOT IN with a constant list in the early index filter of a non-covering scan is the NOT IN only (no < comparisons from != terms)",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'IndexScan3' AND v.`covers` IS MISSING AND CONTAINS(v.`filter`, 'not (ifmissingornull(') AND NOT CONTAINS(v.`filter`, '<') END"
+        },
+        "statements": "SELECT meta().id, type FROM shellTest WHERE c21 > 0 AND IFMISSINGORNULL(c22, -1) NOT IN [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 5, 25, \"5a\"] ORDER BY meta().id",
+        "ordered": true,
+        "results": [
+            {
+                "id": "test23_inlist",
+                "type": "test"
+            },
+            {
+                "id": "test26_inlist",
+                "type": "test"
+            },
+            {
+                "id": "test2d_inlist",
+                "type": "test"
+            },
+            {
+                "id": "test2h_inlist",
+                "type": "test"
+            },
+            {
+                "id": "test2k_inlist",
+                "type": "test"
+            },
+            {
+                "id": "test2o_inlist",
+                "type": "test"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-75808 part 2: volatile expression in original predicate of NOT IN terms not in the early index filter of a non-covering scan (it would be evaluated again after Fetch), != terms used",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'IndexScan3' AND v.`covers` IS MISSING AND CONTAINS(v.`filter`, '<') AND NOT CONTAINS(LOWER(v.`filter`), 'random') END"
+        },
+        "statements": "SELECT meta().id, type FROM shellTest WHERE c21 > 0 AND NOT (IFMISSINGORNULL(c22, -1) IN [5, 25] OR RANDOM() < 0) ORDER BY meta().id",
+        "ordered": true,
+        "results": [
+            {
+                "id": "test23_inlist",
+                "type": "test"
+            },
+            {
+                "id": "test26_inlist",
+                "type": "test"
+            },
+            {
+                "id": "test2a_inlist",
+                "type": "test"
+            },
+            {
+                "id": "test2d_inlist",
+                "type": "test"
+            },
+            {
+                "id": "test2h_inlist",
+                "type": "test"
+            },
+            {
+                "id": "test2k_inlist",
+                "type": "test"
+            },
+            {
+                "id": "test2o_inlist",
+                "type": "test"
+            }
+        ]
+    }
+]

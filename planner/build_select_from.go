@@ -1530,12 +1530,25 @@ func (this *builder) getFilterForIndex(alias string, join, allowNow, inline bool
 		entry.UnsetFlags(IE_INLINE_FILTER_ALL)
 	}
 
+	// filters split from an original predicate that is used below are implied by it
+	// (e.g. the != terms of a NOT IN), leave them out (MB-75808)
+	origGroups := getOrigGroups(filters, inline, allowNow)
+
 	terms := make(expression.Expressions, 0, len(filters))
 	for _, fl := range filters {
 		fltr := fl.FltrExpr()
 		origFltr := fl.OrigExpr()
+		if origFltr != nil && fl.OrigExprExcluded(inline, allowNow) {
+			// the original predicate has a subquery, UDF or volatile expression from
+			// another term split from it, use this filter's own term instead (the
+			// original predicate stays in this.filter)
+			terms = append(terms, fltr.Copy())
+			continue
+		}
 
-		if origFltr != nil {
+		if origFltr == nil && origGroups[fl.OrigGroup()] {
+			continue
+		} else if origFltr != nil {
 			terms = append(terms, origFltr.Copy())
 			if this.filter != nil {
 				this.filter, err = expression.RemoveExpr(this.filter, origFltr)
@@ -1556,6 +1569,21 @@ func (this *builder) getFilterForIndex(alias string, join, allowNow, inline bool
 	}
 
 	return filter, selec, nil
+}
+
+// origGroups of the filters that carry their original predicate, if it can be used
+// in the index filter (see Filter.OrigExprExcluded())
+func getOrigGroups(filters base.Filters, inline, allowNow bool) map[uint64]bool {
+	var origGroups map[uint64]bool
+	for _, fl := range filters {
+		if fl.OrigGroup() != 0 && fl.OrigExpr() != nil && !fl.OrigExprExcluded(inline, allowNow) {
+			if origGroups == nil {
+				origGroups = make(map[uint64]bool)
+			}
+			origGroups[fl.OrigGroup()] = true
+		}
+	}
+	return origGroups
 }
 
 // get the filters used by getFilterForIndex() without side effect, together with their

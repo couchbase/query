@@ -53,6 +53,7 @@ type exprClassifier struct {
 	alias           string
 	recursion       bool
 	recurseExpr     expression.Expression
+	recurseGroup    uint64 // origGroup of the filters split from recurseExpr
 	recursionJoin   bool
 	recurseJoinExpr expression.Expression
 	isOnclause      bool
@@ -391,11 +392,12 @@ func (this *exprClassifier) visitDefault(expr expression.Expression) (interface{
 	// if expression transformation generates new AND terms, recurse
 	if and, ok := dnfExpr.(*expression.And); ok {
 		if len(keyspaces) == 1 {
-			recursion := this.recursion
-			defer func() { this.recursion = recursion }()
+			recursion, recurseGroup := this.recursion, this.recurseGroup
+			defer func() { this.recursion, this.recurseGroup = recursion, recurseGroup }()
 			this.recursion = true
 			if this.recurseExpr == nil {
 				this.recurseExpr = expr
+				this.recurseGroup = base.NewOrigGroup()
 			}
 		} else {
 			recursionJoin := this.recursionJoin
@@ -439,6 +441,15 @@ func (this *exprClassifier) visitDefault(expr expression.Expression) (interface{
 	hasSubq, hasUdf, err := expression.FindExprParts(expr)
 	if err != nil {
 		return nil, err
+	}
+
+	// expr is one term split from origExpr, which may contain subqueries or UDFs from the others
+	origHasSubq, origHasUdf := hasSubq, hasUdf
+	if this.recursion && origExpr != nil && origExpr != expr {
+		origHasSubq, origHasUdf, err = expression.FindExprParts(origExpr)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	isOuter := false
@@ -503,6 +514,12 @@ func (this *exprClassifier) visitDefault(expr expression.Expression) (interface{
 		}
 		if hasUdf {
 			filter.SetUdf()
+		}
+		if this.recursion && len(origKeyspaces) == 1 {
+			filter.SetOrigGroup(this.recurseGroup)
+			if origExpr != nil {
+				filter.SetOrigFlags(origHasSubq, origHasUdf)
+			}
 		}
 
 		if len(keyspaces) == 1 {

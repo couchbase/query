@@ -1590,6 +1590,9 @@ func (this *builder) getIndexFilters(entry *indexEntry, node *algebra.KeyspaceTe
 	index := entry.index
 
 	var indexFilters expression.Expressions
+	var indexFilterGroups []uint64 // parallel to indexFilters: origGroup of a split filter
+	var origGroups map[uint64]bool // origGroups whose original predicate is in indexFilters
+	splitFilters := false
 	var hasIndexJoinFilters bool
 	filters := baseKeyspace.Filters()
 	joinFilters := baseKeyspace.JoinFilters()
@@ -1798,11 +1801,34 @@ func (this *builder) getIndexFilters(entry *indexEntry, node *algebra.KeyspaceTe
 					continue
 				}
 			}
+			// the original predicate of a filter split from it may have a subquery, UDF or
+			// volatile expression from another term split from it (for a Bhive index the
+			// index filters are evaluated by the indexer, see inlineFilterExcluded())
+			origExcluded := fl.OrigExprExcluded(inline, !inline)
 			if base.IsDerivedExpr(fltrExpr) && !fl.IsJoin() {
 				derived = true
-				if fl.OrigExpr() != nil {
+				if origExcluded {
+					// use the derived term itself
+					derived = false
+				} else if fl.OrigExpr() != nil {
 					fltrExpr = fl.OrigExpr()
 					orig = true
+				}
+			}
+			// for a filter split from an original predicate (e.g. one != term of a NOT IN),
+			// use the original predicate instead if it is covered, the other filters split
+			// from it are then left out below (MB-75808)
+			indexFltr := fltrExpr
+			group := fl.OrigGroup()
+			useOrigGroup := false
+			if group != 0 && !derived && !fl.IsJoin() && !chkOr && !chkUnnest && !origExcluded {
+				if origExpr := fl.OrigExpr(); origExpr != nil {
+					if expression.IsCovered(origExpr, alias, coverExprs, false) {
+						indexFltr = origExpr
+						useOrigGroup = true
+					}
+				} else {
+					splitFilters = true
 				}
 			}
 			covered := expression.IsCovered(fltrExpr, alias, coverExprs, false)
@@ -1834,7 +1860,18 @@ func (this *builder) getIndexFilters(entry *indexEntry, node *algebra.KeyspaceTe
 						}
 					}
 					if !derived || orig {
-						indexFilters = append(indexFilters, fltrExpr)
+						indexFilters = append(indexFilters, indexFltr)
+						if useOrigGroup {
+							if origGroups == nil {
+								origGroups = make(map[uint64]bool)
+							}
+							origGroups[group] = true
+						}
+						g := uint64(0)
+						if !useOrigGroup && fl.OrigExpr() == nil {
+							g = group
+						}
+						indexFilterGroups = append(indexFilterGroups, g)
 					}
 				} else if includeJoin {
 					eq, self, other, joinKeyspace := this.eqJoinFilter(fl, alias)
@@ -1845,6 +1882,18 @@ func (this *builder) getIndexFilters(entry *indexEntry, node *algebra.KeyspaceTe
 				}
 			}
 		}
+	}
+
+	if splitFilters && len(origGroups) > 0 {
+		// leave out filters implied by an original predicate already in indexFilters
+		n := 0
+		for i, fltr := range indexFilters {
+			if g := indexFilterGroups[i]; g == 0 || !origGroups[g] {
+				indexFilters[n] = fltr
+				n++
+			}
+		}
+		indexFilters = indexFilters[:n]
 	}
 
 	if len(indexFilters) > 0 {
