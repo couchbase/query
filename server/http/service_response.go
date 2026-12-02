@@ -662,9 +662,15 @@ func (this *httpRequest) Result(item value.AnnotatedValue) bool {
 			this.SetState(server.FATAL)
 			success = false
 		} else {
+			// the next row is predicted with what was written before this one too (separator, prefix): after the
+			// first row, the separator has a comma
+			next := this.writer.mark() - beforeWrites
+			if this.resultCount == 0 && this.format != XML {
+				next++
+			}
 			this.resultSize += (this.writer.mark() - beforeResult)
 			this.resultCount++
-			if !this.writer.sizeFlush() {
+			if !this.writer.sizeFlush(next) {
 				this.SetState(server.FATAL)
 				success = false
 			}
@@ -2107,14 +2113,20 @@ func (this *bufferedWriter) timeFlush() {
 	}
 }
 
+// net/http buffers what it writes to the connection in 4 KiB
+const _HTTP_CONN_BUFFER = 4 << 10
+
 // flush on a full buffer
-func (this *bufferedWriter) sizeFlush() bool {
+// next is the size of what was just written for a row (with its separator and prefix): flush now if another row of
+// that size would not fit, so the buffer does not grow past its capacity (a grown buffer is not taken back by the
+// pool). A row larger than the capacity, or much larger than the one before it, still grows it.
+func (this *bufferedWriter) sizeFlush(next int) bool {
 	if this.closed {
 		return true
 	}
 
 	// beyond capacity
-	if this.buffer.Len() > this.buffer_pool.BufferCapacity() {
+	if this.buffer.Len()+next > this.buffer_pool.BufferCapacity() {
 		w := this.req.resp // our request's response writer
 
 		// write response header and data buffered so far using request's response writer:
@@ -2127,14 +2139,22 @@ func (this *bufferedWriter) sizeFlush() bool {
 		}
 
 		// write out and empty the buffer
+		n := this.buffer.Len()
 		if !this.copyWithTimeout(w, this.buffer) {
 			return false
 		}
 		this.buffer.Reset()
 
 		// do the flushing
+		// net/http fills its connection buffer and then writes the rest straight to the connection when that is
+		// more than a buffer's worth, leaving only the chunk's CRLF behind: skip the extra system call to flush it
+		// (TestLargeWriteSentWithoutFlush holds net/http to this). The data has gone, so the time flush waits as after
+		// a flush; the CRLF goes with the next write, the next row's or the end of the response (time flushes only
+		// happen when a row is written), so a client that waits for whole chunks gets these rows only then.
 		this.lastFlush = util.Now()
-		w.(http.Flusher).Flush()
+		if n <= 2*_HTTP_CONN_BUFFER {
+			w.(http.Flusher).Flush()
+		}
 	}
 	return true
 }
