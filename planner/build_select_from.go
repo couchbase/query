@@ -26,6 +26,7 @@ import (
 	"github.com/couchbase/query/value"
 )
 
+// datastore/couchbase finds up to _MAX_FIND_KEYS (16) fields with json.FindKeys: more go through the slower scan
 const _MAX_EARLY_PROJECTION = 15
 const _MAX_XATTRS = 15
 

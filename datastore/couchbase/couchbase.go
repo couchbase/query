@@ -2936,6 +2936,9 @@ func (b *keyspace) fetch(fullName, qualifiedName, scopeName, collectionName stri
 	return nil
 }
 
+// most top-level fields doFetch looks for with json.FindKeys (the planner projects at most 15 early)
+const _MAX_FIND_KEYS = 16
+
 func doFetch(k string, fullName string, v *gomemcached.MCResponse, context datastore.QueryContext,
 	projection []string, xattrs bool) value.AnnotatedValue {
 
@@ -2968,28 +2971,49 @@ func doFetch(k string, fullName string, v *gomemcached.MCResponse, context datas
 		val = value.NewAnnotatedValue(value.NewParsedValue(raw, (v.DataType&gomemcached.DatatypeFlagJSON != 0)))
 	} else {
 		val = value.NewAnnotatedValue(value.NewNestedScopeValue(nil))
-		var scan json.ScanState
-		json.SetScanState(&scan, raw)
-	proj:
-		for found := 0; found < len(projection); {
-			k, e := scan.ScanKeys()
-			if e != nil || k == nil {
-				break
+		isJSON := v.DataType&gomemcached.DatatypeFlagJSON != 0
+
+		// KV has validated documents flagged as JSON: jump over the fields not needed instead of scanning them
+		var kvs [_MAX_FIND_KEYS]json.KeyValue
+		n, ok := 0, false
+		if isJSON && len(projection) <= len(kvs) {
+			n, ok = json.FindKeys(raw, projection, kvs[:])
+		}
+		if ok {
+			for _, kv := range kvs[:n] {
+				val.SetField(projection[kv.Key], value.NewParsedValue(kv.Value, true))
 			}
-			field := util.ByteToString(k)
-			for i := range projection {
-				if projection[i] == field {
-					v1, e := scan.NextValue()
-					if e != nil {
-						break proj
-					}
-					val.SetField(projection[i], value.NewParsedValue(v1, (v.DataType&gomemcached.DatatypeFlagJSON != 0)))
-					found++
+		} else {
+			var scan json.ScanState
+			json.SetScanState(&scan, raw)
+			// a field repeated in the document counts once (the later value wins), so that the others are still found
+			var seen uint64
+		proj:
+			for found := 0; found < len(projection); {
+				k, e := scan.ScanKeys()
+				if e != nil || k == nil {
 					break
 				}
+				field := util.ByteToString(k)
+				for i := range projection {
+					if projection[i] == field {
+						v1, e := scan.NextValue()
+						if e != nil {
+							break proj
+						}
+						val.SetField(projection[i], value.NewParsedValue(v1, isJSON))
+						if i >= 64 || seen&(1<<i) == 0 {
+							if i < 64 {
+								seen |= 1 << i
+							}
+							found++
+						}
+						break
+					}
+				}
 			}
+			scan.Release()
 		}
-		scan.Release()
 		raw = nil
 	}
 
@@ -3201,7 +3225,7 @@ func getSubDocFetchResults(k string, fullName string, v *gomemcached.MCResponse,
 		// a document that isn't JSON) leaves it missing, as when the whole document is got, and any other failure,
 		// such as a document too deep for sub-doc, gets the whole document instead
 		if status == gomemcached.SUCCESS {
-			val.SetField(projection[index], value.NewValue(raw))
+			val.SetField(projection[index], value.NewParsedValue(raw, true))
 		} else if !subDocFieldMissing(status) {
 			val.Recycle()
 			return nil, false
