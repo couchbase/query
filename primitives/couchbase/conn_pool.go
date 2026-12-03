@@ -10,9 +10,11 @@
 package couchbase
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
 	"net"
+	"os"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -239,6 +241,49 @@ func (cp *connectionPool) relaxIdleKeepAlive(idle time.Duration) int {
 	return relaxed
 }
 
+// setupTimeoutError is a new connection whose node accepted it but didn't answer the TLS handshake or HELLO in time
+// (e.g. a hung memcached, whose connections the kernel still accepts): the connection wasn't made, and nothing was sent
+// on it, so any operation can be tried again. A timeout connecting (e.g. the node unreachable) or authenticating isn't
+// one. Its text says i/o timeout, as the timeouts isTimeoutError() takes do.
+type setupTimeoutError struct {
+	error
+	step string // what wasn't answered: "TLS handshake" or "HELLO"
+}
+
+func (e setupTimeoutError) Error() string { return e.step + ": i/o timeout (" + e.error.Error() + ")" }
+
+func (e setupTimeoutError) Unwrap() error { return e.error }
+
+func isSetupTimeout(err error) bool {
+	var s setupTimeoutError
+	return errors.As(err, &s)
+}
+
+// markSetupTimeout marks the error a setup step failed with as a setup timeout if it is the step's deadline passing
+// (deadline: context.DeadlineExceeded for the TLS handshake, os.ErrDeadlineExceeded for HELLO), and not, say, the
+// network becoming unreachable, or the TCP connect timing out
+func markSetupTimeout(err error, step string, deadline error) error {
+	if errors.Is(err, deadline) {
+		return setupTimeoutError{err, step}
+	}
+	return err
+}
+
+// markTLSHandshakeTimeout marks the error a TLS connect failed with as a setup timeout if the handshake timed out. The
+// handshake, bounded with the connect by the dial timeout, fails with the context's error itself; a TCP connect that
+// times out fails with a *net.OpError, whose error also matches context.DeadlineExceeded, and isn't one (the node
+// isn't reachable, as for a plain connection)
+func markTLSHandshakeTimeout(err error) error {
+	var op *net.OpError
+	if err == nil || errors.As(err, &op) {
+		return err
+	}
+	return markSetupTimeout(err, "TLS handshake", context.DeadlineExceeded)
+}
+
+// the TLS connect (tests change it)
+var connectTLS = memcached.ConnectTLS
+
 // Use regular in-the-clear connection if tlsConfig is nil.
 // Use secure connection (TLS) if tlsConfig is set.
 func defaultMkConn(host string, ah AuthHandler, tlsConfig *tls.Config, bucketName string) (*memcached.Client, string, error) {
@@ -249,7 +294,8 @@ func defaultMkConn(host string, ah AuthHandler, tlsConfig *tls.Config, bucketNam
 	if tlsConfig == nil {
 		conn, err = memcached.Connect("tcp", host)
 	} else {
-		conn, err = memcached.ConnectTLS("tcp", host, tlsConfig)
+		conn, err = connectTLS("tcp", host, tlsConfig)
+		err = markTLSHandshakeTimeout(err)
 	}
 
 	if err != nil {
@@ -263,9 +309,10 @@ func defaultMkConn(host string, ah AuthHandler, tlsConfig *tls.Config, bucketNam
 		}
 	}
 
+	setupDeadline := noDeadline
 	if DefaultTimeout > 0 {
-		dl, _ := getDeadline(noDeadline, _NO_TIMEOUT, DefaultTimeout)
-		conn.SetDeadline(dl)
+		setupDeadline, _ = getDeadline(noDeadline, _NO_TIMEOUT, DefaultTimeout)
+		conn.SetDeadline(setupDeadline)
 	}
 
 	// freshly created connections go straight into active use
@@ -315,11 +362,21 @@ func defaultMkConn(host string, ah AuthHandler, tlsConfig *tls.Config, bucketNam
 	}
 
 	if len(features) > 0 {
+		// HELLO needs neither data nor credentials, so memcached answers it at once: a node that has accepted the
+		// connection (as the kernel does for a memcached that is stopped or hung) but doesn't answer it within the
+		// connection timeout isn't answering, and the connection fails then rather than at DefaultTimeout. The rest
+		// of the setup, which can wait for cbauth, keeps DefaultTimeout.
+		if DefaultDialTimeout > 0 {
+			if dl := time.Now().Add(DefaultDialTimeout); setupDeadline.IsZero() || dl.Before(setupDeadline) {
+				conn.SetDeadline(dl)
+			}
+		}
 		res, err := conn.EnableFeatures(features)
 		if err != nil && isTimeoutError(err) {
 			conn.Close()
-			return nil, "", err
+			return nil, "", markSetupTimeout(err, "HELLO", os.ErrDeadlineExceeded)
 		}
+		conn.SetDeadline(setupDeadline)
 
 		if err != nil || res.Status != gomemcached.SUCCESS {
 			logging.Warnf("Unable to enable features %v", err)

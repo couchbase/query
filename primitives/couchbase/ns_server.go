@@ -427,6 +427,7 @@ type Bucket struct {
 	nodeList         unsafe.Pointer // *[]Node
 	notAvailRefresh  int64          // MB-75752: time of the last refresh for a node that hadn't loaded the bucket
 	notAvailOutcome  unsafe.Pointer // *notAvailOutcome: MB-75752: the outcome of the latest of those refreshes
+	setupRefresh     int64          // time of the last refresh for a node that didn't answer the TLS handshake or HELLO
 
 	tempServers     []string          // temporary connections for forward NMVB handling
 	tempConnPools   []*connectionPool // will be folded on standard connection pools on refresh

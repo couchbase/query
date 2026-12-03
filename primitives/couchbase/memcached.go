@@ -186,6 +186,7 @@ type doDescriptor struct {
 	amendReplica    bool
 	pool            *connectionPool
 	notAvailSince   int64 // MB-75752: when the operation began waiting for a node to load the bucket
+	setupSince      int64 // when a new connection first timed out in setup (TLS handshake or HELLO)
 }
 
 // MB-75752: while a node loads the bucket, the operations waiting for it refresh the bucket at most this often
@@ -197,6 +198,16 @@ var notAvailRefreshInterval = time.Second
 func (b *Bucket) notAvailRefreshDue(now int64) bool {
 	last := atomic.LoadInt64(&b.notAvailRefresh)
 	return now-last >= int64(notAvailRefreshInterval) && atomic.CompareAndSwapInt64(&b.notAvailRefresh, last, now)
+}
+
+// the operations retrying a node that doesn't answer the TLS handshake or HELLO refresh the bucket at most this often
+// between them
+var setupRefreshInterval = time.Second
+
+// Return true if the caller is to refresh the bucket now, for a node that doesn't answer the TLS handshake or HELLO
+func (b *Bucket) setupRefreshDue(now int64) bool {
+	last := atomic.LoadInt64(&b.setupRefresh)
+	return now-last >= int64(setupRefreshInterval) && atomic.CompareAndSwapInt64(&b.setupRefresh, last, now)
 }
 
 // The outcome of a refresh for a node that hadn't loaded the bucket, kept for the operations that didn't make it
@@ -419,7 +430,10 @@ func (b *Bucket) getVbConnection(vb uint32, desc *doDescriptor, random bool) (co
 		// check for a new vbmap
 		// Or if there is a mismatch between the current connection security config, and the one used to initialize the bucket's
 		// connection pools. If there is, refresh the bucket
-		if desc.version == b.Version || securityCfgMismatch {
+		// The operations retrying a node that doesn't answer the TLS handshake or HELLO refresh at most once an interval
+		// between them, not each on every retry: a new map usually comes streamed (a failover), which bumps the version
+		setup := isSetupTimeout(err)
+		if (desc.version == b.Version && (!setup || b.setupRefreshDue(time.Now().UnixNano()))) || securityCfgMismatch {
 			b.Refresh()
 		}
 
@@ -435,6 +449,19 @@ func (b *Bucket) getVbConnection(vb uint32, desc *doDescriptor, random bool) (co
 			// see if we can use a replica
 			desc.replica++
 			desc.amendReplica = true
+		} else if setup {
+			// the node accepted the connection but didn't answer the TLS handshake or HELLO (e.g. it hung): no
+			// connection was made and nothing was sent, so as for a connection error, back off and retry, until a new
+			// map (e.g. a failover) moves the vbucket, the node answers, or the retries run out; for no longer in all
+			// than DefaultTimeout from the first such timeout, which is as long as a connection used to wait for HELLO.
+			// A timeout connecting or authenticating isn't retried
+			now := time.Now().UnixNano()
+			if desc.setupSince == 0 {
+				desc.setupSince = now
+			}
+			desc.retry = (DefaultTimeout <= 0 || now-desc.setupSince < int64(DefaultTimeout)) &&
+				backOff(desc.backOffAttempts, desc.maxTries, backOffDuration, true)
+			desc.backOffAttempts++
 		} else {
 			desc.retry = false
 		}

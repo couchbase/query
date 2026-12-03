@@ -464,6 +464,13 @@ func (b *Bucket) UpdateBucket2(msgPrefix string, streamingFn StreamingFn) errors
 			b.replaceConnPools2(newcps, true /* bucket already locked */)
 
 			tmpb.ah = b.ah
+
+			// a new map is a new version, as refresh() counts it: operations that compare the version they started
+			// with (e.g. on a timeout) find the map moved and retry on it, rather than give up, when the map that
+			// moved their v-bucket came streamed rather than by a refresh (which then finds nothing changed)
+			if b.vBucketServerMap != nil && b.changedVBServerMap(&tmpb.VBSMJson) {
+				b.Version++
+			}
 			b.vBucketServerMap = unsafe.Pointer(&tmpb.VBSMJson)
 			b.nodeList = unsafe.Pointer(&tmpb.NodesJSON)
 			b.Unlock()
