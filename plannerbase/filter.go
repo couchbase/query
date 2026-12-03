@@ -10,7 +10,6 @@ package plannerbase
 
 import (
 	"fmt"
-	"sync/atomic"
 
 	"github.com/couchbase/query/errors"
 	"github.com/couchbase/query/expression"
@@ -61,16 +60,6 @@ type Filter struct {
 	eqRight       EqElem                // right-hand-side equivalent class element
 	eqfId         int32                 // equivalent filter id
 	origGroup     uint64                // non-zero: one of the filters split from one original predicate
-}
-
-// The planner may split one predicate into several filters (e.g. NOT IN into one != per
-// element). Only the first of them carries the original predicate (origExpr), the others have
-// no origExpr. These filters share an origGroup, such that when the original predicate is used,
-// the other filters split from it (which it implies) can be left out.
-var _ORIG_GROUP uint64
-
-func NewOrigGroup() uint64 {
-	return atomic.AddUint64(&_ORIG_GROUP, 1)
 }
 
 type EqElem interface {
@@ -143,6 +132,11 @@ func (this *Filter) EquivalentTo(other *Filter) bool {
 		this.fltrFlags == other.fltrFlags
 }
 
+// The planner may split one predicate into several filters (e.g. NOT IN into one != per
+// element). Only the first of them carries the original predicate (origExpr), the others have
+// no origExpr. These filters share an origGroup, such that when the original predicate is used,
+// the other filters split from it (which it implies) can be left out. An origGroup is unique
+// within the planning of a statement (see planner.PrepareContext.NewOrigGroup()).
 func (this *Filter) OrigGroup() uint64 {
 	return this.origGroup
 }
@@ -151,7 +145,7 @@ func (this *Filter) SetOrigGroup(origGroup uint64) {
 	this.origGroup = origGroup
 }
 
-// For a filter split from an original predicate (see origGroup), the flags for subqueries,
+// For a filter split from an original predicate (see OrigGroup()), the flags for subqueries,
 // UDFs and volatile expressions describe the filter's own term (fltrExpr) only, while its
 // original expression may contain any of these from the other terms split from it. Record
 // them for the original expression, see OrigExprExcluded().

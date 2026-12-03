@@ -333,16 +333,18 @@ func (this *BaseKeyspace) VectorFilters() Filters {
 }
 
 func (this *BaseKeyspace) AddFilter(filter *Filter) {
-	found := false
+	// filters split from one predicate (e.g. the != terms of a NOT IN, see DNF.visitNotIn())
+	// are not compared with each other: that is quadratic in the size of a NOT IN list
+	group := filter.OrigGroup()
 	for i := range this.filters {
+		if group != 0 && this.filters[i].OrigGroup() == group {
+			continue
+		}
 		if filter.EquivalentTo(this.filters[i]) {
-			found = true
-			break
+			return
 		}
 	}
-	if !found {
-		this.filters = append(this.filters, filter)
-	}
+	this.filters = append(this.filters, filter)
 }
 
 func (this *BaseKeyspace) AddJoinFilter(joinfilter *Filter) {
