@@ -1360,6 +1360,11 @@ func (this *builder) getFilterForIndex(alias string, join, allowNow, inline bool
 
 	filters := baseKeyspace.Filters()
 	terms := make(expression.Expressions, 0, len(filters))
+	// filters split from an original predicate (e.g. the != terms of a NOT IN) are implied by
+	// it, leave them out when the original predicate is used (MB-75808): termGroups is parallel
+	// to terms, origGroup of a split filter without its original predicate
+	termGroups := make([]uint64, 0, len(filters))
+	var origGroups map[uint64]bool
 	selec := OPT_SELEC_NOT_AVAIL
 	doSelec := false
 	if this.useCBO && this.keyspaceUseCBO(alias) {
@@ -1403,8 +1408,21 @@ func (this *builder) getFilterForIndex(alias string, join, allowNow, inline bool
 			}
 		}
 
-		if origFltr != nil {
+		if origFltr != nil && fl.OrigExprExcluded(inline, allowNow) {
+			// the original predicate has a subquery, UDF or volatile expression from
+			// another term split from it, use this filter's own term instead (the
+			// original predicate stays in this.filter)
+			terms = append(terms, fltr.Copy())
+			termGroups = append(termGroups, 0)
+		} else if origFltr != nil {
 			terms = append(terms, origFltr.Copy())
+			termGroups = append(termGroups, 0)
+			if fl.OrigGroup() != 0 {
+				if origGroups == nil {
+					origGroups = make(map[uint64]bool)
+				}
+				origGroups[fl.OrigGroup()] = true
+			}
 			if this.filter != nil {
 				this.filter, err = expression.RemoveExpr(this.filter, origFltr)
 				if err != nil {
@@ -1413,6 +1431,7 @@ func (this *builder) getFilterForIndex(alias string, join, allowNow, inline bool
 			}
 		} else if !base.IsDerivedExpr(fltr) {
 			terms = append(terms, fltr.Copy())
+			termGroups = append(termGroups, fl.OrigGroup())
 		}
 
 		if doSelec && !fl.HasPlanFlags() {
@@ -1423,6 +1442,17 @@ func (this *builder) getFilterForIndex(alias string, join, allowNow, inline bool
 				selec = OPT_SELEC_NOT_AVAIL
 			}
 		}
+	}
+
+	if len(origGroups) > 0 {
+		n := 0
+		for i, term := range terms {
+			if g := termGroups[i]; g == 0 || !origGroups[g] {
+				terms[n] = term
+				n++
+			}
+		}
+		terms = terms[:n]
 	}
 
 	var filter expression.Expression
