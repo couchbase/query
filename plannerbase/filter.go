@@ -11,6 +11,7 @@ package plannerbase
 import (
 	"fmt"
 	"maps"
+	"sync/atomic"
 
 	"github.com/couchbase/query/errors"
 	"github.com/couchbase/query/expression"
@@ -39,6 +40,10 @@ const (
 	FLTR_HAS_VOLATILE                     // has reference to volatile expression
 	FLTR_HAS_NON_NOW_VOLATILE             // has reference to volatile expression not starting with NOW
 	FLTR_HAS_UDF                          // has User-Defined Functions (UDF) references
+	FLTR_ORIG_SUBQ                        // original expression has subquery (see SetOrigFlags())
+	FLTR_ORIG_UDF                         // original expression has UDF references
+	FLTR_ORIG_VOLATILE                    // original expression has volatile expression
+	FLTR_ORIG_NON_NOW_VOL                 // original expression has volatile expression not starting with NOW
 )
 
 const TEMP_PLAN_FLAGS = (FLTR_IN_INDEX_SPAN | FLTR_IN_HASH_JOIN)
@@ -56,6 +61,17 @@ type Filter struct {
 	eqLeft        EqElem                // left-hand-side equivalent class element
 	eqRight       EqElem                // right-hand-side equivalent class element
 	eqfId         int32                 // equivalent filter id
+	origGroup     uint64                // non-zero: one of the filters split from one original predicate
+}
+
+// The planner may split one predicate into several filters (e.g. NOT IN into one != per
+// element). Only the first of them carries the original predicate (origExpr), the others have
+// no origExpr. These filters share an origGroup, such that when the original predicate is used,
+// the other filters split from it (which it implies) can be left out.
+var _ORIG_GROUP uint64
+
+func NewOrigGroup() uint64 {
+	return atomic.AddUint64(&_ORIG_GROUP, 1)
 }
 
 type EqElem interface {
@@ -103,6 +119,7 @@ func (this *Filter) Copy() *Filter {
 		eqLeft:    this.eqLeft,
 		eqRight:   this.eqRight,
 		eqfId:     this.eqfId,
+		origGroup: this.origGroup,
 	}
 
 	rv.keyspaces = make(map[string]string, len(this.keyspaces))
@@ -121,6 +138,52 @@ func (this *Filter) EquivalentTo(other *Filter) bool {
 		len(this.origKeyspaces) == len(other.origKeyspaces) &&
 		this.optBits == other.optBits &&
 		this.fltrFlags == other.fltrFlags
+}
+
+func (this *Filter) OrigGroup() uint64 {
+	return this.origGroup
+}
+
+func (this *Filter) SetOrigGroup(origGroup uint64) {
+	this.origGroup = origGroup
+}
+
+// For a filter split from an original predicate (see origGroup), the flags for subqueries,
+// UDFs and volatile expressions describe the filter's own term (fltrExpr) only, while its
+// original expression may contain any of these from the other terms split from it. Record
+// them for the original expression, see OrigExprExcluded().
+func (this *Filter) SetOrigFlags(hasSubq, hasUdf bool) {
+	if hasSubq {
+		this.fltrFlags |= FLTR_ORIG_SUBQ
+	}
+	if hasUdf {
+		this.fltrFlags |= FLTR_ORIG_UDF
+	}
+	if this.origExpr != nil && this.origExpr.HasVolatileExpr() {
+		this.fltrFlags |= FLTR_ORIG_VOLATILE
+		if this.origExpr.HasNonNowVolatileExpr() {
+			this.fltrFlags |= FLTR_ORIG_NON_NOW_VOL
+		}
+	}
+}
+
+// Whether the original expression of a filter split from an original predicate cannot be
+// used in place of the filter (in an index filter) since it contains a subquery, a UDF (for an
+// inline filter evaluated by the indexer) or a volatile expression (all of them if allowNow is
+// false, otherwise those not starting with NOW), even though the filter's own term does not.
+// A filter that is not split has its original expression described by its own flags.
+func (this *Filter) OrigExprExcluded(inline, allowNow bool) bool {
+	if this.origGroup == 0 || this.origExpr == nil {
+		return false
+	}
+	flags := this.fltrFlags
+	if (flags&FLTR_ORIG_SUBQ) != 0 || (inline && (flags&FLTR_ORIG_UDF) != 0) {
+		return true
+	}
+	if allowNow {
+		return (flags & FLTR_ORIG_NON_NOW_VOL) != 0
+	}
+	return (flags & FLTR_ORIG_VOLATILE) != 0
 }
 
 func (this *Filter) IsOnclause() bool {

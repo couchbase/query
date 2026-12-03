@@ -44,6 +44,9 @@ func TestInlist(t *testing.T) {
 	// bug fixes
 	runMatch("case_inlist_hash_bugs.json", false, false, qc, t)
 
+	// NOT IN in the early index filter of a non-covering scan
+	runMatch("case_inlist_not_in.json", false, true, qc, t)
+
 	fmt.Println("Dropping indexes")
 	runStmt(qc, "DROP INDEX shellTest.st_idx1")
 	runStmt(qc, "DROP INDEX shellTest.st_idx2")
