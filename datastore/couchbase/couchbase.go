@@ -2820,10 +2820,16 @@ func (b *keyspace) fetch(fullName, qualifiedName, scopeName, collectionName stri
 	var bulkResponse map[string]*gomemcached.MCResponse
 	var mcr *gomemcached.MCResponse
 	var err error
+	var fullGet []string // keys whose sub-doc lookups failed although the fields may exist
 
 	l := len(keys)
 	if l == 0 {
 		return nil
+	}
+
+	// a field name that sub-doc can't look up reliably: get the whole document (see subDocPathsSafe)
+	if useSubDoc && !subDocPathsSafe(projection) {
+		useSubDoc = false
 	}
 
 	ls := len(subPaths)
@@ -2882,7 +2888,12 @@ func (b *keyspace) fetch(fullName, qualifiedName, scopeName, collectionName stri
 			if !useSubDoc {
 				fetchMap[keys[0]] = doFetch(keys[0], fullName, mcr, context, projection, false)
 			} else {
-				fetchMap[keys[0]] = getSubDocFetchResults(keys[0], fullName, mcr, projection, context)
+				av, ok := getSubDocFetchResults(keys[0], fullName, mcr, projection, context)
+				if ok {
+					fetchMap[keys[0]] = av
+				} else {
+					fullGet = keys
+				}
 			}
 		}
 
@@ -2899,7 +2910,11 @@ func (b *keyspace) fetch(fullName, qualifiedName, scopeName, collectionName stri
 			}
 		} else if useSubDoc {
 			for k, v := range bulkResponse {
-				fetchMap[k] = getSubDocFetchResults(k, fullName, v, projection, context)
+				if av, ok := getSubDocFetchResults(k, fullName, v, projection, context); ok {
+					fetchMap[k] = av
+				} else {
+					fullGet = append(fullGet, k)
+				}
 				i++
 			}
 			logging.Debugf("(Sub-doc) Requested keys %d Fetched %d keys ", l, i)
@@ -2910,6 +2925,12 @@ func (b *keyspace) fetch(fullName, qualifiedName, scopeName, collectionName stri
 			}
 			logging.Debugf("Requested keys %d Fetched %d keys ", l, i)
 		}
+	}
+
+	if len(fullGet) > 0 {
+		// get the whole documents of keys whose lookups failed although the fields may exist
+		return b.fetch(fullName, qualifiedName, scopeName, collectionName, fullGet, fetchMap, context, subPaths,
+			projection, false, clientContext...)
 	}
 
 	return nil
@@ -3118,20 +3139,72 @@ func getSubDocXattrFetchResults(k string, fullName string, v *gomemcached.MCResp
 	return val
 }
 
+// whether the projected field names can be looked up with sub-doc. KV finds a field by comparing the name in
+// the lookup path with the name as the document spells it, so the name must mean the same to KV as to query,
+// and have only one spelling:
+//   - KV reads . [ ] and the backtick in a path as path syntax (a.b is the field b in the field a)
+//   - JSON can spell " \ / and control characters in more than one way (such as / and \/), and documents keep
+//     the spelling of whatever wrote them (SDKs, imports, XDCR...); KV decodes only \u escapes in names, while
+//     query decodes all, so a lookup could miss a field the document has
+//   - an empty name isn't a path
+//
+// A fetch with such a name gets the whole document, as when sub-doc isn't used, and the fields are picked from
+// it by query.
+func subDocPathsSafe(projection []string) bool {
+	for _, n := range projection {
+		if n == "" || strings.IndexFunc(n, func(r rune) bool {
+			return r < 0x20 || strings.ContainsRune(".[]`\"\\/", r)
+		}) >= 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// whether a failed lookup means the field is missing, as it is when the whole document is got
+func subDocFieldMissing(status gomemcached.Status) bool {
+	switch status {
+	case gomemcached.SUBDOC_PATH_NOT_FOUND, gomemcached.SUBDOC_PATH_MISMATCH, gomemcached.SUBDOC_DOC_NOT_JSON:
+		return true
+	}
+	return false
+}
+
 func getSubDocFetchResults(k string, fullName string, v *gomemcached.MCResponse, projection []string,
-	context datastore.QueryContext) value.AnnotatedValue {
+	context datastore.QueryContext) (value.AnnotatedValue, bool) {
+
+	if tenant.IsServerless() {
+		ru, _ := v.ComputeUnits()
+		context.RecordKvRU(tenant.Unit(ru))
+	}
 
 	val := value.NewAnnotatedValue(value.NewNestedScopeValue(nil))
-	index := 0
-	for off := 0; off < len(v.Body)-6 && index < len(projection); index++ {
+	off := 0
+	for index := 0; index < len(projection); index++ {
+		// each result is a 2 byte status, a 4 byte value length, then the value; a response that's short or
+		// malformed gets the whole document
+		if len(v.Body)-off < 6 {
+			val.Recycle()
+			return nil, false
+		}
 		status := gomemcached.Status(binary.BigEndian.Uint16(v.Body[off:]))
 		off += 2
 		rawLen := int(binary.BigEndian.Uint32(v.Body[off:]))
 		off += 4
+		if rawLen > len(v.Body)-off {
+			val.Recycle()
+			return nil, false
+		}
 		raw := v.Body[off : off+rawLen]
 		off += rawLen
-		if status != gomemcached.SUBDOC_PATH_NOT_FOUND && index < len(projection) {
+		// a field is set only when its lookup succeeded; a failure that means the field is missing (not found, or
+		// a document that isn't JSON) leaves it missing, as when the whole document is got, and any other failure,
+		// such as a document too deep for sub-doc, gets the whole document instead
+		if status == gomemcached.SUCCESS {
 			val.SetField(projection[index], value.NewValue(raw))
+		} else if !subDocFieldMissing(status) {
+			val.Recycle()
+			return nil, false
 		}
 	}
 
@@ -3142,12 +3215,7 @@ func getSubDocFetchResults(k string, fullName string, v *gomemcached.MCResponse,
 	val.SetMetaField(value.META_EXPIRATION, uint32(0))
 	val.SetId(k)
 
-	if tenant.IsServerless() {
-		ru, _ := v.ComputeUnits()
-		context.RecordKvRU(tenant.Unit(ru))
-	}
-
-	return val
+	return val, true
 }
 
 func (k *keyspace) checkRefresh(err error) {
