@@ -398,7 +398,7 @@ func (this *exprClassifier) visitDefault(expr expression.Expression) (any, error
 			this.recursion = true
 			if this.recurseExpr == nil {
 				this.recurseExpr = expr
-				this.recurseGroup = base.NewOrigGroup()
+				this.recurseGroup = this.context.NewOrigGroup()
 			}
 		} else {
 			recursionJoin := this.recursionJoin

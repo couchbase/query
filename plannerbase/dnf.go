@@ -248,8 +248,18 @@ func (this *DNF) VisitFunction(expr expression.Function) (any, error) {
 func (this *DNF) visitNotIn(first expression.Expression, second *expression.ArrayConstruct) (
 	any, error) {
 
+	// leave out duplicate elements (other than volatile ones): the != terms of a NOT IN are
+	// not compared with each other when added as filters (see BaseKeyspace.AddFilter())
+	seen := make(map[string]bool, len(second.Operands()))
 	neqs := make([]expression.Expression, 0, len(second.Operands()))
 	for _, s := range second.Operands() {
+		if !s.HasVolatileExpr() {
+			k := s.String()
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+		}
 		neq := expression.NewNE(first, s)
 		neqs = append(neqs, neq)
 	}

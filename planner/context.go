@@ -9,6 +9,8 @@
 package planner
 
 import (
+	"sync/atomic"
+
 	"github.com/couchbase/query/auth"
 	"github.com/couchbase/query/datastore"
 	"github.com/couchbase/query/expression"
@@ -37,6 +39,9 @@ type PrepareContext struct {
 
 	// cache of ReplaceParameters() results
 	replaced map[string]expression.Expression
+
+	// last origGroup given to filters split from one predicate (see plannerbase.Filter)
+	origGroup atomic.Uint64
 }
 
 func NewPrepareContext(rv *PrepareContext, requestId, queryContext string,
@@ -61,6 +66,12 @@ func NewPrepareContext(rv *PrepareContext, requestId, queryContext string,
 	rv.planStabilityErrorPolicy = planStabilityErrorPolicy
 	rv.scanConsistency = scanConsistency
 	return
+}
+
+// NewOrigGroup returns a new origGroup, unique within the planning of a statement: the
+// context is shared by the builders (and their copies) of the statement and its subqueries
+func (this *PrepareContext) NewOrigGroup() uint64 {
+	return this.origGroup.Add(1)
 }
 
 func (this *PrepareContext) RequestId() string {

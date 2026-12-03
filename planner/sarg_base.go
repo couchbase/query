@@ -10,6 +10,7 @@ package planner
 
 import (
 	"maps"
+	"reflect"
 
 	"github.com/couchbase/query/datastore"
 	"github.com/couchbase/query/expression"
@@ -99,7 +100,21 @@ func (this *sarg) getSelec(pred expression.Expression) float64 {
 		array = true
 	}
 
+	// a filter of another type is not equivalent, checked first since EquivalentTo() is
+	// expensive and this is done for every term of every filter sarged (quadratic in the
+	// number of filters, e.g. the != terms of a large NOT IN). pred is a comparison, IN,
+	// LIKE or ANY predicate, whose EquivalentTo() only matches the same type, unless pred
+	// is constant (value equivalence). Not checked for a Cover, which matches the expression
+	// it covers (not expected here)
+	predType := reflect.TypeOf(pred)
+	checkType := pred.Value() == nil
+	if _, ok := pred.(*expression.Cover); ok {
+		checkType = false
+	}
 	for _, fl := range this.baseKeyspace.Filters() {
+		if checkType && reflect.TypeOf(fl.FltrExpr()) != predType {
+			continue
+		}
 		if pred.EquivalentTo(fl.FltrExpr()) {
 			if array {
 				return fl.ArraySelec()
