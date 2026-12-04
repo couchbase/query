@@ -1050,7 +1050,11 @@ func (this *Context) SetTxTimeout(txTimeout time.Duration) {
 }
 
 func (this *Context) SetTransactionInfo(txId string, txStmtNum int64) (err errors.Error) {
-	txContext := transactions.GetTransContext(txId)
+	// Only the users that started the transaction may use it. Another user gets the same error as for an
+	// unknown txid, so that the error does not tell whether the transaction exists. Bad credentials do not
+	// get this far: an HTTP request whose credentials fail to authenticate is refused with an authentication
+	// error when it is read (server/http/service_request.go).
+	txContext := transactions.GetUserTransContext(txId, transactions.UsersKey(this.credentials))
 	if txContext == nil {
 		return errors.NewTransactionContextError(fmt.Errorf("transaction (%s) is not present", txId))
 	} else if err := txContext.TxValid(); err != nil {
