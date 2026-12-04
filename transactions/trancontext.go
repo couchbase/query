@@ -359,23 +359,7 @@ func (this *TranContext) Content(r map[string]interface{}, includeMutations bool
 		r["sequences"] = this.sequences
 	}
 
-	usedMemory := int64(_TXCONTEXT_SIZE + len(this.txData) + len(this.AtrCollection()))
-	if txMutations := this.TxMutations(); txMutations != nil {
-		if tranMemory, ok := txMutations.(datastore.TransactionMemory); ok {
-			usedMemory += tranMemory.TransactionUsedMemory()
-		}
-		if includeMutations {
-			// marshall & unmarshal to ensure only simple types are present in the output
-			b, err := json.Marshal(txMutations)
-			if err == nil {
-				m := make(map[string]interface{})
-				err = json.Unmarshal(b, &m)
-				if err == nil {
-					r["mutations"] = m
-				}
-			}
-		}
-	}
+	usedMemory := int64(_TXCONTEXT_SIZE+len(this.txData)+len(this.AtrCollection())) + this.mutationsContent(r, includeMutations)
 
 	if usedMemory > 0 {
 		r["usedMemory"] = usedMemory
@@ -387,4 +371,30 @@ func (this *TranContext) Content(r map[string]interface{}, includeMutations bool
 			r["data"] = drv
 		}
 	}
+}
+
+// holds the lock while using the mutations: commit and rollback unset them before recycling them,
+// and so wait for this to finish
+func (this *TranContext) mutationsContent(r map[string]interface{}, includeMutations bool) (usedMemory int64) {
+	this.mutex.RLock()
+	defer this.mutex.RUnlock()
+	txMutations := this.txMutations
+	if txMutations == nil {
+		return
+	}
+	if tranMemory, ok := txMutations.(datastore.TransactionMemory); ok {
+		usedMemory = tranMemory.TransactionUsedMemory()
+	}
+	if includeMutations {
+		// marshall & unmarshal to ensure only simple types are present in the output
+		b, err := json.Marshal(txMutations)
+		if err == nil {
+			m := make(map[string]interface{})
+			err = json.Unmarshal(b, &m)
+			if err == nil {
+				r["mutations"] = m
+			}
+		}
+	}
+	return
 }
