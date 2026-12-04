@@ -57,6 +57,17 @@ export LD_LIBRARY_PATH=$GOPATH/lib:${LD_LIBRARY_PATH}
 go clean -testcache
 
 cd ../
+
+# only packages with test files, so go test doesn't print "[no test files]" for the rest;
+# packages go list can't load are kept so go test reports them as failures
+TESTPKGS='{{if or .TestGoFiles .XTestGoFiles .Error}}{{.ImportPath}}{{end}}'
+pkgs=`go list -e -tags enterprise -f "$TESTPKGS" $*`
+if [ -z "$pkgs" ] ; then
+     echo "no test files in:$args"
+     exit 0
+fi
+set -- $pkgs
+
 if [[ `uname` == "Darwin" ]] ; then
      go test -tags enterprise -exec "env LD_LIBRARY_PATH=${LD_LIBRARY_PATH} DYLD_LIBRARY_PATH=${LD_LIBRARY_PATH}" $verbose $*
 else

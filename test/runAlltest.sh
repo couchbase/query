@@ -60,8 +60,12 @@ go clean -testcache
 trap interrupt 2 15
 cd ../
 
+# only packages with test files, so go test doesn't print "[no test files]" for the rest;
+# packages go list can't load are kept so go test reports them as failures
+TESTPKGS='{{if or .TestGoFiles .XTestGoFiles .Error}}{{.ImportPath}}{{end}}'
+
 # test/gsi packages only run with GSI_TEST set, so leave them to runtests.sh below
-pkgs=`go list -e -tags enterprise ./... | grep -v /test/gsi/`
+pkgs=`go list -e -tags enterprise -f "$TESTPKGS" ./... | grep -v /test/gsi/`
 if [ -z "$pkgs" ] ; then
      echo "go list found no packages"
      cleanup
@@ -71,7 +75,7 @@ fi
 # query-ee is a separate module (go.mod replaces it with ../query-ee), so ./... does not include its packages
 ee_pkgs=
 if [ -d ../query-ee ]; then
-     ee_pkgs="github.com/couchbase/query-ee/..."
+     ee_pkgs=`go list -e -tags enterprise -f "$TESTPKGS" github.com/couchbase/query-ee/...`
 fi
 
 if [[ `uname` == "Darwin" ]] ; then
