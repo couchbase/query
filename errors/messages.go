@@ -4067,6 +4067,22 @@ var errData = []ErrData{
 		},
 	},
 	{
+		Code:        W_ROLE_HELD_THROUGH_GROUP, // 5271
+		symbol:      "W_ROLE_HELD_THROUGH_GROUP",
+		Description: "User «name» has role «role» only through group(s) «groups». Revoke it from the group(s).",
+		Reason: []string{
+			"An attempt was made to revoke a role from a user that holds the role only through one or more of its groups.",
+		},
+		Action: []string{
+			"Revoke the role from the group, or remove the user from the group.",
+		},
+		IsUser:    YES,
+		IsWarning: true,
+		AppliesTo: []string{
+			"Server",
+		},
+	},
+	{
 		Code:        W_USER_WITH_NO_ROLES, // 5280
 		symbol:      "W_USER_WITH_NO_ROLES",
 		Description: "User «name» has no roles. Connecting with this user may not be possible",

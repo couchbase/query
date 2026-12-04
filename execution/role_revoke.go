@@ -120,7 +120,12 @@ func (this *RevokeRole) revokeUserRoles(context *Context, deleteRoleMap map[data
 					continue eachDeleteRole
 				}
 			}
-			context.Warning(errors.NewRoleNotPresent("User", userId, auth.RoleToAlias(deleteRole.Name), deleteRole.Target))
+			if groups := user.RoleGroups[deleteRole]; len(groups) > 0 {
+				context.Warning(errors.NewRoleHeldThroughGroup(userId, auth.RoleToAlias(deleteRole.Name),
+					deleteRole.Target, groups))
+			} else {
+				context.Warning(errors.NewRoleNotPresent("User", userId, auth.RoleToAlias(deleteRole.Name), deleteRole.Target))
+			}
 		}
 
 		// Create a new list of roles for the user: their current

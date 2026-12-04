@@ -28,6 +28,14 @@ type Role struct {
 	BucketName     string `json:"bucket_name"`
 	ScopeName      string `json:"scope_name"`
 	CollectionName string `json:"collection_name"`
+	// Origins is set by ns_server when reading users: where the user gets the role from,
+	// the user itself (type "user") or a group (type "group"). Not sent when writing.
+	Origins []RoleOrigin `json:"origins,omitempty"`
+}
+
+type RoleOrigin struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
 }
 
 type Group struct {
@@ -124,7 +132,7 @@ func (c *Client) PutUserInfo(u *User) error {
 		params["password"] = u.Password
 	}
 	if len(u.Groups) > 0 {
-		first := false
+		first := true
 		var s string
 		for i := 0; i < len(u.Groups); i++ {
 			if u.Groups[i] != "" {

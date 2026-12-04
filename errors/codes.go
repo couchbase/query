@@ -302,6 +302,7 @@ const (
 	E_ROLE_NOT_FOUND                             ErrorCode = 5250
 	W_ROLE_ALREADY_PRESENT                       ErrorCode = 5260
 	W_ROLE_NOT_PRESENT                           ErrorCode = 5270
+	W_ROLE_HELD_THROUGH_GROUP                    ErrorCode = 5271
 	W_USER_WITH_NO_ROLES                         ErrorCode = 5280
 	W_GROUP_WITH_NO_ROLES                        ErrorCode = 5281
 	_RETIRED_5290                                          = 5290

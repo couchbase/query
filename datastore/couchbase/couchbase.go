@@ -683,44 +683,78 @@ func (s *store) UserInfo() (value.Value, errors.Error) {
 	return value.NewValue(data), nil
 }
 
+// cbRoleTarget returns the target of a role: bucket, bucket:scope or bucket:scope:collection.
+func cbRoleTarget(bucketName, scopeName, collectionName string) string {
+	if collectionName != "" && collectionName != "*" {
+		return bucketName + ":" + scopeName + ":" + collectionName
+	} else if scopeName != "" && scopeName != "*" {
+		return bucketName + ":" + scopeName
+	}
+	return bucketName
+}
+
+// cbUser converts a user read from ns_server.
+// ns_server returns a user's own roles merged with the roles of the user's groups and
+// tells them apart through origins (roles without origins are the user's own). A role
+// the user holds only through groups is marked Inherited, so that it is not written back
+// as one of the user's own roles; the groups a role comes from go to RoleGroups.
+func cbUser(u *cb.User) datastore.User {
+	ret := datastore.User{Name: u.Name, Id: u.Id, Domain: u.Domain, Groups: u.Groups,
+		Roles: make([]datastore.Role, len(u.Roles))}
+	for i, r := range u.Roles {
+		role := datastore.Role{Name: r.Role, Target: cbRoleTarget(r.BucketName, r.ScopeName, r.CollectionName)}
+		own := len(r.Origins) == 0
+		var groups []string
+		for _, o := range r.Origins {
+			if o.Type == "user" {
+				own = true
+			} else if o.Type == "group" {
+				groups = append(groups, o.Name)
+			}
+		}
+		if len(groups) > 0 {
+			if ret.RoleGroups == nil {
+				ret.RoleGroups = make(map[datastore.Role][]string, len(u.Roles))
+			}
+			ret.RoleGroups[role] = groups
+		}
+		role.Inherited = !own
+		ret.Roles[i] = role
+	}
+	return ret
+}
+
 func (s *store) GetUserInfoAll() ([]datastore.User, errors.Error) {
 	sourceUsers, err := s.client.GetUserInfoAll()
 	if err != nil {
 		return nil, errors.NewSystemUnableToRetrieveError(err, "user information")
 	}
 	resultUsers := make([]datastore.User, len(sourceUsers))
-	for i, u := range sourceUsers {
-		resultUsers[i].Name = u.Name
-		resultUsers[i].Id = u.Id
-		resultUsers[i].Domain = u.Domain
-		roles := make([]datastore.Role, len(u.Roles))
-		for j, r := range u.Roles {
-			roles[j].Name = r.Role
-			if r.CollectionName != "" && r.CollectionName != "*" {
-				roles[j].Target = r.BucketName + ":" + r.ScopeName + ":" + r.CollectionName
-			} else if r.ScopeName != "" && r.ScopeName != "*" {
-				roles[j].Target = r.BucketName + ":" + r.ScopeName
-			} else if r.BucketName != "" {
-				roles[j].Target = r.BucketName
-			}
-		}
-		resultUsers[i].Roles = roles
+	for i := range sourceUsers {
+		resultUsers[i] = cbUser(&sourceUsers[i])
 	}
 	return resultUsers, nil
+}
+
+// cbUserRoles returns the roles to store for a user: its own roles, without the
+// roles it holds only through its groups.
+func cbUserRoles(roles []datastore.Role) []cb.Role {
+	ret := make([]cb.Role, 0, len(roles))
+	for _, r := range roles {
+		if r.Inherited {
+			continue
+		}
+		ret = append(ret, cb.Role{Role: r.Name, BucketName: r.Target})
+	}
+	return ret
 }
 
 func (s *store) PutUserInfo(u *datastore.User) errors.Error {
 	var outputUser cb.User
 	outputUser.Name = u.Name
 	outputUser.Id = u.Id
-	outputUser.Roles = make([]cb.Role, len(u.Roles))
+	outputUser.Roles = cbUserRoles(u.Roles)
 	outputUser.Domain = u.Domain
-	for i, r := range u.Roles {
-		outputUser.Roles[i].Role = r.Name
-		if len(r.Target) > 0 {
-			outputUser.Roles[i].BucketName = r.Target
-		}
-	}
 	outputUser.Password = u.Password
 	outputUser.Groups = u.Groups
 	err := s.client.PutUserInfo(&outputUser)
@@ -749,18 +783,7 @@ func (s *store) GetUserInfo(u *datastore.User) errors.Error {
 	if err != nil {
 		return errors.NewSystemUnableToRetrieveError(err, "user information")
 	}
-	u.Id = outputUser.Id
-	u.Domain = outputUser.Domain
-	if len(outputUser.Roles) > 0 {
-		u.Roles = make([]datastore.Role, len(outputUser.Roles))
-		for i, v := range outputUser.Roles {
-			u.Roles[i].Name = v.Role
-			u.Roles[i].Target = v.BucketName
-			u.Roles[i].IsScope = v.ScopeName != "" && v.CollectionName == ""
-		}
-	}
-	u.Name = outputUser.Name
-	u.Groups = outputUser.Groups
+	*u = cbUser(&outputUser)
 	return nil
 }
 
