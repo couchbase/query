@@ -166,14 +166,17 @@ func newHttpRequest(rv *httpRequest, resp http.ResponseWriter, req *http.Request
 		if rv.stmtCnt == 0 {
 			if rv.Natural() == "" {
 				err = errors.NewServiceErrorMissingValue("statement or prepared")
-			} else if rv.Natural() != "" {
-				// natural_context is always required. Beyond that the request
-				// picks a path by which credentials it carries: the Capella iQ
-				// path (natural_cred and natural_orgid, both required together)
-				// or the direct path (natural_config). If neither path's params
-				// are present, fail here.
+			} else {
+				// natural_context is required unless the request is a turn in a
+				// chat session (natural_chatid), which takes its keyspaces from
+				// the chat; on a chat turn a supplied natural_context is ignored
+				// and not validated (see serviceNaturalRequest). Beyond that the
+				// request picks a path by which credentials it carries: the
+				// Capella iQ path (natural_cred and natural_orgid, both required
+				// together) or the direct path (natural_config). If neither
+				// path's params are present, fail here.
 				missingForNatural := []string{}
-				if rv.NaturalContext() == "" {
+				if rv.NaturalContext() == "" && rv.NaturalChatId() == "" {
 					missingForNatural = append(missingForNatural, "\"natural_context\"")
 				}
 
