@@ -9,6 +9,7 @@
 package system
 
 import (
+	"github.com/couchbase/query/auth"
 	"github.com/couchbase/query/datastore"
 	"github.com/couchbase/query/distributed"
 	"github.com/couchbase/query/errors"
@@ -115,11 +116,25 @@ func (b *transactionsKeyspace) Fetch(keys []string, keysMap map[string]value.Ann
 func (b *transactionsKeyspace) Delete(deletes value.Pairs, context datastore.QueryContext, preserveMutations bool) (
 	int, value.Pairs, errors.Errors) {
 
-	var err errors.Error
+	// a plan prepared without the privilege (e.g. on an older node) must not expire transactions:
+	// keep this check even though the plan has the privilege. Delete runs once per batch of keys,
+	// so it checks once per batch, which is cheap as cbauth caches the result
+	privs := auth.NewPrivileges()
+	privs.Add("", auth.PRIV_SYSTEM_READ, auth.PRIV_PROPS_NONE)
+	err := datastore.GetDatastore().Authorize(privs, context.Credentials())
+	if err != nil {
+		return 0, nil, errors.Errors{err}
+	}
+
+	var deleted value.Pairs
+	if preserveMutations {
+		deleted = make(value.Pairs, 0, len(deletes))
+	}
+	count := 0
 
 	// now that the node name can change in flight, use a consistent one across deletes
 	whoAmI := distributed.RemoteAccess().WhoAmI()
-	for i, pair := range deletes {
+	for _, pair := range deletes {
 		name := pair.Name
 		node, localKey := distributed.RemoteAccess().SplitKey(name)
 		nodeName := decodeNodeName(node)
@@ -127,40 +142,36 @@ func (b *transactionsKeyspace) Delete(deletes value.Pairs, context datastore.Que
 		// remote entry
 		if len(nodeName) != 0 && nodeName != whoAmI {
 
+			// the transaction counts as deleted only when the remote DELETE succeeds
+			ok := true
 			distributed.RemoteAccess().GetRemoteDoc(nodeName, localKey,
 				"transactions", "DELETE", nil,
 				func(warn errors.Error) {
+					ok = false
 					if !warn.HasCause(errors.W_SYSTEM_REMOTE_NODE_NOT_FOUND) {
 						context.Warning(warn)
 					}
 				},
 				distributed.NO_CREDS, "", nil)
+			if !ok {
+				continue
+			}
 
 			// local entry
 		} else {
 			err = transactions.DeleteTransContext(localKey, true)
-		}
-
-		if err != nil {
-			errs := errors.Errors{err}
-			if preserveMutations {
-				deleted := make([]value.Pair, i)
-				if i > 0 {
-					copy(deleted, deletes[0:i-1])
-				}
-
-				return i, deleted, errs
-			} else {
-				return i, nil, errs
+			if err != nil {
+				return count, deleted, errors.Errors{err}
 			}
 		}
+
+		count++
+		if preserveMutations {
+			deleted = append(deleted, pair)
+		}
 	}
 
-	if preserveMutations {
-		return len(deletes), deletes, nil
-	} else {
-		return len(deletes), nil, nil
-	}
+	return count, deleted, nil
 }
 
 func newTransactionsKeyspace(p *namespace) (*transactionsKeyspace, errors.Error) {

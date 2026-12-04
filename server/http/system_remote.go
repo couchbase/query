@@ -360,15 +360,20 @@ func (this *systemRemoteHttp) GetRemoteDoc(node string, key string, endpoint str
 		return
 	}
 
+	// no document wanted, as for a DELETE, whose body (true) is not one: the operation succeeded
+	if docFn == nil {
+		return
+	}
+
 	jErr := json.Unmarshal(body, &doc)
 	if jErr != nil {
 		if warnFn != nil {
-			errors.NewSystemRemoteWarning(jErr, "fetch", endpoint)
+			warnFn(errors.NewSystemRemoteWarning(jErr, "fetch", endpoint))
 		}
 		return
 	}
 
-	if docFn != nil && doc != nil {
+	if doc != nil {
 		docFn(doc)
 	}
 }
