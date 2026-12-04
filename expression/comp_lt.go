@@ -47,13 +47,50 @@ func (this *LT) Evaluate(item value.Value, context Context) (value.Value, error)
 		return nil, err
 	}
 
-	cmp := first.Compare(second)
-	switch actual := cmp.Actual().(type) {
-	case float64:
-		return value.NewValue(actual < 0), nil
+	cmp, missingOrNull := compare(first, second)
+	if missingOrNull != nil {
+		return missingOrNull, nil
+	}
+	return boolValue(cmp < 0), nil
+}
+
+// compare returns the collation order of first and second, or a non-nil MISSING or NULL
+// result if they have none. Scalars use Collate() because Compare() boxes the order twice.
+func compare(first, second value.Value) (int, value.Value) {
+	ft, st := first.Type(), second.Type()
+	switch {
+	case ft == value.MISSING:
+		switch first.(type) {
+		case value.AnnotatedValue, *value.ScopeValue:
+			return 0, first.Compare(second)
+		}
+		return 0, first
+	case st == value.MISSING:
+		switch second.(type) {
+		case value.AnnotatedValue, *value.ScopeValue:
+			return 0, first.Compare(second)
+		}
+		return 0, second
+	case ft == value.NULL || st == value.NULL:
+		return 0, value.NULL_VALUE
+	case ft == value.BOOLEAN || ft == value.NUMBER || ft == value.STRING || ft == value.BINARY:
+		return first.Collate(second), nil
 	}
 
-	return cmp, nil
+	// Arrays and objects compare element-wise and can yield MISSING / NULL.
+	cmp := first.Compare(second)
+	if actual, ok := cmp.Actual().(float64); ok {
+		return int(actual), nil
+	}
+	return 0, cmp
+}
+
+// boolValue returns the shared TRUE / FALSE values, avoiding NewValue's type switch.
+func boolValue(b bool) value.Value {
+	if b {
+		return value.TRUE_VALUE
+	}
+	return value.FALSE_VALUE
 }
 
 /*

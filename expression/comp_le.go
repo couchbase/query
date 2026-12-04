@@ -47,13 +47,11 @@ func (this *LE) Evaluate(item value.Value, context Context) (value.Value, error)
 		return nil, err
 	}
 
-	cmp := first.Compare(second)
-	switch actual := cmp.Actual().(type) {
-	case float64:
-		return value.NewValue(actual <= 0), nil
+	cmp, missingOrNull := compare(first, second)
+	if missingOrNull != nil {
+		return missingOrNull, nil
 	}
-
-	return cmp, nil
+	return boolValue(cmp <= 0), nil
 }
 
 /*

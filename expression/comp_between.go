@@ -51,25 +51,19 @@ func (this *Between) Evaluate(item value.Value, context Context) (value.Value, e
 	if err != nil {
 		return nil, err
 	}
-	lowCmp := op.Compare(low)
-	if lowCmp.Type() == value.MISSING {
-		return lowCmp, nil
+	lowCmp, lowRes := compare(op, low)
+	if lowRes != nil && lowRes.Type() == value.MISSING {
+		return lowRes, nil
 	}
 
-	highCmp := op.Compare(high)
-	if highCmp.Type() == value.MISSING {
-		return highCmp, nil
+	highCmp, highRes := compare(op, high)
+	switch {
+	case highRes != nil && highRes.Type() == value.MISSING:
+		return highRes, nil
+	case lowRes != nil || highRes != nil:
+		return value.NULL_VALUE, nil
 	}
-
-	switch lowActual := lowCmp.Actual().(type) {
-	case float64:
-		switch highActual := highCmp.Actual().(type) {
-		case float64:
-			return value.NewValue(lowActual >= 0 && highActual <= 0), nil
-		}
-	}
-
-	return value.NULL_VALUE, nil
+	return boolValue(lowCmp >= 0 && highCmp <= 0), nil
 }
 
 /*
