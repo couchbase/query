@@ -735,21 +735,160 @@ func CurlURLStringToObject(urlS string) (*url.URL, error) {
 	// Replace multiple adjacent forward slashes with a single forward slash
 	urlObj := resolvedURL.JoinPath()
 
+	// Normalise the path. This form is what the allowed list is compared with, and what is sent.
+	if err = normalizeCurlPath(urlObj); err != nil {
+		return nil, err
+	}
+
 	return urlObj, nil
 
 }
 
-// Checks if the URL matches any URLs restricted by Couchbase
-func cbRestrictedURLCheck(url *url.URL) error {
+// normalizeCurlPath puts the escaped path of u in the normal form of RFC 3986 section 6.2.2:
+// escapes of unreserved characters (A-Z a-z 0-9 - . _ ~) are decoded, the hex digits of the
+// other escapes are upper-cased, and dot segments and empty segments are removed. Escapes of
+// reserved characters such as %2F, %3B and %2B are kept: they do not mean the bare character.
+func normalizeCurlPath(u *url.URL) error {
+	escaped := u.EscapedPath()
+	if escaped == "" {
+		return nil
+	}
 
-	path := url.EscapedPath()
+	segs := strings.Split(escaped, "/")
+	out := make([]string, 0, len(segs))
+	trailing := false
+	for _, s := range segs {
+		n, err := normalizePathSegment(s)
+		if err != nil {
+			return err
+		}
+		trailing = false
+		switch n {
+		case "":
+		case ".":
+			trailing = true
+		case "..":
+			if len(out) > 0 {
+				out = out[:len(out)-1]
+			}
+			trailing = true
+		default:
+			out = append(out, n)
+		}
+	}
+	if strings.HasSuffix(escaped, "/") || len(out) == 0 {
+		trailing = true
+	}
+
+	rawPath := "/" + strings.Join(out, "/")
+	if trailing && len(out) > 0 {
+		rawPath += "/"
+	}
+	path, err := url.PathUnescape(rawPath)
+	if err != nil {
+		return fmt.Errorf("Invalid escape sequence in request URL path.")
+	}
+	u.Path = path
+	u.RawPath = rawPath
+
+	// the path checked must be the path sent
+	if u.EscapedPath() != rawPath {
+		return fmt.Errorf("Unsupported request URL path.")
+	}
+	return nil
+}
+
+func normalizePathSegment(s string) (string, error) {
+	if strings.IndexByte(s, '%') < 0 {
+		return s, nil
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] != '%' {
+			b.WriteByte(s[i])
+			continue
+		}
+		if i+2 >= len(s) || !isHexDigit(s[i+1]) || !isHexDigit(s[i+2]) {
+			return "", fmt.Errorf("Invalid escape sequence in request URL path.")
+		}
+		c := unhexDigit(s[i+1])<<4 | unhexDigit(s[i+2])
+		if isUnreservedChar(c) {
+			b.WriteByte(c)
+		} else {
+			b.WriteByte('%')
+			b.WriteString(strings.ToUpper(s[i+1 : i+3]))
+		}
+		i += 2
+	}
+	return b.String(), nil
+}
+
+func isHexDigit(c byte) bool {
+	return ('0' <= c && c <= '9') || ('a' <= c && c <= 'f') || ('A' <= c && c <= 'F')
+}
+
+func unhexDigit(c byte) byte {
+	switch {
+	case '0' <= c && c <= '9':
+		return c - '0'
+	case 'a' <= c && c <= 'f':
+		return c - 'a' + 10
+	default:
+		return c - 'A' + 10
+	}
+}
+
+func isUnreservedChar(c byte) bool {
+	return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') ||
+		c == '-' || c == '.' || c == '_' || c == '~'
+}
+
+// decodedPathSegments splits the escaped path of u on "/" and fully unescapes each segment,
+// as servers such as ns_server do when they route a request. Empty segments are dropped.
+// An escaped "/" stays inside its segment.
+func decodedPathSegments(u *url.URL) []string {
+	segs := strings.Split(u.EscapedPath(), "/")
+	out := make([]string, 0, len(segs))
+	for _, s := range segs {
+		if s == "" {
+			continue
+		}
+		if d, err := url.PathUnescape(s); err == nil {
+			s = d
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// hasSegmentPrefix reports whether the first segments of path are the segments of prefix
+func hasSegmentPrefix(path, prefix []string) bool {
+	if len(prefix) > len(path) {
+		return false
+	}
+	for i := range prefix {
+		if path[i] != prefix[i] {
+			return false
+		}
+	}
+	return true
+}
+
+var _CB_RESTRICTED_PATHS = [][]string{
+	{"diag", "eval"},
+}
+
+// Checks if the URL matches any URLs restricted by Couchbase.
+// The fully decoded path is compared, so that every way of writing a restricted path is caught.
+func cbRestrictedURLCheck(url *url.URL) error {
 
 	// Restrict access to the cluster's /diag/eval endpoint
 	// Restrict any URL where the path begins with /diag/eval
-	matched := hasPathPrefix(path, "/diag/eval")
-
-	if matched {
-		return fmt.Errorf("Access restricted - %v.", url.String())
+	segs := decodedPathSegments(url)
+	for _, r := range _CB_RESTRICTED_PATHS {
+		if hasSegmentPrefix(segs, r) {
+			return fmt.Errorf("Access restricted - %v.", url.String())
+		}
 	}
 
 	return nil
@@ -799,7 +938,7 @@ func allowlistCheck(list map[string]interface{}, urlObj *url.URL) error {
 			return fmt.Errorf("Restrict access with disallowed urls")
 		}
 		if len(dURL) > 0 {
-			disallow := matchUrl(urlObj, dURL)
+			disallow := matchUrl(urlObj, dURL, true)
 			if disallow {
 				return fmt.Errorf("The endpoint %s is not permitted", urlObj.String())
 			}
@@ -812,7 +951,7 @@ func allowlistCheck(list map[string]interface{}, urlObj *url.URL) error {
 			return fmt.Errorf("allowed_urls should be list of urls present in the allowedlists.")
 		}
 		if len(alURL) > 0 {
-			allow := matchUrl(urlObj, alURL)
+			allow := matchUrl(urlObj, alURL, false)
 			if allow {
 				return nil
 			}
@@ -828,9 +967,15 @@ func allowlistCheck(list map[string]interface{}, urlObj *url.URL) error {
 
 // Check if URL is allowed/disallowed as per the allowlist/ disallow list
 // Checks each element of the input URL with the URLs in the list
-func matchUrl(u *url.URL, list []*url.URL) bool {
+// decoded = true compares the fully decoded paths, which matches more: use it to deny.
+// decoded = false compares the normalised paths, as they are sent: use it to allow.
+func matchUrl(u *url.URL, list []*url.URL, decoded bool) bool {
 
 	inputUserInfo := u.User.String()
+	var inputSegs []string
+	if decoded {
+		inputSegs = decodedPathSegments(u)
+	}
 
 	for _, l := range list {
 		if u.Scheme != l.Scheme {
@@ -849,7 +994,12 @@ func matchUrl(u *url.URL, list []*url.URL) bool {
 			}
 		}
 
-		matched := hasPathPrefix(u.EscapedPath(), l.EscapedPath())
+		var matched bool
+		if decoded {
+			matched = hasSegmentPrefix(inputSegs, decodedPathSegments(l))
+		} else {
+			matched = hasPathPrefix(u.EscapedPath(), l.EscapedPath())
+		}
 
 		if matched {
 			return true

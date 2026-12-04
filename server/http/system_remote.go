@@ -64,9 +64,25 @@ func (this *systemRemoteHttp) setCommParams(cp *commParameters) {
 	atomic.StorePointer(&(this.commParams), curCommParameters)
 }
 
+// failClosedTransport refuses every request. It is installed when node-to-node encryption
+// was asked for but could not be set up, so that nothing, cluster credentials included,
+// is sent to other nodes over plain HTTP.
+type failClosedTransport struct {
+	err error
+}
+
+func (this *failClosedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Body != nil {
+		req.Body.Close()
+	}
+	return nil, this.err
+}
+
+var errN2NEncryptionNotReady = goErr.New("node-to-node encryption has not been initialised")
+
 func (this *systemRemoteHttp) SetConnectionSecurityConfig(caFile string, certFile string, encryptNodeToNodeComms bool,
 	useInternalClientCert bool, internalClientCertFile string, internalClientKeyFile string,
-	internalClientPrivateKeyPassphrase []byte) {
+	internalClientPrivateKeyPassphrase []byte) error {
 
 	var cp *commParameters
 	if !encryptNodeToNodeComms {
@@ -84,7 +100,7 @@ func (this *systemRemoteHttp) SetConnectionSecurityConfig(caFile string, certFil
 		serverCert, err := ioutil.ReadFile(certFile)
 		if err != nil {
 			logging.Errorf("SystemRemoteHttp.SetCommunictionSecurityConfig: Unable to read cert file %s:%v", certFile, err)
-			return
+			return this.failClosed(fmt.Errorf("unable to read certificate %s: %v", certFile, err))
 		}
 		caPool := x509.NewCertPool()
 		caPool.AppendCertsFromPEM(serverCert)
@@ -98,7 +114,7 @@ func (this *systemRemoteHttp) SetConnectionSecurityConfig(caFile string, certFil
 			if err != nil {
 				logging.Errorf("SystemRemoteHttp.SetCommunictionSecurityConfig: internal client certificate refresh failed: %v",
 					err)
-				return
+				return this.failClosed(fmt.Errorf("unable to load internal client certificate: %v", err))
 			}
 
 			tlsConfig.Certificates = []tls.Certificate{internalTlSCert}
@@ -116,8 +132,34 @@ func (this *systemRemoteHttp) SetConnectionSecurityConfig(caFile string, certFil
 			useInternalClientCert: useInternalClientCert,
 		}
 	}
+	this.swapCommParams(cp)
+	return nil
+}
+
+// Node-to-node encryption was asked for but could not be set up.
+// If the current parameters already use TLS (say, a failed certificate rotation), keep them.
+// Otherwise do not fall back to plain HTTP, which would send the cluster credentials in the
+// clear: refuse all requests until a later SetConnectionSecurityConfig succeeds.
+func (this *systemRemoteHttp) failClosed(err error) error {
+	if ecp := this.getCommParams(); ecp != nil && ecp.useSecurePort {
+		return err
+	}
+	this.swapCommParams(&commParameters{
+		client: &http.Client{
+			Transport: &failClosedTransport{err: errN2NEncryptionNotReady},
+			Timeout:   5 * time.Second,
+		},
+		useSecurePort: true,
+	})
+	return err
+}
+
+func (this *systemRemoteHttp) swapCommParams(cp *commParameters) {
 	existingCommParams := atomic.SwapPointer(&this.commParams, unsafe.Pointer(cp))
-	var ecp *commParameters = ((*commParameters)(existingCommParams))
+	ecp := ((*commParameters)(existingCommParams))
+	if ecp == nil {
+		return
+	}
 	transport, ok := ecp.client.Transport.(*http.Transport)
 	if ok {
 		transport.CloseIdleConnections()

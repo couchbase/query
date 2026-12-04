@@ -74,7 +74,8 @@ func NewConfigstore(path string, uuid string) (clustering.ConfigurationStore, er
 	}
 	c, err := couchbase.ConnectWithAuth(path, cbauth.NewAuthHandler(nil), couchbase.USER_AGENT)
 	if err != nil {
-		return nil, errors.NewAdminConnectionError(err, path)
+		return nil, errors.NewAdminConnectionError(fmt.Errorf("%s", util.TextWithoutURLUserInfo(err.Error(), path)),
+			util.URLWithoutUserInfo(path))
 	}
 	rv := &cbConfigStore{
 		adminUrl:     path,
@@ -96,12 +97,12 @@ func NewConfigstore(path string, uuid string) (clustering.ConfigurationStore, er
 
 // Implement Stringer interface
 func (this *cbConfigStore) String() string {
-	return fmt.Sprintf("url=%v", this.adminUrl)
+	return fmt.Sprintf("url=%v", util.URLWithoutUserInfo(this.adminUrl))
 }
 
 // Implement clustering.ConfigurationStore interface
 func (this *cbConfigStore) Id() string {
-	return this.URL()
+	return util.URLWithoutUserInfo(this.URL())
 }
 
 func (this *cbConfigStore) URL() string {
@@ -164,8 +165,8 @@ func (this *cbConfigStore) ClusterByName(name string) (clustering.Cluster, error
 	c = &cbCluster{
 		configStore:    this,
 		ClusterName:    name,
-		ConfigstoreURI: this.URL(),
-		DatastoreURI:   this.URL(),
+		ConfigstoreURI: util.URLWithoutUserInfo(this.URL()),
+		DatastoreURI:   util.URLWithoutUserInfo(this.URL()),
 	}
 	this.Lock()
 	this.clusters[name] = c
@@ -587,9 +588,9 @@ func makeCbCluster(name string,
 		dataStore:      ds,
 		acctStore:      as,
 		ClusterName:    name,
-		DatastoreURI:   ds.URL(),
-		ConfigstoreURI: cs.URL(),
-		AccountingURI:  as.URL(),
+		DatastoreURI:   util.URLWithoutUserInfo(ds.URL()),
+		ConfigstoreURI: util.URLWithoutUserInfo(cs.URL()),
+		AccountingURI:  util.URLWithoutUserInfo(as.URL()),
 		version:        version,
 		VersionString:  version.String(),
 		queryNodeNames: []string{},

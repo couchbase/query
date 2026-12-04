@@ -24,9 +24,11 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/couchbase/cbauth"
@@ -175,13 +177,40 @@ type store struct {
 	connectionUrl  string                // where to contact ns_server
 	connSecConfig  *datastore.ConnectionSecurityConfig
 	nslock         sync.RWMutex
+	publicURL      atomic.Pointer[publicURL] // URL(), for the client's current BaseURL
+
+	// copy of the settings of the last SetConnectionSecurityConfig whose TLS setup failed, nil after a success
+	failedSecConfig *datastore.ConnectionSecurityConfig
 }
 
+// the client's BaseURL without credentials, worked out once per BaseURL (a reconnect installs a new one)
+type publicURL struct {
+	base *url.URL
+	url  string
+}
+
+// Id is shown to users (system:datastores, datastore_id in other system keyspaces): no credentials
 func (s *store) Id() string {
 	return s.URL()
 }
 
+// URL is handed to indexers, the transaction client and other components, which may log it or show it
+// to users: never include the credentials a standalone -datastore http://user:pass@host may carry.
+// Use connectURL() to reconnect to ns_server.
 func (s *store) URL() string {
+	base := s.client.BaseURL
+	if p := s.publicURL.Load(); p != nil && p.base == base {
+		return p.url
+	}
+	u := *base
+	u.User = nil
+	p := &publicURL{base: base, url: u.String()}
+	s.publicURL.Store(p)
+	return p.url
+}
+
+// connectURL is the URL the client was created with, credentials included: only to reconnect.
+func (s *store) connectURL() string {
 	return s.client.BaseURL.String()
 }
 
@@ -895,6 +924,8 @@ func (s *store) SetClientConnectionSecurityConfig() (err error) {
 		// For every initTLS call when info is refreshed pass the
 		// cert and key info along with passphrase to client.
 
+		// On failure, each client keeps its TLS settings or, if it had none, is set to fail its
+		// TLS handshakes: it does not fall back to unencrypted connections. So initialise both.
 		err = s.client.InitTLS(s.connSecConfig.CAFile,
 			s.connSecConfig.CertFile,
 			s.connSecConfig.KeyFile,
@@ -905,8 +936,8 @@ func (s *store) SetClientConnectionSecurityConfig() (err error) {
 			s.connSecConfig.InternalClientKeyFile,
 			s.connSecConfig.TLSConfig.ClientPrivateKeyPassphrase)
 
-		if err == nil && s.gcClient != nil {
-			err = s.gcClient.InitTLS(s.connSecConfig.CAFile,
+		if s.gcClient != nil {
+			gcErr := s.gcClient.InitTLS(s.connSecConfig.CAFile,
 				s.connSecConfig.CertFile,
 				s.connSecConfig.KeyFile,
 				s.connSecConfig.TLSConfig.PrivateKeyPassphrase,
@@ -914,13 +945,16 @@ func (s *store) SetClientConnectionSecurityConfig() (err error) {
 				s.connSecConfig.InternalClientCertFile,
 				s.connSecConfig.InternalClientKeyFile,
 				s.connSecConfig.TLSConfig.ClientPrivateKeyPassphrase)
+			if err == nil {
+				err = gcErr
+			}
 		}
 		if err != nil {
 			if len(s.connSecConfig.CAFile) > 0 {
-				err = fmt.Errorf("Unable to initialize TLS using certificate %s. Aborting security update. Error:%v",
+				err = fmt.Errorf("Unable to initialize TLS using certificate %s. Encrypted connections will fail. Error:%v",
 					s.connSecConfig.CAFile, err)
 			} else {
-				err = fmt.Errorf("Unable to initialize TLS using certificate %s. Aborting security update. Error:%v",
+				err = fmt.Errorf("Unable to initialize TLS using certificate %s. Encrypted connections will fail. Error:%v",
 					s.connSecConfig.CertFile, err)
 			}
 
@@ -955,9 +989,33 @@ func applyConnSecurityConfigToCbClient(client *cb.Client, s *store) error {
 	return nil
 }
 
+// Whether to skip refreshing pools, agents and indexers after SetClientConnectionSecurityConfig
+// returned err for connSecConfig, and remember a failed configuration.
+// The refresh callback is retried until the update succeeds. A retry that fails again with exactly
+// the same settings changes nothing in the clients, and everything was refreshed after the first
+// failure: skip the refresh rather than repeat it every few seconds. Any change in the settings,
+// TLS preferences (minimum version, ciphers, client authentication) included, gets the full update.
+// Only the cbauth refresh callback calls this, one call at a time.
+func (s *store) skipSecurityRefresh(err error, connSecConfig *datastore.ConnectionSecurityConfig) bool {
+	if err == nil {
+		s.failedSecConfig = nil
+		return false
+	}
+	if s.failedSecConfig != nil && reflect.DeepEqual(*s.failedSecConfig, *connSecConfig) {
+		return true
+	}
+	failed := *connSecConfig
+	s.failedSecConfig = &failed
+	return false
+}
+
 func (s *store) SetConnectionSecurityConfig(connSecConfig *datastore.ConnectionSecurityConfig) {
 	s.connSecConfig = connSecConfig
-	if err := s.SetClientConnectionSecurityConfig(); err != nil {
+
+	// Carry on after an error (already logged): the clients are then set to fail their TLS
+	// handshakes rather than connect unencrypted, and the pools, agents and indexers must be
+	// refreshed for that to replace connections made with the previous settings.
+	if s.skipSecurityRefresh(s.SetClientConnectionSecurityConfig(), connSecConfig) {
 		return
 	}
 
@@ -1013,14 +1071,14 @@ func parseUrl(u string) (host string, username string, password string, err erro
 		return "", "", "", err
 	}
 	if url.User == nil {
-		return "", "", "", fmt.Errorf("Unusable url %s. No user information.", u)
+		return "", "", "", fmt.Errorf("Unusable url %s. No user information.", util.URLWithoutUserInfo(u))
 	}
 	password, _ = url.User.Password()
 	if password == "" {
-		logging.Warnf("No password found in url <ud>%s</ud>", u)
+		logging.Warnf("No password found in url <ud>%s</ud>", util.URLWithoutUserInfo(u))
 	}
 	if url.User.Username() == "" {
-		logging.Warnf("No username found in url <ud>%s</ud>", u)
+		logging.Warnf("No username found in url <ud>%s</ud>", util.URLWithoutUserInfo(u))
 	}
 	return url.Host, url.User.Username(), password, nil
 }
@@ -1036,12 +1094,13 @@ func NewDatastore(u string) (s datastore.Datastore, e errors.Error) {
 	// initialize cbauth
 	c, err := initCbAuth(u)
 	if err != nil {
-		logging.Errorf("Unable to initialize cbauth. Error %v", err)
+		logging.Errorf("Unable to initialize cbauth. Error %v", util.TextWithoutURLUserInfo(err.Error(), u))
 
 		// intialize cb_auth variables manually
 		host, username, password, err := parseUrl(u)
 		if err != nil {
-			logging.Warnf("Unable to parse url <ud>%s</ud>: %v", u, err)
+			logging.Warnf("Unable to parse url <ud>%s</ud>: %v", util.URLWithoutUserInfo(u),
+				util.TextWithoutURLUserInfo(err.Error(), u))
 		} else {
 			set, err := cbauth.InternalRetryDefaultInit(host, username, password)
 			if set == false || err != nil {
@@ -1072,7 +1131,8 @@ func NewDatastore(u string) (s datastore.Datastore, e errors.Error) {
 		cb.HTTPClient = &http.Client{}
 		client, err = cb.Connect(u, cb.USER_AGENT)
 		if err != nil {
-			return nil, errors.NewCbConnectionError(err, "url "+u)
+			return nil, errors.NewCbConnectionError(fmt.Errorf("%s", util.TextWithoutURLUserInfo(err.Error(), u)),
+				"url "+util.URLWithoutUserInfo(u))
 		}
 	}
 
@@ -1106,7 +1166,7 @@ func NewDatastore(u string) (s datastore.Datastore, e errors.Error) {
 	}
 
 	store.namespaceCache["default"] = defaultPool
-	logging.Infof("New store created with url %s", u)
+	logging.Infof("New store created with url %s", util.URLWithoutUserInfo(u))
 
 	tenant.RegisterResourceManager(func(bucket string) { store.manageTenant(bucket) })
 
@@ -1162,7 +1222,7 @@ func loadNamespace(s *store, name string) (*namespace, errors.Error) {
 	if err != nil {
 		if name == "default" {
 			// if default pool is not available, try reconnecting to the server
-			url := s.URL()
+			url := s.connectURL()
 
 			var client cb.Client
 
@@ -1172,7 +1232,8 @@ func loadNamespace(s *store, name string) (*namespace, errors.Error) {
 				client, err = cb.Connect(url, cb.USER_AGENT)
 			}
 			if err != nil {
-				return nil, errors.NewCbNamespaceNotFoundError(err, name)
+				return nil, errors.NewCbNamespaceNotFoundError(fmt.Errorf("%s", util.TextWithoutURLUserInfo(err.Error(), url)),
+					name)
 			}
 
 			// MB-73090: Apply the current security configuration to the new client before invoking GetPool(). This ensure that
@@ -1727,7 +1788,7 @@ func (p *namespace) reload1(err error) (cb.Pool, error) {
 	var client cb.Client
 
 	logging.Errorf("Error updating pool name <ud>'%s'</ud>. Retrying reloading namespace.: %v", p.name, err)
-	url := p.store.URL()
+	url := p.store.connectURL()
 
 	/*
 		transport := cbauth.WrapHTTPTransport(cb.HTTPTransport, nil)
@@ -1740,7 +1801,8 @@ func (p *namespace) reload1(err error) (cb.Pool, error) {
 		client, err = cb.Connect(url, cb.USER_AGENT)
 	}
 	if err != nil {
-		logging.Errorf("Retrying reloading namespace <ud>'%s'</ud> failed: Error connecting to URL %s: %v", p.name, url, err)
+		logging.Errorf("Retrying reloading namespace <ud>'%s'</ud> failed: Error connecting to URL %s: %v", p.name,
+			util.URLWithoutUserInfo(url), util.TextWithoutURLUserInfo(err.Error(), url))
 		return cb.Pool{}, err
 	}
 

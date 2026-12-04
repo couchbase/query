@@ -291,7 +291,7 @@ func main() {
 
 	datastore, err := resolver.NewDatastore(*DATASTORE)
 	if err != nil {
-		logging.Errorf("%v", err.Error())
+		logging.Errorf("%v", util.TextWithoutURLUserInfo(err.Error(), *DATASTORE))
 		logging.Errorf("Shutting down.")
 		os.Exit(1)
 	}
@@ -303,7 +303,7 @@ func main() {
 	// configstore should be set before the system datastore
 	configstore, err := config_resolver.NewConfigstore(*CONFIGSTORE, *UUID)
 	if err != nil {
-		logging.Errorf("Could not connect to configstore: %v", err)
+		logging.Errorf("Could not connect to configstore: %v", util.TextWithoutURLUserInfo(err.Error(), *CONFIGSTORE))
 	}
 	// configstore options must be set immediately after creation as other start-up operations will depend on them being set
 	configstore.SetOptions(*HTTP_ADDR, *HTTPS_ADDR, (*HTTP_ADDR == _DEF_HTTP && *HTTPS_ADDR == _DEF_HTTPS))
@@ -404,7 +404,7 @@ func main() {
 			" gc-percent=%v",
 			util.VERSION,
 			datastore.Info().Version(),
-			*DATASTORE,
+			util.URLWithoutUserInfo(*DATASTORE),
 			numProcs,
 			server.Servicers(),
 			server.PlusServicers(),

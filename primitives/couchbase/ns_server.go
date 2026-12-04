@@ -1065,11 +1065,12 @@ func (c *Client) InitTLS(caFile, certFile, keyfile string, disableNonSSLPorts bo
 	}
 	serverCert, err := ioutil.ReadFile(certFile)
 	if err != nil {
+		c.failClosedTLS(disableNonSSLPorts)
 		return err
 	}
 	CA_Pool := x509.NewCertPool()
 	CA_Pool.AppendCertsFromPEM(serverCert)
-	c.tlsConfig = &tls.Config{RootCAs: CA_Pool}
+	tlsConfig := &tls.Config{RootCAs: CA_Pool}
 
 	// Include the internal client cert if n2n encryption is enabled
 	// and client certificate authentication is set to Mandatory or Hybrid
@@ -1078,14 +1079,27 @@ func (c *Client) InitTLS(caFile, certFile, keyfile string, disableNonSSLPorts bo
 			internalClientPrivateKeyPassphrase)
 		if err != nil {
 			logging.Errorf("Internal client certificate refresh failed during initialization of Couchbase server client: %v", err)
+			c.failClosedTLS(disableNonSSLPorts)
 			return err
 		}
 
-		c.tlsConfig.Certificates = []tls.Certificate{internalClientCert}
+		tlsConfig.Certificates = []tls.Certificate{internalClientCert}
 	}
 
+	c.tlsConfig = tlsConfig
 	c.disableNonSSLPorts = disableNonSSLPorts
 	return nil
+}
+
+// Encryption was asked for but the certificates could not be loaded. If there is no TLS
+// configuration yet, do not stay in the clear: use one that trusts no CA, so that connections
+// to the encrypted ports fail their handshake until a later InitTLS succeeds. An existing
+// configuration is kept.
+func (c *Client) failClosedTLS(disableNonSSLPorts bool) {
+	if c.tlsConfig == nil {
+		c.tlsConfig = &tls.Config{RootCAs: x509.NewCertPool()}
+		c.disableNonSSLPorts = disableNonSSLPorts
+	}
 }
 
 func (c *Client) ClearTLS() {

@@ -120,7 +120,7 @@ func TestTranContextContentWhileReleasing(t *testing.T) {
 	const n = 10
 	for i := 0; i < 5000; i++ {
 		txContext := transactions.NewTxContext(false, nil, time.Minute, 0, 0, datastore.DL_NONE,
-			datastore.IL_READ_COMMITTED, datastore.NOT_SET, "", 0, 0)
+			datastore.IL_READ_COMMITTED, datastore.NOT_SET, "", 0, 0, "")
 		tm := newTestMutations(t, n)
 		txContext.SetTxMutations(tm)
 
