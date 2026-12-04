@@ -15,13 +15,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
 	"github.com/couchbase/query/datastore"
 	"github.com/couchbase/query/errors"
 	"github.com/couchbase/query/expression"
+	"github.com/couchbase/query/util"
 )
 
 // gateway.go is the vendor-agnostic engine. It owns the Provider contract every
@@ -214,10 +214,12 @@ func DoChatCompletion(req *Request, cfg *Config, ctx Context) (*Response, errors
 func doProviderRequest(reqCtx context.Context, endpoint string, payload []byte, prov Provider, cfg *Config,
 	ctx Context) (*http.Response, errors.Error) {
 
-	u, e := url.Parse(endpoint)
+	u, e := util.ParseAndValidateURL(endpoint)
 	if e != nil {
 		return nil, errors.NewNaturalLanguageRequestError(errors.E_NL_DIRECT_CREATE_REQ, endpoint, e)
 	}
+	// send the endpoint in the form the allowlist checks
+	endpoint = u.String()
 
 	// The execution context carries the cluster allowlist and is also required
 	// for credstore credential resolution.

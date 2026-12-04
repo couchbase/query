@@ -3132,6 +3132,7 @@ type TableInfo struct {
 // infoFlags selects which detail sections to populate (schema, snapshots, files).
 // Pass 0 to list namespaces and table names only.
 func LoadCatalogMetadata(ctx go_context.Context, entry *extparams.CatalogEntry, cred *cbauth.Credential, infoFlags uint64) (*CatalogMetadata, error) {
+	uri := entry.URI
 	if entry.URI != "" {
 		var allowlist map[string]interface{}
 		if cred != nil && cred.Meta.Guardrails.URLWhitelist != nil {
@@ -3142,9 +3143,12 @@ func LoadCatalogMetadata(ctx go_context.Context, entry *extparams.CatalogEntry, 
 				util.AllowlistKeyDisallowedURLs: wl.DisallowedURLs,
 			}
 		}
-		if err := util.ValidateURLInAllowlist(entry.URI, nil, allowlist); err != nil {
+		// use the URI in the form it was checked in
+		u, err := util.CheckURLInAllowlist(entry.URI, nil, allowlist)
+		if err != nil {
 			return nil, fmt.Errorf("catalog URI not permitted: %w", err)
 		}
+		uri = u.String()
 	}
 
 	// Get AWS config using common function
@@ -3170,7 +3174,7 @@ func LoadCatalogMetadata(ctx go_context.Context, entry *extparams.CatalogEntry, 
 	// for auth-only types (http, couchbase), so this is safe for all credential types.
 	opts := ScanOptions{
 		SourceType:         entry.Source,
-		URI:                entry.URI,
+		URI:                uri,
 		Warehouse:          entry.Warehouse,
 		SigV4SigningRegion: entry.SigV4SigningRegion,
 		SigV4SigningName:   entry.SigV4SigningName,

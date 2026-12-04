@@ -368,7 +368,10 @@ type ExternalScanParams struct {
 	CountOnly      bool
 	CatalogCred    *cbauth.Credential
 	CollectionCred *cbauth.Credential
-	Parent         value.Value
+	// CatalogURI is the catalog URI in the form it was checked against the
+	// catalog credential's allowlist; empty when it was not checked.
+	CatalogURI string
+	Parent     value.Value
 	// ScanCatalog holds the live catalog.Catalog client. Type is any to avoid import cycle.
 	ScanCatalog any
 	// ExternalEntry caches the collection metadata pointer. Type is any to avoid import cycle.

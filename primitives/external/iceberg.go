@@ -760,6 +760,12 @@ func ScanIcebergCatalog(externalEntry *extparams.ExternalCollectionEntry, params
 			parallelScans = util.NumCPU()
 		}
 
+		// use the catalog URI in the form it was checked in, when it was checked
+		catalogURI := catalogInfo.URI
+		if params.CatalogURI != "" {
+			catalogURI = params.CatalogURI
+		}
+
 		opts = &ScanOptions{
 			Database:           database,
 			Table:              tableName,
@@ -770,7 +776,7 @@ func ScanIcebergCatalog(externalEntry *extparams.ExternalCollectionEntry, params
 			Limit:              params.Limit,
 			AwsConfig:          awsCfg,
 			SourceType:         catalogInfo.Source,
-			URI:                catalogInfo.URI,
+			URI:                catalogURI,
 			Warehouse:          catalogInfo.Warehouse,
 			SigV4SigningRegion: catalogInfo.SigV4SigningRegion,
 			SigV4SigningName:   catalogInfo.SigV4SigningName,

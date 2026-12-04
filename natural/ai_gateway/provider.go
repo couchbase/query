@@ -16,7 +16,6 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 
@@ -30,6 +29,7 @@ import (
 	"github.com/couchbase/query/errors"
 	"github.com/couchbase/query/expression"
 	"github.com/couchbase/query/logging"
+	"github.com/couchbase/query/util"
 )
 
 // provider.go holds every vendor-specific implementation. Each vendor is a
@@ -432,12 +432,16 @@ func (p *bedrockProvider) Complete(ctx Context, req *Request, cfg *Config) (*Res
 	if effectiveURL == "" {
 		effectiveURL = fmt.Sprintf("https://bedrock-runtime.%s.amazonaws.com", region)
 	}
-	u, e := url.Parse(effectiveURL)
+	u, e := util.ParseAndValidateURL(effectiveURL)
 	if e != nil {
 		return nil, errors.NewNaturalLanguageRequestError(errors.E_NL_DIRECT_CREATE_REQ, effectiveURL, e)
 	}
 	if ae := expression.IsUrlAllowedInCluster(u, exprCtx); ae != nil {
 		return nil, errors.NewNaturalLanguageRequestError(errors.E_NL_URL_NOT_ALLOWED, ae.Error())
+	}
+	// use the endpoint in the form the allowlist checks
+	if endpoint != "" {
+		endpoint = u.String()
 	}
 
 	// Bound the round-trip by the request deadline so a stalled provider unblocks

@@ -2591,3 +2591,208 @@ func TestUnwrapTransport_Nil_ReturnsNil(t *testing.T) {
 		t.Fatal("expected nil for nil input")
 	}
 }
+
+// ─── escaped paths (MB-75920) ─────────────────────────────────────────────────
+
+var escapedDiagEvalURLs = []string{
+	"http://localhost:8091/diag/%65val",
+	"http://localhost:8091/diag/e%76al/x",
+	"http://localhost:8091/a/%2e%2e/diag/eval",
+	"http://localhost:8091/%64iag/./eval",
+}
+
+func TestIsUrlAllowedForCred_EscapedDiagEvalBlocked(t *testing.T) {
+	cred := allAccessCred("x")
+	for _, s := range escapedDiagEvalURLs {
+		err := isUrlAllowedForCred(mustParseURL(t, s), cred)
+		if err == nil || !strings.Contains(err.Error(), "access restricted") {
+			t.Errorf("%s: expected access restricted, got %v", s, err)
+		}
+	}
+}
+
+func TestIsUrlAllowedForCred_EscapedDisallowedURL(t *testing.T) {
+	cred := &cbauthimpl.Credential{
+		ID: "x",
+		Meta: cbauthimpl.CredentialMeta{
+			Guardrails: cbauthimpl.CredentialGuardrails{
+				URLWhitelist: &cbauthimpl.URLWhitelist{
+					AllAccess:      false,
+					AllowedURLs:    []string{"http://example.com/api"},
+					DisallowedURLs: []string{"http://example.com/api/secret"},
+				},
+			},
+		},
+	}
+	for _, s := range []string{
+		"http://example.com/api/%73ecret/data",
+		"http://example.com/api/secre%74",
+		"http://example.com/api/%2e/secret/data",
+		"http://example.com/api/x/%2e%2e/secret/data",
+	} {
+		err := isUrlAllowedForCred(mustParseURL(t, s), cred)
+		if err == nil || !strings.Contains(err.Error(), "explicitly disallowed") {
+			t.Errorf("%s: expected explicitly disallowed, got %v", s, err)
+		}
+	}
+}
+
+func TestHandleCred_EscapedDiagEvalEndpoints(t *testing.T) {
+	key := base64.StdEncoding.EncodeToString([]byte("some-account-key-bytes!!"))
+	for _, ep := range escapedDiagEvalURLs {
+		creds := map[string]func(c *cbauthimpl.Credential){
+			"aws": func(c *cbauthimpl.Credential) {
+				c.AWS = &cbauthimpl.AWSPayload{AccessKeyID: "AKID", SecretAccessKey: "SECRET", Region: "us-east-1", Endpoint: ep}
+			},
+			"azure-shared": func(c *cbauthimpl.Credential) {
+				c.AzureShared = &cbauthimpl.AzureSharedPayload{AccountName: "myaccount", AccountKey: key, Endpoint: ep}
+			},
+			"azure-sas": func(c *cbauthimpl.Credential) {
+				c.AzureSAS = &cbauthimpl.AzureSASPayload{AccountName: "myaccount", SharedAccessSignature: "sig=abc", Endpoint: ep}
+			},
+			"azure-ad": func(c *cbauthimpl.Credential) {
+				c.AzureAD = &cbauthimpl.AzureADPayload{TenantID: "tenant", ClientID: "client", ClientSecret: "secret", Endpoint: ep}
+			},
+			"azure-managed": func(c *cbauthimpl.Credential) {
+				c.AzureManaged = &cbauthimpl.AzureManagedPayload{Endpoint: ep}
+			},
+			"gcp-hmac": func(c *cbauthimpl.Credential) {
+				c.GCP = &cbauthimpl.GCPPayload{AccessKeyID: "GOOG1KEY", SecretAccessKey: "SECRET", Region: "us-central1", Endpoint: ep}
+			},
+			"gcp-sa": func(c *cbauthimpl.Credential) {
+				c.GCP = &cbauthimpl.GCPPayload{JSONCredentials: fmt.Sprintf(
+					`{"private_key": "ignored", "client_email": "sa@project.iam.gserviceaccount.com", "token_uri": %q}`, ep)}
+			},
+		}
+		for name, set := range creds {
+			cred := allAccessCred(name)
+			set(cred)
+			ctx := &mockCredContext{cred: cred}
+			u := mustParseURL(t, "https://storage.example.com/container")
+			_, _, err := HandleCred(u, name, ctx)
+			if err == nil || !strings.Contains(err.Error(), "restricted") {
+				t.Errorf("%s endpoint %s: expected restricted, got %v", name, ep, err)
+			}
+		}
+	}
+}
+
+// The token request must go to the endpoint in the form that was checked.
+func TestHandleCred_TokenEndpointSentNormalised(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.URL.EscapedPath())
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	cases := []struct {
+		name string
+		set  func(c *cbauthimpl.Credential)
+		want string
+	}{
+		{"azure-ad", func(c *cbauthimpl.Credential) {
+			c.AzureAD = &cbauthimpl.AzureADPayload{TenantID: "tenant", ClientID: "client", ClientSecret: "secret",
+				Endpoint: srv.URL + "/x/%2e%2e/%61uth%3B"}
+		}, "/auth%3B/tenant/oauth2/v2.0/token"},
+		{"azure-managed", func(c *cbauthimpl.Credential) {
+			c.AzureManaged = &cbauthimpl.AzureManagedPayload{Endpoint: srv.URL + "/x/%2e%2e/metadata/%69dentity/token"}
+		}, "/metadata/identity/token"},
+	}
+	for _, c := range cases {
+		got = nil
+		cred := allAccessCred(c.name)
+		c.set(cred)
+		ctx := &mockCredContext{cred: cred}
+		u := mustParseURL(t, "https://storage.example.com/container")
+		if _, _, err := HandleCred(u, c.name, ctx); err == nil {
+			t.Errorf("%s: expected the token request to fail", c.name)
+		}
+		if len(got) != 1 || got[0] != c.want {
+			t.Errorf("%s: token request paths %v, want [%s]", c.name, got, c.want)
+		}
+	}
+}
+
+func TestResolveAWSCredential_EndpointCheckedForm(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"http://localhost:9000", "http://localhost:9000"},
+		{"http://localhost:9000/", "http://localhost:9000/"},
+		{"http://localhost:9000/a/%2e%2e/b%7E", "http://localhost:9000/b~"},
+	}
+	for _, c := range cases {
+		cred := allAccessCred("aws")
+		cred.AWS = &cbauthimpl.AWSPayload{AccessKeyID: "AKID", SecretAccessKey: "SECRET", Region: "us-east-1", Endpoint: c.in}
+		ac, err := ResolveAWSCredential("aws", &mockCredContext{cred: cred})
+		if err != nil {
+			t.Errorf("%s: unexpected error %v", c.in, err)
+			continue
+		}
+		if ac.Endpoint != c.want {
+			t.Errorf("%s: endpoint %s, want %s", c.in, ac.Endpoint, c.want)
+		}
+	}
+	cred := allAccessCred("aws")
+	cred.AWS = &cbauthimpl.AWSPayload{AccessKeyID: "AKID", SecretAccessKey: "SECRET", Region: "us-east-1",
+		Endpoint: "http://localhost:8091/diag/%65val"}
+	if _, err := ResolveAWSCredential("aws", &mockCredContext{cred: cred}); err == nil || !strings.Contains(err.Error(), "restricted") {
+		t.Errorf("expected restricted, got %v", err)
+	}
+}
+
+// The tenant ID is one escaped segment of the token URL path: it cannot leave
+// the endpoint or change the shape of the URL.
+func TestHandleCred_AzureAD_TenantIDEscaped(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.URL.EscapedPath())
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	cases := []struct{ tenant, want string }{
+		{"contoso.onmicrosoft.com", "/auth/contoso.onmicrosoft.com/oauth2/v2.0/token"},
+		{"../diag/eval", "/auth/..%2Fdiag%2Feval/oauth2/v2.0/token"},
+		{"x/../../diag/%65val", "/auth/x%2F..%2F..%2Fdiag%2F%2565val/oauth2/v2.0/token"},
+		{"t#frag", "/auth/t%23frag/oauth2/v2.0/token"},
+		{"t?x=1", "/auth/t%3Fx=1/oauth2/v2.0/token"},
+		{"...", "/auth/.../oauth2/v2.0/token"},
+	}
+	for _, c := range cases {
+		got = nil
+		cred := allAccessCred("azure-ad")
+		cred.AzureAD = &cbauthimpl.AzureADPayload{TenantID: c.tenant, ClientID: "client", ClientSecret: "secret",
+			Endpoint: srv.URL + "/auth"}
+		u := mustParseURL(t, "https://storage.example.com/container")
+		if _, _, err := HandleCred(u, "azure-ad", &mockCredContext{cred: cred}); err == nil {
+			t.Errorf("tenant %q: expected the token request to fail", c.tenant)
+		}
+		if len(got) != 1 || got[0] != c.want {
+			t.Errorf("tenant %q: token request paths %v, want [%s]", c.tenant, got, c.want)
+		}
+	}
+
+	// "." and ".." would be dot segments: rejected before any request
+	got = nil
+	for _, tenant := range []string{".", ".."} {
+		cred := allAccessCred("azure-ad")
+		cred.AzureAD = &cbauthimpl.AzureADPayload{TenantID: tenant, ClientID: "client", ClientSecret: "secret",
+			Endpoint: srv.URL + "/auth"}
+		u := mustParseURL(t, "https://storage.example.com/container")
+		if _, _, err := HandleCred(u, "azure-ad", &mockCredContext{cred: cred}); err == nil || !strings.Contains(err.Error(), "invalid tenantId") {
+			t.Errorf("tenant %q: expected invalid tenantId, got %v", tenant, err)
+		}
+	}
+	if len(got) != 0 {
+		t.Errorf("token requests sent for dot tenant IDs: %v", got)
+	}
+
+	// the final token URL is still checked
+	cred := allAccessCred("azure-ad")
+	cred.AzureAD = &cbauthimpl.AzureADPayload{TenantID: "eval", ClientID: "client", ClientSecret: "secret",
+		Endpoint: srv.URL + "/diag"}
+	u := mustParseURL(t, "https://storage.example.com/container")
+	if _, _, err := HandleCred(u, "azure-ad", &mockCredContext{cred: cred}); err == nil || !strings.Contains(err.Error(), "restricted") {
+		t.Errorf("expected restricted, got %v", err)
+	}
+}
