@@ -546,20 +546,26 @@ components:
         x-desc-name: natural
         description: |-
           The prompt for a natural language request.
-          The Query Service uses the prompt to generate a SQL++ statement.
+          The Query Service uses the prompt to generate a SQL++ statement, using either the Couchbase Capella iQ service or your own LLM provider.
 
-          If the generated statement is a SELECT statement, the generated statement is returned and executed automatically.
+          By default, if the generated statement is a `SELECT` statement with no parameter placeholders, or an `EXPLAIN` or `ADVISE` statement, the generated statement is returned and executed automatically.
 
-          If the generated statement is not a SELECT statement, the generated statement is returned, but not executed.
+          Any other generated statement is returned, but not executed.
           In this case, you must verify the statement and execute it in a separate request.
 
-          Natural language requests use the Couchbase Capella iQ service as a backend.
-          To make a natural language request, you must have a Couchbase Capella user account.
+          To change whether the generated statement is executed, use the `natural_execute` parameter.
 
           This parameter is available in clusters running Couchbase Server 8.0 and later.
 
-          To use this parameter, you must also specify the `natural_cred`, `natural_orgid`, and `natural_context` parameters.
-          If you don't specify all four parameters, the Query Service returns an error.
+          To use this parameter, you must also specify the `natural_context` parameter, and give the Query Service access to an LLM:
+
+          * To use Capella iQ, specify the `natural_cred` and `natural_orgid` parameters.
+            You must have a Couchbase Capella user account.
+
+          * To use your own LLM provider, specify the `natural_config` parameter instead.
+            This is available in clusters running Couchbase Server 8.5 and later.
+
+          If any of the required parameters are missing, the Query Service returns an error.
         x-has-example: true
         example: Show me count of airlines per country
       natural_cred:
@@ -572,13 +578,13 @@ components:
 
           This parameter does not support single sign-on (SSO), multi-factor authentication (MFA), or social login credentials such as Google or GitHub.
 
-          Natural language requests use the Couchbase Capella iQ service as a backend.
-          To make a natural language request, you must have a Couchbase Capella user account.
+          This parameter applies to natural language requests that use the Couchbase Capella iQ service.
+          To use Capella iQ, you must have a Couchbase Capella user account.
 
           This parameter is available in clusters running Couchbase Server 8.0 and later.
 
-          To use this parameter, you must also specify the `natural`, `natural_orgid`, and `natural_context` parameters.
-          If you don't specify all four parameters, the Query Service returns an error.
+          To use this parameter, you must also specify the `natural_orgid` parameter.
+          If you specify either `natural_cred` or `natural_orgid`, the request uses Capella iQ and the `natural_config` parameter is ignored; if the other one is missing, the Query Service returns an error.
         x-has-example: true
         example: username:password
       natural_hint:
@@ -586,8 +592,10 @@ components:
         x-desc-name: natural_hint
         x-desc-status: Couchbase Server 8.5
         description: |-
-          A hint to be passed to the Couchbase Capella iQ service along with the natural language prompt.
+          A hint to be passed to the LLM along with the natural language prompt, whether you use the Couchbase Capella iQ service or your own LLM provider.
           This is a free-form, natural language domain or ontology hint.
+
+          The `hint` option in the `WITH` clause of a `USING AI` statement overrides this parameter.
         x-has-example: true
         example: ICAO is a three-character airline designator in the airline collection
       natural_orgid:
@@ -597,13 +605,13 @@ components:
         description: |-
           The Couchbase Capella organization ID for a natural language request.
 
-          Natural language requests use the Couchbase Capella iQ service as a backend.
-          To make a natural language request, you must have a Couchbase Capella user account.
+          This parameter applies to natural language requests that use the Couchbase Capella iQ service.
+          To use Capella iQ, you must have a Couchbase Capella user account.
 
           This parameter is available in clusters running Couchbase Server 8.0 and later.
 
-          To use this parameter, you must also specify the `natural`, `natural_cred`, and `natural_context` parameters.
-          If you don't specify all four parameters, the Query Service returns an error.
+          To use this parameter, you must also specify the `natural_cred` parameter.
+          If you specify either `natural_cred` or `natural_orgid`, the request uses Capella iQ and the `natural_config` parameter is ignored; if the other one is missing, the Query Service returns an error.
       natural_config:
         type: object
         x-desc-name: natural_config
@@ -614,7 +622,10 @@ components:
 
           Supply either `cred_id` or `api_key`, unless the provider authenticates from the node's ambient environment (for example, Amazon Bedrock via the AWS default credential chain) or a custom `endpoint` is supplied.
 
-          This is an alternative to the Capella `natural_cred`/`natural_orgid` parameters. If either `natural_cred` or `natural_orgid` is present, the request is served by the Capella iQ path (and both parameters are then required); `natural_config` is used only when neither is present. To use this parameter, you must also specify the `natural` and `natural_context` parameters.
+          This is an alternative to the `natural_cred` and `natural_orgid` parameters.
+          If either of those parameters is specified, the request uses Capella iQ and this parameter is ignored.
+
+          The `config` option in the `WITH` clause of a `USING AI` or `PAUSE CHAT` statement overrides this parameter.
         properties:
           provider:
             type: string
@@ -669,13 +680,13 @@ components:
           * A partial path, in the form `collection`.
             In this case, you must specify the `query_context` parameter to provide the bucket and scope.
 
-          Natural language requests use the Couchbase Capella iQ service as a backend.
-          To make a natural language request, you must have a Couchbase Capella user account.
-
           This parameter is available in clusters running Couchbase Server 8.0 and later.
 
-          To use this parameter, you must also specify the `natural`, `natural_cred`, and `natural_orgid` parameters.
-          If you don't specify all four parameters, the Query Service returns an error.
+          This parameter is required for a natural language request, whether you use the Couchbase Capella iQ service or your own LLM provider.
+          It is also required for the `BEGIN CHAT` statement, which fixes the keyspaces for the whole chat session.
+          A `USING AI` statement sent to a chat session does not need this parameter, because the chat session supplies the keyspaces.
+
+          The `keyspaces` option in the `WITH` clause of a `USING AI` or `BEGIN CHAT` statement overrides this parameter.
         x-has-example: true
         example: travel-sample, travel-sample.inventory.airline, airline
       natural_output:
@@ -693,13 +704,85 @@ components:
           * `ftssql` &mdash;
             The output is a SQL++ statement which can use a Flex index, if available.
 
-          Natural language requests use the Couchbase Capella iQ service as a backend.
-          To make a natural language request, you must have a Couchbase Capella user account.
+          The `output` option in the `WITH` clause of a `USING AI` statement overrides this parameter.
 
           This parameter is available in clusters running Couchbase Server 8.0 and later.
         x-has-default: true
         default: sql
         enum: ["sql", "jsudf", "ftssql"]
+      natural_chatid:
+        type: string
+        format: uuid
+        x-desc-name: natural_chatid
+        x-desc-status: Couchbase Server 8.5
+        description: |-
+          The chat ID of a natural language chat session.
+          The `BEGIN CHAT` statement starts a chat session and returns its chat ID.
+
+          When this parameter is set, a natural language request (the `natural` parameter or a `USING AI` statement) is sent to the chat session as its next turn.
+          The chat session supplies the keyspaces, so a `USING AI` statement does not need the `natural_context` parameter.
+          You must still provide access to an LLM, either with the `natural_cred` and `natural_orgid` parameters, or with the `natural_config` parameter.
+
+          The `END CHAT`, `PAUSE CHAT`, and `RESUME CHAT` statements use this parameter to identify the chat session to act on.
+          If this parameter is set, the `BEGIN CHAT` statement returns an error.
+
+          The `chatId` option in the `WITH` clause of a `USING AI`, `END CHAT`, `PAUSE CHAT`, or `RESUME CHAT` statement overrides this parameter.
+        x-has-example: true
+        example: ad69cfe4-f0c6-4c4d-b805-55d5cd6f33a4
+      natural_execute:
+        type: boolean
+        x-desc-name: natural_execute
+        description: |-
+          Specifies whether the Query Service executes the statement generated by a natural language request.
+
+          * `true` &mdash;
+            If the generated statement is a `SELECT` statement with no parameter placeholders, or an `EXPLAIN` or `ADVISE` statement, the generated statement is returned and executed automatically.
+            Any other generated statement is returned, but not executed.
+
+          * `false` &mdash;
+            The generated statement is returned, but not executed.
+
+          The `execute` option in the `WITH` clause of a `USING AI` statement overrides this parameter.
+
+          This parameter is available in clusters running Couchbase Server 8.0 and later.
+        x-has-default: true
+        default: true
+        x-has-example: true
+        example: false
+      natural_vendor:
+        type: string
+        x-desc-name: natural_vendor
+        description: |-
+          The LLM vendor to use through the Couchbase Capella iQ service, such as `openai`.
+          The vendor must be enabled for your Capella organization.
+
+          If you don't specify a vendor, the Query Service uses `openai` if your organization has it enabled.
+          Otherwise, it uses the first vendor that your organization has enabled.
+
+          This parameter applies only to natural language requests that use the Capella iQ service, and to `PAUSE CHAT` statements that summarize the chat through Capella iQ.
+          If you use your own LLM provider with the `natural_config` parameter, specify the provider in `natural_config` instead; if this parameter is also set, the Query Service returns an error.
+
+          The `vendor` option in the `WITH` clause of a `USING AI` or `PAUSE CHAT` statement overrides this parameter.
+
+          This parameter is available in clusters running Couchbase Server 8.0.3 and later.
+        x-has-example: true
+        example: openai
+      natural_model:
+        type: string
+        x-desc-name: natural_model
+        description: |-
+          The LLM model to use through the Couchbase Capella iQ service.
+          If you specify this parameter, you must also specify the `natural_vendor` parameter.
+          If you don't specify a model, Capella iQ uses its default model for the vendor.
+
+          This parameter applies only to natural language requests that use the Capella iQ service, and to `PAUSE CHAT` statements that summarize the chat through Capella iQ.
+          If you use your own LLM provider with the `natural_config` parameter, specify the model in `natural_config` instead; if this parameter is also set, the Query Service returns an error.
+
+          The `model` option in the `WITH` clause of a `USING AI` or `PAUSE CHAT` statement overrides this parameter.
+
+          This parameter is available in clusters running Couchbase Server 8.0.3 and later.
+        x-has-example: true
+        example: gpt-4o
       numatrs:
         type: integer
         format: int32
