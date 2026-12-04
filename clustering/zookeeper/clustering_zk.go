@@ -206,9 +206,9 @@ func makeZkCluster(name string,
 		dataStore:      ds,
 		acctStore:      as,
 		ClusterName:    name,
-		DatastoreURI:   ds.URL(),
-		ConfigstoreURI: cs.URL(),
-		AccountingURI:  as.URL(),
+		DatastoreURI:   util.URLWithoutUserInfo(ds.URL()),
+		ConfigstoreURI: util.URLWithoutUserInfo(cs.URL()),
+		AccountingURI:  util.URLWithoutUserInfo(as.URL()),
 		version:        version,
 		VersionString:  version.String(),
 	}
@@ -311,11 +311,11 @@ func (z *zkCluster) AddQueryNode(n clustering.QueryNode) (clustering.QueryNode, 
 		return nil, errors.NewAdminConnectionError(nil, z.ConfigurationStoreId())
 	}
 	// Check that query node has compatible backend connections:
-	if n.Standalone().Datastore().URL() != z.DatastoreURI {
+	if util.URLWithoutUserInfo(n.Standalone().Datastore().URL()) != z.DatastoreURI {
 		return nil, errors.NewWarning(fmt.Sprintf("Failed to add Query Node %v: incompatible datastore with cluster %s",
 			n, z.DatastoreURI))
 	}
-	if n.Standalone().ConfigurationStore().URL() != z.ConfigstoreURI {
+	if util.URLWithoutUserInfo(n.Standalone().ConfigurationStore().URL()) != z.ConfigstoreURI {
 		return nil, errors.NewWarning(fmt.Sprintf("Failed to add Query Node %v: incompatible configstore with cluster %s",
 			n, z.ConfigstoreURI))
 	}

@@ -27,6 +27,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/couchbase/cbauth"
@@ -175,13 +176,37 @@ type store struct {
 	connectionUrl  string                // where to contact ns_server
 	connSecConfig  *datastore.ConnectionSecurityConfig
 	nslock         sync.RWMutex
+	publicURL      atomic.Pointer[publicURL] // URL(), for the client's current BaseURL
 }
 
+// the client's BaseURL without credentials, worked out once per BaseURL (a reconnect installs a new one)
+type publicURL struct {
+	base *url.URL
+	url  string
+}
+
+// Id is shown to users (system:datastores, datastore_id in other system keyspaces): no credentials
 func (s *store) Id() string {
 	return s.URL()
 }
 
+// URL is handed to indexers, the transaction client and other components, which may log it or show it
+// to users: never include the credentials a standalone -datastore http://user:pass@host may carry.
+// Use connectURL() to reconnect to ns_server.
 func (s *store) URL() string {
+	base := s.client.BaseURL
+	if p := s.publicURL.Load(); p != nil && p.base == base {
+		return p.url
+	}
+	u := *base
+	u.User = nil
+	p := &publicURL{base: base, url: u.String()}
+	s.publicURL.Store(p)
+	return p.url
+}
+
+// connectURL is the URL the client was created with, credentials included: only to reconnect.
+func (s *store) connectURL() string {
 	return s.client.BaseURL.String()
 }
 
@@ -826,14 +851,14 @@ func parseUrl(u string) (host string, username string, password string, err erro
 		return "", "", "", err
 	}
 	if url.User == nil {
-		return "", "", "", fmt.Errorf("Unusable url %s. No user information.", u)
+		return "", "", "", fmt.Errorf("Unusable url %s. No user information.", util.URLWithoutUserInfo(u))
 	}
 	password, _ = url.User.Password()
 	if password == "" {
-		logging.Warnf("No password found in url <ud>%s</ud>", u)
+		logging.Warnf("No password found in url <ud>%s</ud>", util.URLWithoutUserInfo(u))
 	}
 	if url.User.Username() == "" {
-		logging.Warnf("No username found in url <ud>%s</ud>", u)
+		logging.Warnf("No username found in url <ud>%s</ud>", util.URLWithoutUserInfo(u))
 	}
 	return url.Host, url.User.Username(), password, nil
 }
@@ -849,12 +874,13 @@ func NewDatastore(u string) (s datastore.Datastore, e errors.Error) {
 	// initialize cbauth
 	c, err := initCbAuth(u)
 	if err != nil {
-		logging.Errorf("Unable to initialize cbauth. Error %v", err)
+		logging.Errorf("Unable to initialize cbauth. Error %v", util.TextWithoutURLUserInfo(err.Error(), u))
 
 		// intialize cb_auth variables manually
 		host, username, password, err := parseUrl(u)
 		if err != nil {
-			logging.Warnf("Unable to parse url <ud>%s</ud>: %v", u, err)
+			logging.Warnf("Unable to parse url <ud>%s</ud>: %v", util.URLWithoutUserInfo(u),
+				util.TextWithoutURLUserInfo(err.Error(), u))
 		} else {
 			set, err := cbauth.InternalRetryDefaultInit(host, username, password)
 			if set == false || err != nil {
@@ -885,7 +911,8 @@ func NewDatastore(u string) (s datastore.Datastore, e errors.Error) {
 		cb.HTTPClient = &http.Client{}
 		client, err = cb.Connect(u, cb.USER_AGENT)
 		if err != nil {
-			return nil, errors.NewCbConnectionError(err, "url "+u)
+			return nil, errors.NewCbConnectionError(fmt.Errorf("%s", util.TextWithoutURLUserInfo(err.Error(), u)),
+				"url "+util.URLWithoutUserInfo(u))
 		}
 	}
 
@@ -919,7 +946,7 @@ func NewDatastore(u string) (s datastore.Datastore, e errors.Error) {
 	}
 
 	store.namespaceCache["default"] = defaultPool
-	logging.Infof("New store created with url %s", u)
+	logging.Infof("New store created with url %s", util.URLWithoutUserInfo(u))
 
 	tenant.RegisterResourceManager(func(bucket string) { store.manageTenant(bucket) })
 
@@ -975,7 +1002,7 @@ func loadNamespace(s *store, name string) (*namespace, errors.Error) {
 	if err != nil {
 		if name == "default" {
 			// if default pool is not available, try reconnecting to the server
-			url := s.URL()
+			url := s.connectURL()
 
 			var client cb.Client
 
@@ -985,7 +1012,8 @@ func loadNamespace(s *store, name string) (*namespace, errors.Error) {
 				client, err = cb.Connect(url, cb.USER_AGENT)
 			}
 			if err != nil {
-				return nil, errors.NewCbNamespaceNotFoundError(err, name)
+				return nil, errors.NewCbNamespaceNotFoundError(fmt.Errorf("%s", util.TextWithoutURLUserInfo(err.Error(), url)),
+					name)
 			}
 
 			// MB-73090: Apply the current security configuration to the new client before invoking GetPool(). This ensure that
@@ -1525,7 +1553,7 @@ func (p *namespace) reload1(err error) (cb.Pool, error) {
 	var client cb.Client
 
 	logging.Errorf("Error updating pool name <ud>'%s'</ud>. Retrying reloading namespace.: %v", p.name, err)
-	url := p.store.URL()
+	url := p.store.connectURL()
 
 	/*
 		transport := cbauth.WrapHTTPTransport(cb.HTTPTransport, nil)
@@ -1538,7 +1566,8 @@ func (p *namespace) reload1(err error) (cb.Pool, error) {
 		client, err = cb.Connect(url, cb.USER_AGENT)
 	}
 	if err != nil {
-		logging.Errorf("Retrying reloading namespace <ud>'%s'</ud> failed: Error connecting to URL %s: %v", p.name, url, err)
+		logging.Errorf("Retrying reloading namespace <ud>'%s'</ud> failed: Error connecting to URL %s: %v", p.name,
+			util.URLWithoutUserInfo(url), util.TextWithoutURLUserInfo(err.Error(), url))
 		return cb.Pool{}, err
 	}
 

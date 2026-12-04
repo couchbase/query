@@ -210,7 +210,7 @@ func StartAuditService(server string, numServicers int) {
 	var err error
 	service, err := adt.NewAuditSvc(server)
 	if err != nil {
-		logging.Errorf("Audit service not started: %v", err)
+		logging.Errorf("Audit service not started: %v", util.TextWithoutURLUserInfo(err.Error(), server))
 		return
 	}
 	auditor := &standardAuditor{}
