@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -177,6 +178,9 @@ type store struct {
 	connSecConfig  *datastore.ConnectionSecurityConfig
 	nslock         sync.RWMutex
 	publicURL      atomic.Pointer[publicURL] // URL(), for the client's current BaseURL
+
+	// copy of the settings of the last SetConnectionSecurityConfig whose TLS setup failed, nil after a success
+	failedSecConfig *datastore.ConnectionSecurityConfig
 }
 
 // the client's BaseURL without credentials, worked out once per BaseURL (a reconnect installs a new one)
@@ -745,24 +749,29 @@ func (s *store) SetClientConnectionSecurityConfig() (err error) {
 		// For every initTLS call when info is refreshed pass the
 		// cert and key info along with passphrase to client.
 
+		// On failure, each client keeps its TLS settings or, if it had none, is set to fail its
+		// TLS handshakes: it does not fall back to unencrypted connections. So initialise both.
 		err = s.client.InitTLS(s.connSecConfig.CAFile,
 			s.connSecConfig.CertFile,
 			s.connSecConfig.KeyFile,
 			s.connSecConfig.ClusterEncryptionConfig.DisableNonSSLPorts,
 			s.connSecConfig.TLSConfig.PrivateKeyPassphrase)
 
-		if err == nil && s.gcClient != nil {
-			err = s.gcClient.InitTLS(s.connSecConfig.CAFile,
+		if s.gcClient != nil {
+			gcErr := s.gcClient.InitTLS(s.connSecConfig.CAFile,
 				s.connSecConfig.CertFile,
 				s.connSecConfig.KeyFile,
 				s.connSecConfig.TLSConfig.PrivateKeyPassphrase)
+			if err == nil {
+				err = gcErr
+			}
 		}
 		if err != nil {
 			if len(s.connSecConfig.CAFile) > 0 {
-				err = fmt.Errorf("Unable to initialize TLS using certificate %s. Aborting security update. Error:%v",
+				err = fmt.Errorf("Unable to initialize TLS using certificate %s. Encrypted connections will fail. Error:%v",
 					s.connSecConfig.CAFile, err)
 			} else {
-				err = fmt.Errorf("Unable to initialize TLS using certificate %s. Aborting security update. Error:%v",
+				err = fmt.Errorf("Unable to initialize TLS using certificate %s. Encrypted connections will fail. Error:%v",
 					s.connSecConfig.CertFile, err)
 			}
 
@@ -793,9 +802,33 @@ func applyConnSecurityConfigToCbClient(client *cb.Client, s *store) error {
 	return nil
 }
 
+// Whether to skip refreshing pools, agents and indexers after SetClientConnectionSecurityConfig
+// returned err for connSecConfig, and remember a failed configuration.
+// The refresh callback is retried until the update succeeds. A retry that fails again with exactly
+// the same settings changes nothing in the clients, and everything was refreshed after the first
+// failure: skip the refresh rather than repeat it every few seconds. Any change in the settings,
+// TLS preferences (minimum version, ciphers, client authentication) included, gets the full update.
+// Only the cbauth refresh callback calls this, one call at a time.
+func (s *store) skipSecurityRefresh(err error, connSecConfig *datastore.ConnectionSecurityConfig) bool {
+	if err == nil {
+		s.failedSecConfig = nil
+		return false
+	}
+	if s.failedSecConfig != nil && reflect.DeepEqual(*s.failedSecConfig, *connSecConfig) {
+		return true
+	}
+	failed := *connSecConfig
+	s.failedSecConfig = &failed
+	return false
+}
+
 func (s *store) SetConnectionSecurityConfig(connSecConfig *datastore.ConnectionSecurityConfig) {
 	s.connSecConfig = connSecConfig
-	if err := s.SetClientConnectionSecurityConfig(); err != nil {
+
+	// Carry on after an error (already logged): the clients are then set to fail their TLS
+	// handshakes rather than connect unencrypted, and the pools, agents and indexers must be
+	// refreshed for that to replace connections made with the previous settings.
+	if s.skipSecurityRefresh(s.SetClientConnectionSecurityConfig(), connSecConfig) {
 		return
 	}
 

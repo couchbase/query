@@ -1008,6 +1008,13 @@ func (c *Client) InitTLS(caFile, certFile, keyfile string, disableNonSSLPorts bo
 	}
 	serverCert, err := ioutil.ReadFile(certFile)
 	if err != nil {
+		// Encryption was asked for. If there is no TLS configuration yet, do not stay in the
+		// clear: use one that trusts no CA, so that connections to the encrypted ports fail
+		// their handshake until a later InitTLS succeeds. An existing configuration is kept.
+		if c.tlsConfig == nil {
+			c.tlsConfig = &tls.Config{RootCAs: x509.NewCertPool()}
+			c.disableNonSSLPorts = disableNonSSLPorts
+		}
 		return err
 	}
 	CA_Pool := x509.NewCertPool()

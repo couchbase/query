@@ -239,6 +239,7 @@ func (c *Client) InitTLS(caFile, certFile, keyFile string, passphrase []byte) er
 	certs, err := ntls.LoadX509KeyPair(certFile, keyFile, passphrase)
 	if err != nil {
 		logging.Errorf("Transaction client certificates refresh failed: %v", err)
+		c.failClosedTLS()
 		return err
 	}
 
@@ -249,6 +250,7 @@ func (c *Client) InitTLS(caFile, certFile, keyFile string, passphrase []byte) er
 	serverCert, err := ioutil.ReadFile(caFile)
 	if err != nil {
 		logging.Errorf("Transaction client CA root certificate refresh failed: %v", err)
+		c.failClosedTLS()
 		return err
 	}
 
@@ -261,6 +263,17 @@ func (c *Client) InitTLS(caFile, certFile, keyFile string, passphrase []byte) er
 	c.mutex.Unlock()
 	logging.Infof("Transaction client certificates have been refreshed")
 	return nil
+}
+
+// Encryption was asked for but the certificates could not be loaded. If TLS is not in use yet,
+// do not stay in the clear: use TLS with no trusted CA, so that connections fail their handshake
+// until a later InitTLS succeeds. Existing certificates are kept.
+func (c *Client) failClosedTLS() {
+	c.mutex.Lock()
+	if c.rootCAs == nil {
+		c.rootCAs = x509.NewCertPool()
+	}
+	c.mutex.Unlock()
 }
 
 func (c *Client) ClearTLS() {

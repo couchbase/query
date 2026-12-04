@@ -522,11 +522,36 @@ func (this *HttpEndpoint) registerStaticHandlers(staticPath string) {
 func (this *HttpEndpoint) UpdateNodeToNodeEncryptionLevel() {
 }
 
+// cfgRefresher applies cbauth configuration changes.
+// cbauth retries a failed refresh, but this version passes only the flags of its latest
+// notification, also on a retry (MB-73374). Keep the flags of a call that failed and add them
+// to the next call, so that what failed is redone until it succeeds.
+// Only the cbauth notifier goroutine calls refresh, one call at a time.
+type cfgRefresher struct {
+	apply         func(configChange uint64) error
+	failedChanges uint64
+}
+
+func (this *cfgRefresher) refresh(configChange uint64) error {
+	configChange |= this.failedChanges
+	if err := this.apply(configChange); err != nil {
+		this.failedChanges = configChange
+		return err
+	}
+	this.failedChanges = 0
+	return nil
+}
+
 func (this *HttpEndpoint) SetupSSL() error {
 
-	err := cbauth.RegisterConfigRefreshCallback(func(configChange uint64) error {
+	apply := func(configChange uint64) error {
 		// Both flags could be set here.
 		settingsUpdated := false
+
+		// An error is returned at the end, so that cbauth calls back again (every 5 seconds).
+		// Do not return early: the node-to-node encryption settings below must still be applied,
+		// or connections to other nodes would keep their previous, possibly unencrypted, settings.
+		var cbErr errors.Error
 		if (configChange & cbauth.CFG_CHANGE_CERTS_TLSCONFIG) != 0 {
 			logging.Infof(" Certificates have been refreshed by ns server ")
 
@@ -535,8 +560,7 @@ func (this *HttpEndpoint) SetupSSL() error {
 				logging.Errora(func() string {
 					return fmt.Sprintf("Error updating the TLS configuration of the encrypted port: %s", tlsErr.Error())
 				})
-				return errors.NewAdminEndpointError(tlsErr, "Error updating the TLS configuration of the encrypted port.")
-
+				cbErr = errors.NewAdminEndpointError(tlsErr, "Error updating the TLS configuration of the encrypted port.")
 			}
 			settingsUpdated = true
 		}
@@ -602,11 +626,21 @@ func (this *HttpEndpoint) SetupSSL() error {
 			} else {
 				sds.SetConnectionSecurityConfig(&(this.connSecConfig))
 			}
-			distributed.RemoteAccess().SetConnectionSecurityConfig(this.connSecConfig.CAFile, this.connSecConfig.CertFile,
-				this.connSecConfig.ClusterEncryptionConfig.EncryptData)
+			rErr := distributed.RemoteAccess().SetConnectionSecurityConfig(this.connSecConfig.CAFile,
+				this.connSecConfig.CertFile, this.connSecConfig.ClusterEncryptionConfig.EncryptData)
+			if rErr != nil && cbErr == nil {
+				// requests to other query nodes fail until this succeeds
+				cbErr = errors.NewAdminEndpointError(rErr, "Error applying node-to-node encryption to requests to other nodes.")
+			}
+		}
+		if cbErr != nil {
+			return cbErr
 		}
 		return nil
-	})
+	}
+
+	refresher := &cfgRefresher{apply: apply}
+	err := cbauth.RegisterConfigRefreshCallback(refresher.refresh)
 	if err != nil {
 		return err
 	}
