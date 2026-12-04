@@ -622,7 +622,10 @@ func (this *httpRequest) Result(item value.AnnotatedValue) bool {
 		return true
 	}
 
-	this.Loga(logging.TRACE, func() string { return fmt.Sprintf("%v", item) })
+	// Check before building the closure: it escapes to the heap on every row even when unused.
+	if this.logEnabled(logging.TRACE) {
+		this.logger.Loga(logging.TRACE, func() string { return fmt.Sprintf("%v", item) })
+	}
 
 	this.writer.timeFlush()
 	beforeWrites := this.writer.mark()
@@ -1817,18 +1820,20 @@ func (this *httpRequest) writeProfileXML(profile server.Profile, prefix string, 
 	return this.writeString("</profile>")
 }
 
+func (this *httpRequest) logEnabled(l logging.Level) bool {
+	return this.logger != nil && this.logger.Level() >= l
+}
+
 func (this *httpRequest) Loga(l logging.Level, f func() string) {
-	if this.logger == nil || this.logger.Level() < l {
-		return
+	if this.logEnabled(l) {
+		this.logger.Loga(l, f)
 	}
-	this.logger.Loga(l, f)
 }
 
 func (this *httpRequest) Logf(l logging.Level, f string, args ...any) {
-	if this.logger == nil || this.logger.Level() < l {
-		return
+	if this.logEnabled(l) {
+		this.logger.Loga(l, func() string { return fmt.Sprintf(f, args...) })
 	}
-	this.logger.Loga(l, func() string { return fmt.Sprintf(f, args...) })
 }
 
 func (this *httpRequest) writeLog(prefix, indent string) bool {
