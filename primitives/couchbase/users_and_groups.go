@@ -35,6 +35,14 @@ type Role struct {
 	CollectionName string `json:"collection_name"`
 	CredentialId   string `json:"credential_id"`
 	CatalogName    string `json:"catalog_name"`
+	// Origins is set by ns_server when reading users: where the user gets the role from,
+	// the user itself (type "user") or a group (type "group"). Not sent when writing.
+	Origins []RoleOrigin `json:"origins,omitempty"`
+}
+
+type RoleOrigin struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
 }
 
 type Group struct {
@@ -163,7 +171,7 @@ func (c *Client) PutUserInfo(cred cbauth.Creds, u *User, ctx context.Context) er
 		params["password"] = u.Password
 	}
 	if len(u.Groups) > 0 {
-		first := false
+		first := true
 		var s string
 		for i := 0; i < len(u.Groups); i++ {
 			if u.Groups[i] != "" {

@@ -461,6 +461,35 @@ func NewRoleNotPresent(what string, id string, role string, target string, sourc
 		InternalMsg: msg, InternalCaller: CallerN(1), cause: c}
 }
 
+func NewRoleHeldThroughGroup(id string, role string, target string, sourceType string, groups []string) Error {
+	var msg string
+	c := make(map[string]interface{})
+	c["role"] = role
+	c["id"] = id
+	c["groups"] = groups
+	if sourceType == "" {
+		c["sourceType"] = "keyspace"
+	} else {
+		c["sourceType"] = sourceType
+	}
+	through := "group " + strings.Join(groups, ", ") + ". Revoke it from the group."
+	if len(groups) > 1 {
+		through = "groups " + strings.Join(groups, ", ") + ". Revoke it from the groups."
+	}
+	if target == "" {
+		msg = fmt.Sprintf("User %s has role %s only through %s", id, role, through)
+	} else {
+		msg = fmt.Sprintf("User %s has role %s on %s only through %s", id, role, strings.ReplaceAll(target, ":", "."), through)
+		if sourceType == "" {
+			c["path"] = strings.Split("default:"+target, ":")
+		} else {
+			c["path"] = target
+		}
+	}
+	return &err{level: WARNING, ICode: W_ROLE_HELD_THROUGH_GROUP, IKey: "execution.role_held_through_group",
+		InternalMsg: msg, InternalCaller: CallerN(1), cause: c}
+}
+
 func NewUserWithNoRoles(user string) Error {
 	return &err{level: WARNING, ICode: W_USER_WITH_NO_ROLES, IKey: "execution.user_with_no_roles",
 		InternalMsg:    fmt.Sprintf("User %s has no roles. Connecting with this user may not be possible", user),

@@ -909,6 +909,10 @@ type User struct {
 	Roles    []Role
 	Password string
 	Groups   []string
+
+	// RoleGroups lists, for a role the user holds through groups, the groups it comes from.
+	// The key is the role with Inherited false.
+	RoleGroups map[Role][]string
 }
 
 // Source type constants for role grant/revoke (same as algebra)
@@ -923,6 +927,7 @@ type Role struct {
 	Target     string
 	IsScope    bool
 	SourceType string
+	Inherited  bool // user role held only through a group; not written back to the user
 }
 
 type Group struct {

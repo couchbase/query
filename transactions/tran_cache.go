@@ -39,6 +39,15 @@ func GetTransContext(txId string) *TranContext {
 	return tranContextCache.get(txId, true)
 }
 
+// GetUserTransContext returns the transaction only if users (see UsersKey) are the users that started it.
+// Another user's lookup is not tracked, so it changes neither the use count nor the last use time.
+func GetUserTransContext(txId, users string) *TranContext {
+	if rv := tranContextCache.get(txId, false); rv == nil || rv.Users() != users {
+		return nil
+	}
+	return tranContextCache.get(txId, true)
+}
+
 func SetQueryContext(context datastore.QueryContext) {
 	tranContextCache.context = context
 }

@@ -2304,7 +2304,7 @@ func doTransaction(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Requ
 	af.Name = txId
 
 	if req.Method == "DELETE" {
-		err, _ := endpoint.verifyCredentialsFromRequest(getPrivileges("system:transactions", auth.PRIV_SYSTEM_READ), req, af)
+		err, _ := endpoint.verifyCredentialsFromRequest(getPrivileges("system:transactions", auth.PRIV_SYSTEM_WRITE), req, af)
 		if err != nil {
 			return nil, err
 		}
@@ -2320,13 +2320,22 @@ func doTransaction(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Requ
 			// only for queries to system:transactions, and would cause too
 			// many log messages to be generated.
 			af.EventTypeId = audit.API_DO_NOT_AUDIT
+		} else {
+
+			// the staged mutations are document data from any keyspace: admins only
+			err, _ = endpoint.verifyCredentialsFromRequest(getPrivileges("", auth.PRIV_ADMIN), req, af)
+			if err != nil {
+				return nil, err
+			}
 		}
 
 		var res interface{}
 		transactions.TransactionEntryDo(txId, func(d interface{}) {
 			entry := d.(*transactions.TranContext)
 			itemMap := map[string]interface{}{}
-			entry.Content(itemMap, true)
+
+			// system:transactions fetches remote entries here: it does not show the mutations
+			entry.Content(itemMap, !isInternal)
 			res = itemMap
 		})
 		return res, nil
