@@ -10,9 +10,12 @@ package transactions
 
 import (
 	"encoding/json"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/couchbase/query/auth"
 	"github.com/couchbase/query/datastore"
 	"github.com/couchbase/query/errors"
 	"github.com/couchbase/query/util"
@@ -55,11 +58,13 @@ type TranContext struct {
 	txMutations         any
 	memoryQuota         uint64
 	sequences           map[string]int64
+	users               string // users that started the transaction; set once at creation
 }
 
 func NewTxContext(txImplicit bool, txData []byte, txTimeout, txDurabilityTimeout, kvTimeout time.Duration,
 	txDurabilityLevel datastore.DurabilityLevel, txIsolationLevel datastore.IsolationLevel,
-	txScanConsistency datastore.ScanConsistency, atrCollection string, numAtrs int, memoryQuota uint64) *TranContext {
+	txScanConsistency datastore.ScanConsistency, atrCollection string, numAtrs int, memoryQuota uint64,
+	users string) *TranContext {
 
 	rv := &TranContext{txTimeout: txTimeout,
 		kvTimeout:           kvTimeout,
@@ -72,9 +77,29 @@ func NewTxContext(txImplicit bool, txData []byte, txTimeout, txDurabilityTimeout
 		atrCollection:       atrCollection,
 		numAtrs:             numAtrs,
 		memoryQuota:         memoryQuota,
+		users:               users,
 	}
 
 	return rv
+}
+
+// UsersKey returns the users a request is authenticated as, sorted and joined, so that two requests
+// made as the same users get the same key whatever order their credentials came in. The separator is
+// NUL, which cannot occur in a user name (external user names, unlike local ones, may contain commas).
+// Credentials that fail to authenticate give no users, so their key is empty; HTTP requests with such
+// credentials are refused before they reach a transaction.
+func UsersKey(creds *auth.Credentials) string {
+	users := datastore.CredsArray(creds)
+	if len(users) > 1 {
+		users = append([]string(nil), users...)
+		sort.Strings(users)
+	}
+	return strings.Join(users, "\x00")
+}
+
+// Users returns the key (see UsersKey) of the users that started the transaction.
+func (this *TranContext) Users() string {
+	return this.users
 }
 
 func (this *TranContext) TxId() string {
@@ -359,23 +384,7 @@ func (this *TranContext) Content(r map[string]any, includeMutations bool) {
 		r["sequences"] = this.sequences
 	}
 
-	usedMemory := int64(_TXCONTEXT_SIZE + len(this.txData) + len(this.AtrCollection()))
-	if txMutations := this.TxMutations(); txMutations != nil {
-		if tranMemory, ok := txMutations.(datastore.TransactionMemory); ok {
-			usedMemory += tranMemory.TransactionUsedMemory()
-		}
-		if includeMutations {
-			// marshall & unmarshal to ensure only simple types are present in the output
-			b, err := json.Marshal(txMutations)
-			if err == nil {
-				m := make(map[string]any)
-				err = json.Unmarshal(b, &m)
-				if err == nil {
-					r["mutations"] = m
-				}
-			}
-		}
-	}
+	usedMemory := int64(_TXCONTEXT_SIZE+len(this.txData)+len(this.AtrCollection())) + this.mutationsContent(r, includeMutations)
 
 	if usedMemory > 0 {
 		r["usedMemory"] = usedMemory
@@ -387,4 +396,30 @@ func (this *TranContext) Content(r map[string]any, includeMutations bool) {
 			r["data"] = drv
 		}
 	}
+}
+
+// holds the lock while using the mutations: commit and rollback unset them before recycling them,
+// and so wait for this to finish
+func (this *TranContext) mutationsContent(r map[string]any, includeMutations bool) (usedMemory int64) {
+	this.mutex.RLock()
+	defer this.mutex.RUnlock()
+	txMutations := this.txMutations
+	if txMutations == nil {
+		return
+	}
+	if tranMemory, ok := txMutations.(datastore.TransactionMemory); ok {
+		usedMemory = tranMemory.TransactionUsedMemory()
+	}
+	if includeMutations {
+		// marshall & unmarshal to ensure only simple types are present in the output
+		b, err := json.Marshal(txMutations)
+		if err == nil {
+			m := make(map[string]any)
+			err = json.Unmarshal(b, &m)
+			if err == nil {
+				r["mutations"] = m
+			}
+		}
+	}
+	return
 }

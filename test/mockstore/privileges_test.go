@@ -360,6 +360,16 @@ func TestStatementPrivileges(t *testing.T) {
 		testCase{id: "delete system:active_requests",
 			text:          "delete from system:active_requests",
 			expectedPrivs: &auth.Privileges{List: []auth.PrivilegePair{}}},
+		testCase{id: "delete system:transactions",
+			text: "delete from system:transactions use keys ['abc']",
+			expectedPrivs: &auth.Privileges{List: []auth.PrivilegePair{
+				auth.PrivilegePair{Target: "", Priv: auth.PRIV_SYSTEM_WRITE},
+			}}},
+		testCase{id: "delete system:transactions with scan",
+			text: "delete from system:transactions",
+			expectedPrivs: &auth.Privileges{List: []auth.PrivilegePair{
+				auth.PrivilegePair{Target: "", Priv: auth.PRIV_SYSTEM_WRITE},
+			}}},
 		//
 		// INDEX statements
 		//

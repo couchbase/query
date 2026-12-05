@@ -25,6 +25,7 @@ import (
 
 	"github.com/couchbase/query/errors"
 	"github.com/couchbase/query/logging"
+	"github.com/couchbase/query/util"
 )
 
 // Use this client for reading from streams that should be open for an extended duration.
@@ -315,7 +316,7 @@ func (b *Bucket) UpdateBucket2(msgPrefix string, streamingFn StreamingFn) errors
 		}
 
 		streamUrl := b.pool.client.BaseURL.JoinPath("/pools/default/bucketsStreaming/", uriAdj(b.GetName())).String()
-		logging.Infof("%s Streaming %s", msgPrefix, streamUrl)
+		logging.Infof("%s Streaming %s", msgPrefix, util.URLWithoutUserInfo(streamUrl))
 		logging.Debuga(func() string {
 			p := "<nil>"
 			if updater != nil {

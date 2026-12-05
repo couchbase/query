@@ -697,3 +697,47 @@ func TestDoChatCompletion_DirectCompleterBypassesHTTP(t *testing.T) {
 		t.Fatalf("content: got %q", resp.Content)
 	}
 }
+
+// ─── doProviderRequest: escaped paths (MB-75920) ─────────────────────────────
+
+// The request goes to the endpoint in the form the allowlist checked.
+func TestDoProviderRequest_SendsCheckedEndpoint(t *testing.T) {
+	var got string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.EscapedPath()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer ts.Close()
+
+	ctx := &testContext{allowlist: map[string]any{
+		util.AllowlistKeyAllAccess:   false,
+		util.AllowlistKeyAllowedURLs: []any{ts.URL + "/v1/"},
+	}}
+	resp, err := doProviderRequest(context.Background(), ts.URL+"/v1/x/%2e%2e/chat%2Fcompletions%7E", []byte("{}"),
+		&openAIProvider{}, &Config{APIKey: "k"}, ctx)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	resp.Body.Close()
+	if got != "/v1/chat%2Fcompletions~" {
+		t.Fatalf("request path: got %q", got)
+	}
+
+	// ".." out of the allowed prefix is checked after it is resolved
+	_, err = doProviderRequest(context.Background(), ts.URL+"/v1/%2e%2e/admin", []byte("{}"),
+		&openAIProvider{}, &Config{APIKey: "k"}, ctx)
+	assertCode(t, err, errors.E_NL_URL_NOT_ALLOWED)
+}
+
+func TestDoProviderRequest_EscapedRestrictedPathDenied(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("request must not reach the server for a restricted path")
+	}))
+	defer ts.Close()
+
+	for _, p := range []string{"/diag/%65val", "/a/%2e%2e/diag/eval"} {
+		_, err := doProviderRequest(context.Background(), ts.URL+p, []byte("{}"),
+			&openAIProvider{}, &Config{APIKey: "k"}, allowAllContext())
+		assertCode(t, err, errors.E_NL_URL_NOT_ALLOWED)
+	}
+}

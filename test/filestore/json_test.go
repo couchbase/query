@@ -11,8 +11,10 @@ package test
 import (
 	"fmt"
 	"github.com/couchbase/query/datastore"
+	"github.com/couchbase/query/errors"
 	"io/ioutil"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 )
@@ -123,6 +125,61 @@ func TestRoleStatements(t *testing.T) {
 		},
 	}
 	compareUserLists(&expectedAfterRevoke, &users, t)
+}
+
+// REVOKE of a role a user holds only through groups warns that the role comes from the
+// groups (W_ROLE_HELD_THROUGH_GROUP), not that the user does not have it, and leaves the
+// user's roles as they are.
+func TestRevokeGroupRole(t *testing.T) {
+	qc := start()
+	cbDatastore, ok := qc.dstore.(datastore.CouchbaseDatastore)
+	if !ok {
+		t.Skip("Skipping test: Role statements require CouchbaseDatastore")
+	}
+
+	viaGroups := datastore.Role{Name: "bucket_admin", Target: "products"}
+	viaGroup := datastore.Role{Name: "replication_admin"}
+	gina := datastore.User{Name: "Gina Group", Id: "gina", Domain: "local", Groups: []string{"g1", "g2"},
+		Roles: []datastore.Role{
+			datastore.Role{Name: "bucket_admin", Target: "contacts"},
+			datastore.Role{Name: "bucket_admin", Target: "products", Inherited: true},
+			datastore.Role{Name: "replication_admin", Inherited: true},
+		},
+		RoleGroups: map[datastore.Role][]string{viaGroups: {"g1", "g2"}, viaGroup: {"g2"}},
+	}
+	cbDatastore.PutUserInfo(datastore.NULL_QUERY_CONTEXT, &gina)
+
+	cases := []struct {
+		stmt string
+		code errors.ErrorCode
+		msg  string
+	}{
+		{"REVOKE bucket_admin ON products FROM gina", errors.W_ROLE_HELD_THROUGH_GROUP,
+			"User local:gina has role bucket_admin on products only through groups g1, g2. Revoke it from the groups."},
+		{"REVOKE replication_admin FROM gina", errors.W_ROLE_HELD_THROUGH_GROUP,
+			"User local:gina has role replication_admin only through group g2. Revoke it from the group."},
+		{"REVOKE cluster_admin FROM gina", errors.W_ROLE_NOT_PRESENT,
+			"User local:gina did not have role cluster_admin."},
+	}
+	for _, c := range cases {
+		rr := Run(qc, true, c.stmt, nil, nil, _NAMESPACE)
+		if rr.Err != nil {
+			t.Fatalf("%s: %v", c.stmt, rr.Err)
+		}
+		if len(rr.Warnings) != 1 || rr.Warnings[0].Code() != c.code || rr.Warnings[0].Error() != c.msg {
+			t.Errorf("%s: warnings %v, want one %d %q", c.stmt, rr.Warnings, c.code, c.msg)
+		}
+	}
+
+	users, err := cbDatastore.GetUserInfoAll(datastore.NULL_QUERY_CONTEXT)
+	if err != nil {
+		t.Fatalf("GetUserInfoAll: %v", err)
+	}
+	for _, u := range users {
+		if u.Id == "gina" && !reflect.DeepEqual(u.Roles, gina.Roles) {
+			t.Errorf("roles after REVOKE\n got %+v\nwant %+v", u.Roles, gina.Roles)
+		}
+	}
 }
 
 func compareUserLists(expected *[]datastore.User, result *[]datastore.User, t *testing.T) {

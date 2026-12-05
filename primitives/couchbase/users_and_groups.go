@@ -36,6 +36,14 @@ type Role struct {
 	CollectionName string `json:"collection_name"`
 	CredentialId   string `json:"credential_id"`
 	CatalogName    string `json:"catalog_name"`
+	// Origins is set by ns_server when reading users: where the user gets the role from,
+	// the user itself (type "user") or a group (type "group"). Not sent when writing.
+	Origins []RoleOrigin `json:"origins,omitempty"`
+}
+
+type RoleOrigin struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
 }
 
 type Group struct {

@@ -156,8 +156,13 @@ func (this *TransactionLog) MarshalJSON() ([]byte, error) {
 }
 
 type TransactionMutations struct {
+	mutex sync.RWMutex
+	transactionMutationsState
+}
+
+// everything but the mutex, which a reader may hold while Recycle() resets the rest
+type transactionMutationsState struct {
 	logSize          int
-	mutex            sync.RWMutex
 	transaction      *gocbcore.Transaction
 	txnInternal      *gocbcore.TransactionsManagerInternal
 	tranImplicit     bool
@@ -173,6 +178,8 @@ type TransactionMutations struct {
 }
 
 func (this *TransactionMutations) MarshalJSON() ([]byte, error) {
+	this.mutex.RLock()
+	defer this.mutex.RUnlock()
 	m := make(map[string]any)
 	m["deltatables"] = this.keyspaces
 	m["implicit"] = this.tranImplicit
@@ -208,7 +215,7 @@ func NewTransactionMutations(implicit bool, memoryQuota uint64) (rv *Transaction
 		return nil, errors.NewMemoryAllocationError("NewTransactionMutations()")
 	}
 
-	*rv = TransactionMutations{}
+	rv.transactionMutationsState = transactionMutationsState{}
 	rv.logSize = _TM_DEF_LOGSIZE
 	rv.tranImplicit = implicit
 	rv.memoryQuota = memoryQuota
@@ -231,10 +238,14 @@ func NewTransactionMutations(implicit bool, memoryQuota uint64) (rv *Transaction
 }
 
 func (this *TransactionMutations) Recycle() {
+
+	// wait for readers, and leave the mutex alone: zeroing it under a reader kills the process
+	this.mutex.Lock()
 	_SAVEPOINTS_MAPPOOL.Put(this.savepoints)
 	_DELTAKEYSPACE_MAPPOOL.Put(this.keyspaces)
 	_MUTATIONVALUE_MAPPOOL.Put(this.curDeltaKeyspace.values)
-	*this = TransactionMutations{}
+	this.transactionMutationsState = transactionMutationsState{}
+	this.mutex.Unlock()
 	_TRANSACTIONMUTATIONS_POOL.Put(this)
 }
 

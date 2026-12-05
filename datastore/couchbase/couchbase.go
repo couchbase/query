@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -216,13 +217,40 @@ type store struct {
 	connSecConfig      *datastore.ConnectionSecurityConfig
 	nslock             sync.RWMutex
 	encryptionProvider encryption.EncryptionProvider
+	publicURL          atomic.Pointer[publicURL] // URL(), for the client's current BaseURL
+
+	// copy of the settings of the last SetConnectionSecurityConfig whose TLS setup failed, nil after a success
+	failedSecConfig *datastore.ConnectionSecurityConfig
 }
 
+// the client's BaseURL without credentials, worked out once per BaseURL (a reconnect installs a new one)
+type publicURL struct {
+	base *url.URL
+	url  string
+}
+
+// Id is shown to users (system:datastores, datastore_id in other system keyspaces): no credentials
 func (s *store) Id() string {
 	return s.URL()
 }
 
+// URL is handed to indexers, the transaction client and other components, which may log it or show it
+// to users: never include the credentials a standalone -datastore http://user:pass@host may carry.
+// Use connectURL() to reconnect to ns_server.
 func (s *store) URL() string {
+	base := s.client.BaseURL
+	if p := s.publicURL.Load(); p != nil && p.base == base {
+		return p.url
+	}
+	u := *base
+	u.User = nil
+	p := &publicURL{base: base, url: u.String()}
+	s.publicURL.Store(p)
+	return p.url
+}
+
+// connectURL is the URL the client was created with, credentials included: only to reconnect.
+func (s *store) connectURL() string {
 	return s.client.BaseURL.String()
 }
 
@@ -732,6 +760,39 @@ func cbRoleTarget(roleName, bucketName, scopeName, collectionName, catalogName, 
 	return
 }
 
+// cbUser converts a user read from ns_server.
+// ns_server returns a user's own roles merged with the roles of the user's groups and
+// tells them apart through origins (roles without origins are the user's own). A role
+// the user holds only through groups is marked Inherited, so that it is not written back
+// as one of the user's own roles; the groups a role comes from go to RoleGroups.
+func cbUser(u *cb.User) datastore.User {
+	ret := datastore.User{Name: u.Name, Id: u.Id, Domain: u.Domain, Groups: u.Groups,
+		Roles: make([]datastore.Role, len(u.Roles))}
+	for i, r := range u.Roles {
+		role := datastore.Role{Name: r.Role}
+		role.Target, role.SourceType = cbRoleTarget(r.Role, r.BucketName, r.ScopeName, r.CollectionName, r.CatalogName,
+			r.CredentialId)
+		own := len(r.Origins) == 0
+		var groups []string
+		for _, o := range r.Origins {
+			if o.Type == "user" {
+				own = true
+			} else if o.Type == "group" {
+				groups = append(groups, o.Name)
+			}
+		}
+		if len(groups) > 0 {
+			if ret.RoleGroups == nil {
+				ret.RoleGroups = make(map[datastore.Role][]string, len(u.Roles))
+			}
+			ret.RoleGroups[role] = groups
+		}
+		role.Inherited = !own
+		ret.Roles[i] = role
+	}
+	return ret
+}
+
 func (s *store) GetUserInfoAll(context datastore.QueryContext) ([]datastore.User, errors.Error) {
 	ctx, cancel := reqContext(context)
 	defer cancel()
@@ -740,16 +801,8 @@ func (s *store) GetUserInfoAll(context datastore.QueryContext) ([]datastore.User
 		return nil, errors.NewSystemUnableToRetrieveError(err, "user information")
 	}
 	resultUsers := make([]datastore.User, len(sourceUsers))
-	for i, u := range sourceUsers {
-		resultUsers[i].Name = u.Name
-		resultUsers[i].Id = u.Id
-		resultUsers[i].Domain = u.Domain
-		roles := make([]datastore.Role, len(u.Roles))
-		for j, r := range u.Roles {
-			roles[j].Name = r.Role
-			roles[j].Target, roles[j].SourceType = cbRoleTarget(r.Role, r.BucketName, r.ScopeName, r.CollectionName, r.CatalogName, r.CredentialId)
-		}
-		resultUsers[i].Roles = roles
+	for i := range sourceUsers {
+		resultUsers[i] = cbUser(&sourceUsers[i])
 	}
 	return resultUsers, nil
 }
@@ -762,26 +815,36 @@ func credInfo(context datastore.QueryContext) []string {
 	return nil
 }
 
+// cbUserRoles returns the roles to store for a user: its own roles, without the
+// roles it holds only through its groups.
+func cbUserRoles(roles []datastore.Role) []cb.Role {
+	ret := make([]cb.Role, 0, len(roles))
+	for _, r := range roles {
+		if r.Inherited {
+			continue
+		}
+		role := cb.Role{Role: r.Name, SourceType: r.SourceType}
+		if len(r.Target) > 0 {
+			switch r.SourceType {
+			case auth.SOURCE_CREDENTIALSTORE:
+				role.CredentialId = r.Target
+			case auth.SOURCE_CATALOG:
+				role.CatalogName = r.Target
+			default:
+				role.BucketName = r.Target
+			}
+		}
+		ret = append(ret, role)
+	}
+	return ret
+}
+
 func (s *store) PutUserInfo(context datastore.QueryContext, u *datastore.User) errors.Error {
 	var outputUser cb.User
 	outputUser.Name = u.Name
 	outputUser.Id = u.Id
-	outputUser.Roles = make([]cb.Role, len(u.Roles))
+	outputUser.Roles = cbUserRoles(u.Roles)
 	outputUser.Domain = u.Domain
-	for i, r := range u.Roles {
-		outputUser.Roles[i].Role = r.Name
-		outputUser.Roles[i].SourceType = r.SourceType
-		if len(r.Target) > 0 {
-			switch r.SourceType {
-			case auth.SOURCE_CREDENTIALSTORE:
-				outputUser.Roles[i].CredentialId = r.Target
-			case auth.SOURCE_CATALOG:
-				outputUser.Roles[i].CatalogName = r.Target
-			default:
-				outputUser.Roles[i].BucketName = r.Target
-			}
-		}
-	}
 	outputUser.Password = u.Password
 	outputUser.Groups = u.Groups
 	cred := context.Credential()
@@ -818,18 +881,7 @@ func (s *store) GetUserInfo(context datastore.QueryContext, u *datastore.User) e
 	if err != nil {
 		return errors.NewSystemUnableToRetrieveError(err, "user information")
 	}
-	u.Id = outputUser.Id
-	u.Domain = outputUser.Domain
-	if len(outputUser.Roles) > 0 {
-		u.Roles = make([]datastore.Role, len(outputUser.Roles))
-		for i, v := range outputUser.Roles {
-			u.Roles[i].Name = v.Role
-			u.Roles[i].Target, u.Roles[i].SourceType = cbRoleTarget(v.Role, v.BucketName, v.ScopeName, v.CollectionName, v.CatalogName, v.CredentialId)
-			u.Roles[i].IsScope = u.Roles[i].SourceType == auth.SOURCE_KEYSPACE && v.ScopeName != "" && v.CollectionName == ""
-		}
-	}
-	u.Name = outputUser.Name
-	u.Groups = outputUser.Groups
+	*u = cbUser(&outputUser)
 	return nil
 }
 
@@ -1189,6 +1241,8 @@ func (s *store) SetClientConnectionSecurityConfig() (err error) {
 		// For every initTLS call when info is refreshed pass the
 		// cert and key info along with passphrase to client.
 
+		// On failure, each client keeps its TLS settings or, if it had none, is set to fail its
+		// TLS handshakes: it does not fall back to unencrypted connections. So initialise both.
 		err = s.client.InitTLS(s.connSecConfig.CAFile,
 			s.connSecConfig.CertFile,
 			s.connSecConfig.KeyFile,
@@ -1199,8 +1253,8 @@ func (s *store) SetClientConnectionSecurityConfig() (err error) {
 			s.connSecConfig.InternalClientKeyFile,
 			s.connSecConfig.TLSConfig.ClientPrivateKeyPassphrase)
 
-		if err == nil && s.gcClient != nil {
-			err = s.gcClient.InitTLS(s.connSecConfig.CAFile,
+		if s.gcClient != nil {
+			gcErr := s.gcClient.InitTLS(s.connSecConfig.CAFile,
 				s.connSecConfig.CertFile,
 				s.connSecConfig.KeyFile,
 				s.connSecConfig.TLSConfig.PrivateKeyPassphrase,
@@ -1208,13 +1262,16 @@ func (s *store) SetClientConnectionSecurityConfig() (err error) {
 				s.connSecConfig.InternalClientCertFile,
 				s.connSecConfig.InternalClientKeyFile,
 				s.connSecConfig.TLSConfig.ClientPrivateKeyPassphrase)
+			if err == nil {
+				err = gcErr
+			}
 		}
 		if err != nil {
 			if len(s.connSecConfig.CAFile) > 0 {
-				err = fmt.Errorf("Unable to initialize TLS using certificate %s. Aborting security update. Error:%v",
+				err = fmt.Errorf("Unable to initialize TLS using certificate %s. Encrypted connections will fail. Error:%v",
 					s.connSecConfig.CAFile, err)
 			} else {
-				err = fmt.Errorf("Unable to initialize TLS using certificate %s. Aborting security update. Error:%v",
+				err = fmt.Errorf("Unable to initialize TLS using certificate %s. Encrypted connections will fail. Error:%v",
 					s.connSecConfig.CertFile, err)
 			}
 
@@ -1249,9 +1306,33 @@ func applyConnSecurityConfigToCbClient(client *cb.Client, s *store) error {
 	return nil
 }
 
+// Whether to skip refreshing pools, agents and indexers after SetClientConnectionSecurityConfig
+// returned err for connSecConfig, and remember a failed configuration.
+// The refresh callback is retried until the update succeeds. A retry that fails again with exactly
+// the same settings changes nothing in the clients, and everything was refreshed after the first
+// failure: skip the refresh rather than repeat it every few seconds. Any change in the settings,
+// TLS preferences (minimum version, ciphers, client authentication) included, gets the full update.
+// Only the cbauth refresh callback calls this, one call at a time.
+func (s *store) skipSecurityRefresh(err error, connSecConfig *datastore.ConnectionSecurityConfig) bool {
+	if err == nil {
+		s.failedSecConfig = nil
+		return false
+	}
+	if s.failedSecConfig != nil && reflect.DeepEqual(*s.failedSecConfig, *connSecConfig) {
+		return true
+	}
+	failed := *connSecConfig
+	s.failedSecConfig = &failed
+	return false
+}
+
 func (s *store) SetConnectionSecurityConfig(connSecConfig *datastore.ConnectionSecurityConfig) {
 	s.connSecConfig = connSecConfig
-	if err := s.SetClientConnectionSecurityConfig(); err != nil {
+
+	// Carry on after an error (already logged): the clients are then set to fail their TLS
+	// handshakes rather than connect unencrypted, and the pools, agents and indexers must be
+	// refreshed for that to replace connections made with the previous settings.
+	if s.skipSecurityRefresh(s.SetClientConnectionSecurityConfig(), connSecConfig) {
 		return
 	}
 
@@ -1307,14 +1388,14 @@ func parseUrl(u string) (host string, username string, password string, err erro
 		return "", "", "", err
 	}
 	if url.User == nil {
-		return "", "", "", fmt.Errorf("Unusable url %s. No user information.", u)
+		return "", "", "", fmt.Errorf("Unusable url %s. No user information.", util.URLWithoutUserInfo(u))
 	}
 	password, _ = url.User.Password()
 	if password == "" {
-		logging.Warnf("No password found in url <ud>%s</ud>", u)
+		logging.Warnf("No password found in url <ud>%s</ud>", util.URLWithoutUserInfo(u))
 	}
 	if url.User.Username() == "" {
-		logging.Warnf("No username found in url <ud>%s</ud>", u)
+		logging.Warnf("No username found in url <ud>%s</ud>", util.URLWithoutUserInfo(u))
 	}
 	return url.Host, url.User.Username(), password, nil
 }
@@ -1330,12 +1411,13 @@ func NewDatastore(u string) (s datastore.Datastore, e errors.Error) {
 	// initialize cbauth
 	c, err := initCbAuth(u)
 	if err != nil {
-		logging.Errorf("Unable to initialize cbauth. Error %v", err)
+		logging.Errorf("Unable to initialize cbauth. Error %v", util.TextWithoutURLUserInfo(err.Error(), u))
 
 		// intialize cb_auth variables manually
 		host, username, password, err := parseUrl(u)
 		if err != nil {
-			logging.Warnf("Unable to parse url <ud>%s</ud>: %v", u, err)
+			logging.Warnf("Unable to parse url <ud>%s</ud>: %v", util.URLWithoutUserInfo(u),
+				util.TextWithoutURLUserInfo(err.Error(), u))
 		} else {
 			set, err := cbauth.InternalRetryDefaultInit(host, username, password)
 			if set == false || err != nil {
@@ -1366,7 +1448,8 @@ func NewDatastore(u string) (s datastore.Datastore, e errors.Error) {
 		cb.HTTPClient = &http.Client{}
 		client, err = cb.Connect(u, cb.USER_AGENT)
 		if err != nil {
-			return nil, errors.NewCbConnectionError(err, "url "+u)
+			return nil, errors.NewCbConnectionError(fmt.Errorf("%s", util.TextWithoutURLUserInfo(err.Error(), u)),
+				"url "+util.URLWithoutUserInfo(u))
 		}
 	}
 
@@ -1402,7 +1485,7 @@ func NewDatastore(u string) (s datastore.Datastore, e errors.Error) {
 	}
 
 	store.namespaceCache["default"] = defaultPool
-	logging.Infof("New store created with url %s", u)
+	logging.Infof("New store created with url %s", util.URLWithoutUserInfo(u))
 
 	tenant.RegisterResourceManager(func(bucket string) { store.manageTenant(bucket) })
 
@@ -1477,7 +1560,7 @@ func loadNamespace(s *store, name string) (*namespace, errors.Error) {
 	if err != nil {
 		if name == "default" {
 			// if default pool is not available, try reconnecting to the server
-			url := s.URL()
+			url := s.connectURL()
 
 			var client cb.Client
 
@@ -1487,7 +1570,8 @@ func loadNamespace(s *store, name string) (*namespace, errors.Error) {
 				client, err = cb.Connect(url, cb.USER_AGENT)
 			}
 			if err != nil {
-				return nil, errors.NewCbNamespaceNotFoundError(err, name)
+				return nil, errors.NewCbNamespaceNotFoundError(fmt.Errorf("%s", util.TextWithoutURLUserInfo(err.Error(), url)),
+					name)
 			}
 
 			// MB-73090: Apply the current security configuration to the new client before invoking GetPool(). This ensure that
@@ -2118,7 +2202,7 @@ func (p *namespace) reload1(err error) (cb.Pool, error) {
 	var client cb.Client
 
 	logging.Errorf("Error updating pool name <ud>'%s'</ud>. Retrying reloading namespace.: %v", p.name, err)
-	url := p.store.URL()
+	url := p.store.connectURL()
 
 	/*
 		transport := cbauth.WrapHTTPTransport(cb.HTTPTransport, nil)
@@ -2131,7 +2215,8 @@ func (p *namespace) reload1(err error) (cb.Pool, error) {
 		client, err = cb.Connect(url, cb.USER_AGENT)
 	}
 	if err != nil {
-		logging.Errorf("Retrying reloading namespace <ud>'%s'</ud> failed: Error connecting to URL %s: %v", p.name, url, err)
+		logging.Errorf("Retrying reloading namespace <ud>'%s'</ud> failed: Error connecting to URL %s: %v", p.name,
+			util.URLWithoutUserInfo(url), util.TextWithoutURLUserInfo(err.Error(), url))
 		return cb.Pool{}, err
 	}
 

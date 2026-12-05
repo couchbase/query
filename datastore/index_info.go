@@ -37,7 +37,7 @@ func IndexInfoDoc(index Index, keyspaceId, scopeId, bucketId, namespaceName, nam
 		"keyspace_id":  keyspaceId,
 		"namespace":    namespaceName,
 		"namespace_id": namespaceId,
-		"datastore_id": datastoreId,
+		"datastore_id": util.URLWithoutUserInfo(datastoreId),
 		"index_key":    jsonSafe(indexKeyStrings(index)),
 		"using":        jsonSafe(index.Type()),
 		"state":        string(state),

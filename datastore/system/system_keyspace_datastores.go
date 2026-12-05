@@ -13,6 +13,7 @@ import (
 	"github.com/couchbase/query/errors"
 	"github.com/couchbase/query/expression"
 	"github.com/couchbase/query/timestamp"
+	"github.com/couchbase/query/util"
 	"github.com/couchbase/query/value"
 )
 
@@ -78,7 +79,7 @@ func (b *storeKeyspace) fetchOne(key string) (value.AnnotatedValue, errors.Error
 	if key == b.namespace.store.actualStore.Id() {
 		doc := value.NewAnnotatedValue(map[string]any{
 			"id":  b.namespace.store.actualStore.Id(),
-			"url": b.namespace.store.actualStore.URL(),
+			"url": util.URLWithoutUserInfo(b.namespace.store.actualStore.URL()),
 		})
 		return doc, nil
 	}

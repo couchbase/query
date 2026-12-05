@@ -108,6 +108,7 @@ func (this systemRemoteStub) Settings(setting map[string]any) errors.Error {
 // Update TLS or node-to-node encryption settings.
 func (this systemRemoteStub) SetConnectionSecurityConfig(caFile string, certFile string, encryptNodeToNodeComms bool,
 	useInternalClientCert bool, internalClientCertFile string, internalClientKeyFile string,
-	internalClientPrivateKeyPassphrase []byte) {
+	internalClientPrivateKeyPassphrase []byte) error {
 	// Do nothing.
+	return nil
 }

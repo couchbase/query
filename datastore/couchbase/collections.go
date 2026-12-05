@@ -584,11 +584,14 @@ func (coll *collection) ExternalScan(params *datastore.ExternalScanParams, query
 			}
 			params.CatalogCred = cred
 			if catalogInfo.URI != "" {
-				if err := util.ValidateURLInAllowlist(catalogInfo.URI, nil, credentialAllowlist(params.CatalogCred)); err != nil {
+				u, err := util.CheckURLInAllowlist(catalogInfo.URI, nil, credentialAllowlist(params.CatalogCred))
+				if err != nil {
 					conn.Fatal(errors.NewDatastoreExternalCollectionError(nil,
 						fmt.Sprintf("Catalog URI not permitted: %v", err), params.ErrTemplate))
 					return
 				}
+				// the scan uses the URI in the form it was checked in
+				params.CatalogURI = u.String()
 			}
 		}
 		if externalEntry.CredentialId != "" && externalEntry.CredentialId == catalogInfo.CredentialId {

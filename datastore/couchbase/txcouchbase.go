@@ -293,11 +293,7 @@ func (s *store) CommitTransaction(stmtAtomicity bool, context datastore.QueryCon
 		err = gcagent.ErrNoTransaction
 	}
 
-	// Release transaction mutations
-	var memSize int64
-	txMutations.DeleteAll(true, &memSize)
-	txMutations.Recycle()
-	txContext.SetTxMutations(nil)
+	releaseTxMutations(txContext, txMutations)
 
 	if err != nil {
 		e, c := gcagent.ErrorType(err, false)
@@ -384,10 +380,7 @@ func (s *store) RollbackTransaction(stmtAtomicity bool, context datastore.QueryC
 		err = gcagent.ErrNoTransaction
 	}
 
-	var memSize int64
-	txMutations.DeleteAll(true, &memSize)
-	txMutations.Recycle()
-	txContext.SetTxMutations(nil)
+	releaseTxMutations(txContext, txMutations)
 
 	if err != nil {
 		e, c := gcagent.ErrorType(err, false)
@@ -856,4 +849,14 @@ func initGocb(s *store) (err errors.Error) {
 	s.gcClient = client
 
 	return nil
+}
+
+// Release the transaction mutations at the end of commit and rollback.
+// Unset them first: this waits for readers such as GET /admin/transactions/{txid}, and no new
+// reader gets them, so none uses them once they are emptied and recycled.
+func releaseTxMutations(txContext *transactions.TranContext, txMutations *TransactionMutations) {
+	txContext.SetTxMutations(nil)
+	var memSize int64
+	txMutations.DeleteAll(true, &memSize)
+	txMutations.Recycle()
 }

@@ -63,8 +63,10 @@ type SystemRemoteAccess interface {
 	Settings(settings map[string]any) errors.Error
 
 	// Update TLS or node-to-node encryption settings.
+	// An error means encryption was asked for but could not be set up: requests to other
+	// nodes then fail rather than go out unencrypted, until a later call succeeds.
 	SetConnectionSecurityConfig(caFile string, certFile string, encryptNodeToNodeComms bool, useInternalClientCert bool,
-		internalClientCertFile string, internalClientKeyFile string, internalClientPrivateKeyPassphrase []byte)
+		internalClientCertFile string, internalClientKeyFile string, internalClientPrivateKeyPassphrase []byte) error
 
 	// Retrieve a host's UUID
 	NodeUUID(string) string

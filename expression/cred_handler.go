@@ -126,6 +126,8 @@ func ResolveAWSCredential(credId string, context Context) (*AWSCredential, error
 		return nil, fmt.Errorf(
 			"AWS credential %q: accessKeyId and secretAccessKey are required", credId)
 	}
+	// return the endpoint in the form it was checked in, so that it is the form used
+	endpoint := ""
 	if p.Endpoint != "" {
 		endpointURL, err := util.ParseAndValidateURL(p.Endpoint)
 		if err != nil {
@@ -135,13 +137,14 @@ func ResolveAWSCredential(credId string, context Context) (*AWSCredential, error
 			return nil, fmt.Errorf("AWS credential %q: service endpoint blocked - access restricted: %v",
 				credId, endpointURL.String())
 		}
+		endpoint = endpointURL.String()
 	}
 	return &AWSCredential{
 		AccessKeyID:     p.AccessKeyID,
 		SecretAccessKey: p.SecretAccessKey,
 		SessionToken:    strings.TrimSpace(p.SessionToken),
 		Region:          p.Region,
-		Endpoint:        p.Endpoint,
+		Endpoint:        endpoint,
 	}, nil
 }
 
@@ -827,6 +830,8 @@ func applyAzureADPayload(cred *cbauth.Credential, urlObj *url.URL, context Conte
 		return http.Client{}, http.Header{}, fmt.Errorf("Azure AD credential: clientId is required")
 	}
 
+	// the token request goes to the endpoint in the form it was checked in
+	endpoint := ""
 	if p.Endpoint != "" {
 		endpointURL, err := util.ParseAndValidateURL(p.Endpoint)
 		if err != nil {
@@ -835,6 +840,7 @@ func applyAzureADPayload(cred *cbauth.Credential, urlObj *url.URL, context Conte
 		if util.IsRestrictedURL(endpointURL) {
 			return http.Client{}, http.Header{}, fmt.Errorf("Azure AD credential: service endpoint blocked - access restricted: %v", endpointURL.String())
 		}
+		endpoint = endpointURL.String()
 	}
 
 	scope := "https://" + urlObj.Hostname() + "/.default"
@@ -850,9 +856,9 @@ func applyAzureADPayload(cred *cbauth.Credential, urlObj *url.URL, context Conte
 	)
 	switch {
 	case p.Certificate != "":
-		token, err = fetchAzureADTokenWithCert(p.TenantID, p.ClientID, p.Certificate, p.Endpoint, scope, tokenTimeout)
+		token, err = fetchAzureADTokenWithCert(p.TenantID, p.ClientID, p.Certificate, endpoint, scope, tokenTimeout)
 	default:
-		token, err = fetchAzureADToken(p.TenantID, p.ClientID, p.ClientSecret, p.Endpoint, scope, tokenTimeout)
+		token, err = fetchAzureADToken(p.TenantID, p.ClientID, p.ClientSecret, endpoint, scope, tokenTimeout)
 	}
 	if err != nil {
 		return http.Client{}, http.Header{}, err
@@ -867,12 +873,34 @@ func applyAzureADPayload(cred *cbauth.Credential, urlObj *url.URL, context Conte
 	return client, header, nil
 }
 
-func fetchAzureADToken(tenantID, clientID, clientSecret, endpoint, scope string, timeout time.Duration) (string, error) {
+// azureADTokenURL builds the token URL from the endpoint and the tenant ID, and
+// checks the result. The tenant ID is escaped as one path segment, so "/", "?"
+// or "#" in it cannot change the shape of the URL; "." and ".." are rejected.
+// The URL is returned in the form checked.
+func azureADTokenURL(endpoint, tenantID string) (string, error) {
+	if tenantID == "." || tenantID == ".." {
+		return "", fmt.Errorf("Azure AD credential: invalid tenantId %q", tenantID)
+	}
 	authority := "https://login.microsoftonline.com"
 	if endpoint != "" {
 		authority = strings.TrimRight(endpoint, "/")
 	}
-	tokenURL := authority + "/" + tenantID + "/oauth2/v2.0/token"
+	tokenURL := authority + "/" + url.PathEscape(tenantID) + "/oauth2/v2.0/token"
+	u, err := util.ParseAndValidateURL(tokenURL)
+	if err != nil {
+		return "", fmt.Errorf("Azure AD credential: invalid token URL: %v", err)
+	}
+	if util.IsRestrictedURL(u) {
+		return "", fmt.Errorf("Azure AD credential: token endpoint blocked - access restricted: %v", u.String())
+	}
+	return u.String(), nil
+}
+
+func fetchAzureADToken(tenantID, clientID, clientSecret, endpoint, scope string, timeout time.Duration) (string, error) {
+	tokenURL, err := azureADTokenURL(endpoint, tenantID)
+	if err != nil {
+		return "", err
+	}
 
 	data := url.Values{
 		"grant_type": {"client_credentials"},
@@ -918,11 +946,10 @@ func fetchAzureADToken(tenantID, clientID, clientSecret, endpoint, scope string,
 // supported.  The credential store's own encryption should be relied on to
 // protect the key material; keys must be provided as unencrypted PEM.
 func fetchAzureADTokenWithCert(tenantID, clientID, certPEM, endpoint, scope string, timeout time.Duration) (string, error) {
-	authority := "https://login.microsoftonline.com"
-	if endpoint != "" {
-		authority = strings.TrimRight(endpoint, "/")
+	tokenURL, err := azureADTokenURL(endpoint, tenantID)
+	if err != nil {
+		return "", err
 	}
-	tokenURL := authority + "/" + tenantID + "/oauth2/v2.0/token"
 
 	cert, privateKey, err := parseAzureCertAndKey(certPEM)
 	if err != nil {
@@ -1168,6 +1195,8 @@ func (t *azureSASTransport) RoundTrip(req *http.Request) (*http.Response, error)
 func applyAzureManagedPayload(cred *cbauth.Credential, urlObj *url.URL, context Context) (http.Client, http.Header, error) {
 	p := cred.AzureManaged
 
+	// the token request goes to the endpoint in the form it was checked in
+	endpoint := ""
 	if p.Endpoint != "" {
 		endpointURL, err := util.ParseAndValidateURL(p.Endpoint)
 		if err != nil {
@@ -1176,6 +1205,7 @@ func applyAzureManagedPayload(cred *cbauth.Credential, urlObj *url.URL, context 
 		if util.IsRestrictedURL(endpointURL) {
 			return http.Client{}, http.Header{}, fmt.Errorf("Azure Managed Identity credential: service endpoint blocked - access restricted: %v", endpointURL.String())
 		}
+		endpoint = endpointURL.String()
 	}
 
 	resource := "https://" + urlObj.Hostname()
@@ -1183,7 +1213,7 @@ func applyAzureManagedPayload(cred *cbauth.Credential, urlObj *url.URL, context 
 	if qt := context.GetTimeout(); qt > 0 && qt < tokenTimeout {
 		tokenTimeout = qt
 	}
-	token, err := fetchAzureManagedToken(p.ManagedIdentityID, p.Endpoint, resource, tokenTimeout)
+	token, err := fetchAzureManagedToken(p.ManagedIdentityID, endpoint, resource, tokenTimeout)
 	if err != nil {
 		return http.Client{}, http.Header{}, err
 	}
@@ -1333,6 +1363,8 @@ func applyGCPServiceAccount(jsonCreds string, context Context) (http.Client, htt
 	if util.IsRestrictedURL(parsedTokenURI) {
 		return http.Client{}, http.Header{}, fmt.Errorf("GCP credential: service endpoint blocked - access restricted: %v", tokenURI)
 	}
+	// the token request goes to the token URI in the form it was checked in
+	sa.TokenURI = parsedTokenURI.String()
 	tokenTimeout := _tokenFetchTimeout
 	if qt := context.GetTimeout(); qt > 0 && qt < tokenTimeout {
 		tokenTimeout = qt

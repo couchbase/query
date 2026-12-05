@@ -393,7 +393,7 @@ func (t *metadataFormatVersionTransport) RoundTrip(req *http.Request) (*http.Res
 // for a top-level "metadata" object with format-version 2 and a non-null
 // next-row-id, rewriting format-version to 3 in place. Every other field
 // (including large snapshot-id/sequence-number values) is round-tripped as
-// json.RawMessage rather than decoded through interface{}, so no numeric
+// json.RawMessage rather than decoded through any, so no numeric
 // precision is lost. Any parse failure or shape mismatch leaves body
 // untouched and returns changed=false.
 func upgradeStaleV2Metadata(body []byte) (fixed []byte, changed bool) {
@@ -1794,7 +1794,7 @@ func (s *Scanner) ScanAndConvertWithPlanFiles(ctx go_context.Context) (<-chan ma
 					column := recordBatch.Column(colIdx)
 					if rowIdx < int(column.Len()) {
 						if !column.IsNull(rowIdx) {
-							// Convert Arrow value to Go interface{}
+							// Convert Arrow value to Go any
 							val, convErr := s.convertArrowValue(column, rowIdx, field.Type)
 							if convErr != nil {
 								// Fail the query rather than return the row without this field.
@@ -1829,7 +1829,7 @@ func (s *Scanner) ScanAndConvertWithPlanFiles(ctx go_context.Context) (<-chan ma
 	return resultChan, errorChan
 }
 
-// convertArrowValue converts an Arrow array value at index to Go interface{} (used by NESSIE multi-file workaround)
+// convertArrowValue converts an Arrow array value at index to Go any (used by NESSIE multi-file workaround)
 func (s *Scanner) convertArrowValue(column arrow.Array, rowIdx int, fieldType arrow.DataType) (any, error) {
 	switch arr := column.(type) {
 	case *array.String:
@@ -2635,7 +2635,7 @@ func (s *Scanner) streamArrowIPCFile(ctx go_context.Context, data []byte, result
 }
 
 // streamAvroFile reads an Avro OCF file and sends rows to resultChan.
-// Row values are decoded into map[string]interface{} via iskorotkov/avro.
+// Row values are decoded into map[string]any via iskorotkov/avro.
 func (s *Scanner) streamAvroFile(ctx go_context.Context, data []byte, resultChan chan<- map[string]any) error {
 	dec, err := ocf.NewDecoder(bytes.NewReader(data))
 	if err != nil {
@@ -3163,6 +3163,7 @@ type TableInfo struct {
 // infoFlags selects which detail sections to populate (schema, snapshots, files).
 // Pass 0 to list namespaces and table names only.
 func LoadCatalogMetadata(ctx go_context.Context, entry *extparams.CatalogEntry, cred *cbauth.Credential, infoFlags uint64) (*CatalogMetadata, error) {
+	uri := entry.URI
 	if entry.URI != "" {
 		var allowlist map[string]any
 		if cred != nil && cred.Meta.Guardrails.URLWhitelist != nil {
@@ -3173,9 +3174,12 @@ func LoadCatalogMetadata(ctx go_context.Context, entry *extparams.CatalogEntry, 
 				util.AllowlistKeyDisallowedURLs: wl.DisallowedURLs,
 			}
 		}
-		if err := util.ValidateURLInAllowlist(entry.URI, nil, allowlist); err != nil {
+		// use the URI in the form it was checked in
+		u, err := util.CheckURLInAllowlist(entry.URI, nil, allowlist)
+		if err != nil {
 			return nil, fmt.Errorf("catalog URI not permitted: %w", err)
 		}
+		uri = u.String()
 	}
 
 	// Get AWS config using common function
@@ -3201,7 +3205,7 @@ func LoadCatalogMetadata(ctx go_context.Context, entry *extparams.CatalogEntry, 
 	// for auth-only types (http, couchbase), so this is safe for all credential types.
 	opts := ScanOptions{
 		SourceType:         entry.Source,
-		URI:                entry.URI,
+		URI:                uri,
 		Warehouse:          entry.Warehouse,
 		SigV4SigningRegion: entry.SigV4SigningRegion,
 		SigV4SigningName:   entry.SigV4SigningName,
