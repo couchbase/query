@@ -196,7 +196,12 @@ func (this *Prepared) unmarshalInternal(body []byte) error {
 	} else if _unmarshalled.ApiVersion > datastore.INDEX_API_MAX {
 		_unmarshalled.ApiVersion = datastore.INDEX_API_MAX
 	}
-	this.signature = value.NewValue(_unmarshalled.Signature)
+
+	// MB-65750 json.RawMessage is not a []byte to NewValue(), which would make the signature
+	// a string holding its JSON: pass it as []byte so that it is parsed
+	if len(_unmarshalled.Signature) > 0 {
+		this.signature = value.NewValue([]byte(_unmarshalled.Signature))
+	}
 	this.name = _unmarshalled.Name
 	this.encoded_plan = _unmarshalled.EncodedPlan
 	this.text = _unmarshalled.Text
