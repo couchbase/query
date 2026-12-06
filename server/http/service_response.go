@@ -1664,9 +1664,8 @@ func (this *httpRequest) writeLogXML(prefix string, indent string) bool {
 }
 
 // the buffered writer writes the response data in chunks
-// note that the access to the buffered writer is not controlled,
-// and the executor and stream have to coordinate in between them
-// not to mess up the output
+// the request and the stream operator take turns at it: getExternal()/releaseInternal()
+// for the operator, releaseExternal()/getInternal() for the request
 type bufferedWriter struct {
 	req         *httpRequest  // the request for the response we are writing
 	buffer      *bytes.Buffer // buffer for writing response data to
@@ -1718,9 +1717,16 @@ func (this *bufferedWriter) getExternal() bool {
 	}
 
 	// wait until ServeHTTP() has stopped using the writer
-	if !this.started {
+	for !this.started {
 		this.waiter = true
 		this.cond.Wait()
+
+		// MB-76041 ServeHTTP() may have taken the writer back before we got to run:
+		// it is now writing the suffix and recycling the request, so we can't touch it
+		if this.stopped {
+			this.lock.Unlock()
+			return true
+		}
 	}
 	this.inUse = true
 	this.lock.Unlock()
@@ -1741,11 +1747,14 @@ func (this *bufferedWriter) releaseExternal() {
 
 func (this *bufferedWriter) getInternal() {
 	this.lock.Lock()
-	if this.inUse {
+
+	// MB-76041 stop the operator from taking the writer again first, then wait for
+	// it to let go: once we return, the request writes its suffix and gets recycled
+	this.stopped = true
+	for this.inUse {
 		this.waiter = true
 		this.cond.Wait()
 	}
-	this.stopped = true
 	this.lock.Unlock()
 }
 
