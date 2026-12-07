@@ -35,12 +35,27 @@ func (this *sarg) visitDefault(pred expression.Expression) (SargSpans, error) {
 	return nil, nil
 }
 
+/*
+Spans for a predicate that depends on the index key without the key being a direct operand,
+e.g. "l.k = (l.x IS NULL)" for an index on l.x. Must return spans whenever
+sargable.defaultSargable() considers the predicate sargable (it propagates MISSING or NULL),
+otherwise the planner fails with "Sargable index not sarged" (MB-76096).
+
+A predicate that propagates MISSING but not NULL (e.g. via IS NULL, since MISSING IS NULL is
+MISSING but NULL IS NULL is TRUE) can't be TRUE for a MISSING key, but can be for a NULL key:
+use _FULL_SPANS (key IS NOT MISSING), as visitDefault() does.
+
+A predicate that propagates NULL but not MISSING would also get _FULL_SPANS here, which
+excludes MISSING keys although such a predicate can be TRUE for one. No expression does that
+today (every override of PropagatesMissing() to false also overrides PropagatesNull()); if
+one ever does, that case needs spans that include MISSING keys.
+*/
 func getDependsSpans(pred expression.Expression) (SargSpans, error) {
 	propMissing := pred.PropagatesMissing()
 	propNull := pred.PropagatesNull()
 	if propMissing && propNull {
 		return _VALUED_SPANS, nil
-	} else if propNull && !propMissing {
+	} else if propNull || propMissing {
 		return _FULL_SPANS, nil
 	}
 	return nil, nil

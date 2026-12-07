@@ -16,8 +16,8 @@ import (
 	"github.com/couchbase/query/parser/n1ql"
 )
 
-// formalized WHERE clause of "SELECT 1 FROM l WHERE <pred>", and the index key l.k
-func parseWhereAndKey(t *testing.T, pred string) (expression.Expression, expression.Expression) {
+// formalized WHERE clause of "SELECT 1 FROM l WHERE <pred>"
+func parseWhere(t *testing.T, pred string) expression.Expression {
 	stmt, err := n1ql.ParseStatement2("SELECT 1 FROM l WHERE "+pred, "default", "")
 	if err != nil {
 		t.Fatalf("parse %q: %v", pred, err)
@@ -33,17 +33,13 @@ func parseWhereAndKey(t *testing.T, pred string) (expression.Expression, express
 	if !ok || sub.Where() == nil {
 		t.Fatalf("parse %q: no WHERE clause", pred)
 	}
+	return sub.Where()
+}
 
-	// index key, formalized the same way as the WHERE clause
-	kstmt, err := n1ql.ParseStatement2("SELECT 1 FROM l WHERE l.k", "default", "")
-	if err != nil {
-		t.Fatalf("parse key: %v", err)
-	}
-	ksel := kstmt.(*algebra.Select)
-	if err = ksel.Formalize(); err != nil {
-		t.Fatalf("formalize key: %v", err)
-	}
-	return sub.Where(), ksel.Subresult().(*algebra.Subselect).Where()
+// formalized WHERE clause of "SELECT 1 FROM l WHERE <pred>", and the index key l.k
+// (formalized the same way)
+func parseWhereAndKey(t *testing.T, pred string) (expression.Expression, expression.Expression) {
+	return parseWhere(t, pred), parseWhere(t, "l.k")
 }
 
 func TestTermRequiresKey(t *testing.T) {
