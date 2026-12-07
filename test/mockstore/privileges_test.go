@@ -127,6 +127,29 @@ func TestStatementPrivileges(t *testing.T) {
 				auth.PrivilegePair{Target: "default", Priv: auth.PRIV_QUERY_UPDATE},
 			}}},
 		//
+		//	statements with AI_RERANK() and AI_COMPUTE(): they send outside the cluster, as CURL() does
+		//
+		testCase{id: "AI_RERANK",
+			text: "select AI_RERANK(d.text, {'uri':'http://localhost:9999/rerank'},'q') OVER () as r" + " from testbucket d",
+			expectedPrivs: &auth.Privileges{List: []auth.PrivilegePair{
+				auth.PrivilegePair{Target: "", Priv: auth.PRIV_QUERY_EXTERNAL_ACCESS},
+				auth.PrivilegePair{Target: "testbucket", Priv: auth.PRIV_QUERY_SELECT},
+			}}},
+		testCase{id: "AI_COMPUTE rerank",
+			text: "select AI_COMPUTE(d.text, {'action':'rerank', 'uri':'http://localhost:9999/rerank'}, 'q') " +
+				"OVER () as r from testbucket d",
+			expectedPrivs: &auth.Privileges{List: []auth.PrivilegePair{
+				auth.PrivilegePair{Target: "", Priv: auth.PRIV_QUERY_EXTERNAL_ACCESS},
+				auth.PrivilegePair{Target: "testbucket", Priv: auth.PRIV_QUERY_SELECT},
+			}}},
+		testCase{id: "AI_RERANK in subquery",
+			text: "select t.a, (select raw AI_RERANK(d.text, {'uri':'http://localhost:9999/rerank'}, 'q') OVER () " +
+				"from testbucket d) as r from testbucket t",
+			expectedPrivs: &auth.Privileges{List: []auth.PrivilegePair{
+				auth.PrivilegePair{Target: "", Priv: auth.PRIV_QUERY_EXTERNAL_ACCESS},
+				auth.PrivilegePair{Target: "testbucket", Priv: auth.PRIV_QUERY_SELECT},
+			}}},
+		//
 		// ROLE statements
 		//
 		testCase{id: "Grant Role",

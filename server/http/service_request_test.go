@@ -490,3 +490,70 @@ func doJsonEncodedPost(payload map[string]any) (*http.Response, error) {
 
 	return res, nil
 }
+
+// MB-75905: a natural language request that is a turn in a chat session
+// (natural_chatid) takes its keyspaces from the chat, so it must not require
+// natural_context. The LLM access parameters are still required.
+func TestNaturalChatTurnContext(t *testing.T) {
+	missing := func(payload map[string]any) string {
+		body, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatalf("Unexpected error encoding payload: %v", err)
+		}
+		req := httptest.NewRequest("POST", "/query/service", bytes.NewBuffer(body))
+		req.Header.Set("Content-Type", "application/json")
+		rv := &httpRequest{}
+		newHttpRequest(rv, httptest.NewRecorder(), req, NewSyncPool(1024), 1024, "default")
+		for _, e := range rv.Errors() {
+			if e.Code() == errors.E_NL_MISSING_NL_PARAM {
+				return e.Error()
+			}
+		}
+		return ""
+	}
+
+	const (
+		nl     = "how many airlines per country"
+		cred   = "user:pass"
+		orgId  = "8f2e1b9c-7d3a-4c56-9e10-2b4a6c8d0f12"
+		chatId = "ad69cfe4-f0c6-4c4d-b805-55d5cd6f33a4"
+	)
+	config := map[string]any{"provider": "openai", "api_key": "k"}
+
+	tests := []struct {
+		name    string
+		payload map[string]any
+		missing string // expected in the E_NL_MISSING_NL_PARAM message; "" means no such error
+		absent  string // must not be in that message
+	}{
+		{"capella one-shot without context",
+			map[string]any{"natural": nl, "natural_cred": cred, "natural_orgid": orgId},
+			"natural_context", ""},
+		{"direct one-shot without context",
+			map[string]any{"natural": nl, "natural_config": config},
+			"natural_context", ""},
+		{"capella chat turn without context",
+			map[string]any{"natural": nl, "natural_chatid": chatId, "natural_cred": cred, "natural_orgid": orgId},
+			"", ""},
+		{"direct chat turn without context",
+			map[string]any{"natural": nl, "natural_chatid": chatId, "natural_config": config},
+			"", ""},
+		{"chat turn without LLM access",
+			map[string]any{"natural": nl, "natural_chatid": chatId},
+			"natural_config", "natural_context"},
+		{"capella chat turn with half the creds",
+			map[string]any{"natural": nl, "natural_chatid": chatId, "natural_cred": cred},
+			"natural_orgid", "natural_context"},
+	}
+	for _, tc := range tests {
+		msg := missing(tc.payload)
+		switch {
+		case tc.missing == "" && msg != "":
+			t.Errorf("%s: unexpected missing-parameter error: %s", tc.name, msg)
+		case tc.missing != "" && !strings.Contains(msg, tc.missing):
+			t.Errorf("%s: expected missing %q, got %q", tc.name, tc.missing, msg)
+		case tc.absent != "" && strings.Contains(msg, tc.absent):
+			t.Errorf("%s: %q should not be reported missing: %s", tc.name, tc.absent, msg)
+		}
+	}
+}

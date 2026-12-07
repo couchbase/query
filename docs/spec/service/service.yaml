@@ -557,7 +557,8 @@ components:
 
           This parameter is available in clusters running Couchbase Server 8.0 and later.
 
-          To use this parameter, you must also specify the `natural_context` parameter, and give the Query Service access to an LLM:
+          To use this parameter, you must also specify the `natural_context` parameter, unless the request is sent to a chat session with the `natural_chatid` parameter.
+          You must also give the Query Service access to an LLM:
 
           * To use Capella iQ, specify the `natural_cred` and `natural_orgid` parameters.
             You must have a Couchbase Capella user account.
@@ -684,7 +685,8 @@ components:
 
           This parameter is required for a natural language request, whether you use the Couchbase Capella iQ service or your own LLM provider.
           It is also required for the `BEGIN CHAT` statement, which fixes the keyspaces for the whole chat session.
-          A `USING AI` statement sent to a chat session does not need this parameter, because the chat session supplies the keyspaces.
+          A natural language request sent to a chat session does not need this parameter, because the chat session supplies the keyspaces.
+          If you specify this parameter in such a request, it is ignored and not validated.
 
           The `keyspaces` option in the `WITH` clause of a `USING AI` or `BEGIN CHAT` statement overrides this parameter.
         x-has-example: true
@@ -720,7 +722,8 @@ components:
           The `BEGIN CHAT` statement starts a chat session and returns its chat ID.
 
           When this parameter is set, a natural language request (the `natural` parameter or a `USING AI` statement) is sent to the chat session as its next turn.
-          The chat session supplies the keyspaces, so a `USING AI` statement does not need the `natural_context` parameter.
+          The chat session supplies the keyspaces, so the request does not need the `natural_context` parameter.
+          If you specify `natural_context` or the `keyspaces` option, it is ignored: the chat session always uses the keyspaces given when it started.
           You must still provide access to an LLM, either with the `natural_cred` and `natural_orgid` parameters, or with the `natural_config` parameter.
 
           The `END CHAT`, `PAUSE CHAT`, and `RESUME CHAT` statements use this parameter to identify the chat session to act on.

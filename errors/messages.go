@@ -8387,10 +8387,19 @@ var errData = []ErrData{
 		Description: "Natural Language request expects «param» request parameter to be set",
 		IsUser:      YES,
 		Reason: []string{
-			"\"natural_cred\", \"natural_context\" and \"natural_orgid\" parameters are required when sending a request " +
-				"using the \"natural\" parameter",
-			"The options \"cred\", \"keyspaces\" and \"orgid\" are required in the statement when the \"natural_\" parameters " +
-				"are not supplied.",
+			"A natural language request (the \"natural\" parameter or a USING AI statement) has no access to an LLM: " +
+				"it needs both \"natural_cred\" and \"natural_orgid\" to use Capella iQ, or \"natural_config\" to use " +
+				"your own LLM provider.",
+			"Only one of \"natural_cred\" and \"natural_orgid\" was supplied.",
+			"A natural language request that is not part of a chat session (no \"natural_chatid\" parameter or " +
+				"\"chatId\" option) has no \"natural_context\".",
+			"A BEGIN CHAT statement has no \"natural_context\".",
+			"A PAUSE CHAT statement that summarizes the chat has no access to an LLM.",
+			"An ALTER CHAT statement has no \"timeout\" option.",
+		},
+		Action: []string{
+			"Supply the missing request-level parameters, or the matching options in the WITH clause of the statement: " +
+				"\"creds\", \"orgId\", \"config\", \"keyspaces\" and \"timeout\".",
 		},
 		AppliesTo: []string{
 			"Server",
@@ -8653,11 +8662,11 @@ var errData = []ErrData{
 		IsUser:      YES,
 		Reason: []string{
 			"The \"natural_chatid\" parameter was not specified in a request that is part of an ongoing chat session.",
-			"The END AI CHAT statement misses the \"natural_chatid\" parameter.",
+			"The END CHAT statement misses the \"natural_chatid\" parameter.",
 		},
 		Action: []string{
 			"Include the \"natural_chatid\" parameter in requests that are part of an ongoing chat session.",
-			"Include the \"natural_chatid\" parameter in the END AI CHAT statement.",
+			"Include the \"natural_chatid\" parameter in the END CHAT statement.",
 		},
 		AppliesTo: []string{
 			"Server",
@@ -8696,11 +8705,11 @@ var errData = []ErrData{
 		Description: "Cannot start a new chat session in between the current session: «failure»",
 		IsUser:      YES,
 		Reason: []string{
-			"A BEGIN AI CHAT statement was issued while a chat session is already active.",
-			"The \"natural_chatid\" parameter was specified in a BEGIN AI CHAT statement.",
+			"A BEGIN CHAT statement was issued while a chat session is already active.",
+			"The \"natural_chatid\" parameter was specified in a BEGIN CHAT statement.",
 		},
 		Action: []string{
-			"Don't specify the \"natural_chatid\" parameter in the BEGIN AI CHAT statement.",
+			"Don't specify the \"natural_chatid\" parameter in the BEGIN CHAT statement.",
 			"End the current chat session before starting a new one.",
 		},
 		AppliesTo: []string{
@@ -8942,7 +8951,7 @@ var errData = []ErrData{
 		Description: "chat with id: «chatid» is already active and cannot be resumed again",
 		IsUser:      YES,
 		Reason: []string{
-			"RESUME AI CHAT was issued for a chat that is already active on this node.",
+			"RESUME CHAT was issued for a chat that is already active on this node.",
 			"Resume is a one-time operation: a successful resume consumes the paused chat" +
 				" document and restores the chat to the active chat-cache. A subsequent resume of" +
 				" the same chat has nothing to consume.",
