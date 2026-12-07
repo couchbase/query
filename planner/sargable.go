@@ -191,6 +191,12 @@ func (this *sargable) VisitEvery(pred *expression.Every) (any, error) {
 }
 
 func (this *sargable) VisitExists(pred *expression.Exists) (any, error) {
+	if !this.array {
+		// EXISTS on a correlated subquery (MB-76095), see existsSubqueryRequiresKey()
+		if propNull, propMissing := existsSubqueryRequiresKey(pred, this.key); propNull || propMissing {
+			return true, nil
+		}
+	}
 	return this.visitDefault(pred)
 }
 

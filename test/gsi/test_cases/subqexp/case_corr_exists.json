@@ -1,0 +1,164 @@
+[
+    {
+        "testcase": "MB-76095, part 1, NOT EXISTS on correlated subquery, no index span on correlated key",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE NOT (ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ix1' END)"
+        },
+        "statements": "SELECT RAW META(t).id FROM shellTest AS t WHERE t.test_id = 'subqexp' AND NOT EXISTS (SELECT 1 FROM shellTest AS d WHERE d.id = t.`from`) ORDER BY META(t).id",
+        "results": [
+            "1",
+            "11",
+            "12",
+            "2"
+        ]
+    },
+    {
+        "testcase": "MB-76095, part 2, EXISTS on correlated subquery projecting the index key, no index span",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE NOT (ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ix1' END)"
+        },
+        "statements": "SELECT RAW META(t).id FROM shellTest AS t WHERE t.test_id = 'subqexp' AND EXISTS (SELECT t.`from` FROM shellTest AS d USE KEYS '1') ORDER BY META(t).id",
+        "results": [
+            "1",
+            "11",
+            "12",
+            "2",
+            "21",
+            "22"
+        ]
+    },
+    {
+        "testcase": "MB-76095, part 3, ARRAY_LENGTH of correlated subquery, no index span",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE NOT (ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ix1' END)"
+        },
+        "statements": "SELECT RAW META(t).id FROM shellTest AS t WHERE t.test_id = 'subqexp' AND ARRAY_LENGTH((SELECT RAW d.id FROM shellTest AS d WHERE d.id = t.`from`)) = 0 ORDER BY META(t).id",
+        "results": [
+            "1",
+            "11",
+            "12",
+            "2"
+        ]
+    },
+    {
+        "testcase": "MB-76095, part 4, EXISTS on correlated subquery with WHERE requiring the key, index span kept",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ix1' AND v.`as` = 't' END"
+        },
+        "statements": "SELECT RAW META(t).id FROM shellTest AS t WHERE t.test_id = 'subqexp' AND EXISTS (SELECT 1 FROM shellTest AS d WHERE d.id = t.`from`) ORDER BY META(t).id",
+        "results": [
+            "21",
+            "22"
+        ]
+    },
+    {
+        "testcase": "MB-76095, part 5, EXISTS on correlated subquery with aggregate and no GROUP BY, no index span",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE NOT (ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ix1' END)"
+        },
+        "statements": "SELECT RAW META(t).id FROM shellTest AS t WHERE t.test_id = 'subqexp' AND EXISTS (SELECT COUNT(*) FROM shellTest AS d WHERE d.id = t.`from`) ORDER BY META(t).id",
+        "results": [
+            "1",
+            "11",
+            "12",
+            "2",
+            "21",
+            "22"
+        ]
+    },
+    {
+        "testcase": "MB-76095, part 6, EXISTS on correlated subquery with OR not requiring the key, no index span",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE NOT (ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ix1' END)"
+        },
+        "statements": "SELECT RAW META(t).id FROM shellTest AS t WHERE t.test_id = 'subqexp' AND EXISTS (SELECT 1 FROM shellTest AS d WHERE d.id = t.`from` OR d.id = '1') ORDER BY META(t).id",
+        "results": [
+            "1",
+            "11",
+            "12",
+            "2",
+            "21",
+            "22"
+        ]
+    },
+    {
+        "testcase": "MB-76095, part 7, EXISTS on correlated UNION ALL subquery, no index span",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE NOT (ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ix1' END)"
+        },
+        "statements": "SELECT RAW META(t).id FROM shellTest AS t WHERE t.test_id = 'subqexp' AND EXISTS (SELECT 1 FROM shellTest AS d WHERE d.id = t.`from` UNION ALL SELECT 1 FROM shellTest AS d WHERE d.id = t.`from`) ORDER BY META(t).id",
+        "results": [
+            "21",
+            "22"
+        ]
+    },
+    {
+        "testcase": "MB-76095, part 8, EXISTS on subquery with nested correlated NOT EXISTS, no index span",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE NOT (ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ix1' END)"
+        },
+        "statements": "SELECT RAW META(t).id FROM shellTest AS t WHERE t.test_id = 'subqexp' AND EXISTS (SELECT 1 FROM shellTest AS d WHERE d.id = '1' AND NOT EXISTS (SELECT 1 FROM shellTest AS e WHERE e.id = t.`from`)) ORDER BY META(t).id",
+        "results": [
+            "1",
+            "11",
+            "12",
+            "2"
+        ]
+    }
+]
