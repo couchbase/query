@@ -322,7 +322,11 @@ func (this *Prepared) unmarshalInternal(body []byte, remap bool, remapCache *Rem
 
 	// entries for inline UDF only have UDF subquery plans
 	if !this.inlineUdf {
-		this.signature = value.NewValue(_unmarshalled.Signature)
+		// MB-65750 json.RawMessage is not a []byte to NewValue(), which would make the signature
+		// a string holding its JSON: pass it as []byte so that it is parsed
+		if len(_unmarshalled.Signature) > 0 {
+			this.signature = value.NewValue([]byte(_unmarshalled.Signature))
+		}
 		this.reqType = _unmarshalled.ReqType
 		this.text = _unmarshalled.Text
 
