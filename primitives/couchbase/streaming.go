@@ -440,12 +440,13 @@ func (b *Bucket) UpdateBucket2(msgPrefix string, streamingFn StreamingFn) errors
 				}
 			}
 
+			renew := b.healthChanged(tmpb.NodesJSON)
 			newcps := make([]*connectionPool, len(tmpb.VBSMJson.ServerList))
 			fresh := make([]bool, len(newcps)) // pools in newcps not taken from b.connPools
 			for i := range newcps {
 				// get the old connection pool and check if it is still valid
 				pool := b.connPoolForServer(tmpb.VBSMJson.ServerList[i], true /* bucket already locked */)
-				if pool != nil && pool.inUse == false && cfg.matchesPool(tmpb.VBSMJson.ServerList[i], pool) {
+				if pool != nil && pool.inUse == false && cfg.matchesPool(tmpb.VBSMJson.ServerList[i], pool) && !renew[tmpb.VBSMJson.ServerList[i]] {
 					// the node still has a pool built the way mkConnPool would build it now: reuse it
 					newcps[i] = pool
 					pool.inUse = true
