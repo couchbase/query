@@ -167,5 +167,109 @@
                 "mlname": "Klay Thompson"
             }
         ]
+    },
+    {
+        "testcase": "MB-76033, part 1, OR of a predicate on the next key and IS NOT MISSING on leading ASC key",
+        "queryParams": {
+            "query_context": "orders._default"
+        },
+        "ignore": "index_id",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`covers` IS NOT MISSING AND v.`index` = 'mixasc1' END"
+        },
+        "statements": "SELECT RAW META(l).id FROM lkm AS l USE INDEX (mixasc1) WHERE l.lname = \"Klay Thompson\" OR l.fname IS NOT MISSING ORDER BY META(l).id",
+        "results": [
+            "green01",
+            "igudoala01",
+            "scurry01",
+            "thompson01",
+            "wiggins01"
+        ]
+    },
+    {
+        "testcase": "MB-76033, part 2, OR of a predicate on the next key and IS NOT MISSING on leading DESC key",
+        "queryParams": {
+            "query_context": "orders._default"
+        },
+        "ignore": "index_id",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`covers` IS NOT MISSING AND v.`index` = 'mix1' END"
+        },
+        "statements": "SELECT RAW META(l).id FROM lkm AS l USE INDEX (mix1) WHERE l.lname = \"Klay Thompson\" OR l.fname IS NOT MISSING ORDER BY META(l).id",
+        "results": [
+            "green01",
+            "igudoala01",
+            "scurry01",
+            "thompson01",
+            "wiggins01"
+        ]
+    },
+    {
+        "testcase": "MB-76033, part 3, OR of IS MISSING AND a predicate on the next key, and IS NOT MISSING",
+        "queryParams": {
+            "query_context": "orders._default"
+        },
+        "ignore": "index_id",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`covers` IS NOT MISSING AND v.`index` = 'mixasc1' END"
+        },
+        "statements": "SELECT RAW META(l).id FROM lkm AS l USE INDEX (mixasc1) WHERE (l.fname IS MISSING AND l.lname = \"Kevon Looney\") OR l.fname IS NOT MISSING ORDER BY META(l).id",
+        "results": [
+            "green01",
+            "igudoala01",
+            "looney01",
+            "looney02",
+            "scurry01",
+            "wiggins01"
+        ]
+    },
+    {
+        "testcase": "MB-76033, part 4, OR of a predicate on the next key, IS NOT MISSING and IS MISSING",
+        "queryParams": {
+            "query_context": "orders._default"
+        },
+        "ignore": "index_id",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`covers` IS NOT MISSING AND v.`index` = 'mixasc1' END"
+        },
+        "statements": "SELECT RAW META(l).id FROM lkm AS l USE INDEX (mixasc1) WHERE l.lname = \"Klay Thompson\" OR l.fname IS NOT MISSING OR l.fname IS MISSING ORDER BY META(l).id",
+        "results": [
+            "green01",
+            "igudoala01",
+            "looney01",
+            "looney02",
+            "payton01",
+            "scurry01",
+            "thompson01",
+            "wiggins01"
+        ]
     }
 ]
