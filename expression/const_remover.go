@@ -45,7 +45,7 @@ func (this *constRemover) VisitAnd(expr *And) (interface{}, error) {
 	operands := expr.Operands()
 	terms := make(Expressions, 0, len(operands))
 	for _, op := range operands {
-		term, err := this.Map(op)
+		term, err := this.mapTerm(op)
 		if err != nil {
 			return MISSING_EXPR, err
 		}
@@ -70,7 +70,7 @@ func (this *constRemover) VisitOr(expr *Or) (interface{}, error) {
 	operands := expr.Operands()
 	terms := make(Expressions, 0, len(operands))
 	for _, op := range operands {
-		term, err := this.Map(op)
+		term, err := this.mapTerm(op)
 		if err != nil {
 			return MISSING_EXPR, err
 		}
@@ -89,4 +89,14 @@ func (this *constRemover) VisitOr(expr *Or) (interface{}, error) {
 		return terms[0], nil
 	}
 	return NewOr(terms...), nil
+}
+
+// Only an AND or OR term is itself a condition: NULL or MISSING is not FALSE in any
+// other expression (e.g. under NOT or IS NULL), so do not fold below it
+func (this *constRemover) mapTerm(op Expression) (Expression, error) {
+	switch op.(type) {
+	case *And, *Or:
+		return this.Map(op)
+	}
+	return op, nil
 }

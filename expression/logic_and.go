@@ -73,6 +73,63 @@ func (this *And) Evaluate(item value.Value, context Context) (value.Value, error
 }
 
 /*
+AND does not propagate NULL or MISSING: FALSE AND NULL is FALSE. So its value is not NULL
+or MISSING as soon as one operand is, as ExpressionBase.Value() would have it (MB-76029;
+see Or.Value() for MB-28605). As in Evaluate(), it is FALSE if an operand is FALSE,
+whatever the others are; otherwise it is known only if all operands are constants.
+*/
+func (this *And) Value() value.Value {
+	if this.value != nil {
+		return *this.value
+	}
+
+	if this.volatile() {
+		this.value = &_NIL_VALUE
+		return nil
+	}
+
+	known := true
+	missing := false
+	null := false
+	for _, child := range this.operands {
+		cv := child.Value()
+		if cv == nil {
+			known = false
+			continue
+		}
+		switch cv.Type() {
+		case value.MISSING:
+			missing = true
+		case value.NULL:
+			null = true
+		default:
+			if !cv.Truth() {
+				val := value.FALSE_VALUE
+				this.value = &val
+				return val
+			}
+		}
+	}
+
+	var val value.Value
+	if !known {
+		this.value = &_NIL_VALUE
+		return nil
+	} else if missing {
+		this.SetExprFlag(EXPR_VALUE_MISSING)
+		val = value.MISSING_VALUE
+	} else if null {
+		this.SetExprFlag(EXPR_VALUE_NULL)
+		val = value.NULL_VALUE
+	} else {
+		val = value.TRUE_VALUE
+	}
+
+	this.value = &val
+	return val
+}
+
+/*
 If this expression is in the WHERE clause of a partial index, lists
 the Expressions that are implicitly covered.
 
