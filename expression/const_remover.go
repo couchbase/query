@@ -10,7 +10,7 @@ package expression
 
 func RemoveConstants(expr Expression) (Expression, error) {
 	switch expr := expr.(type) {
-	case *And, *Or:
+	case *And, *Or, *Between:
 		// continue below
 	case nil:
 		return expr, nil
@@ -91,12 +91,28 @@ func (this *constRemover) VisitOr(expr *Or) (interface{}, error) {
 	return NewOr(terms...), nil
 }
 
-// Only an AND or OR term is itself a condition: NULL or MISSING is not FALSE in any
-// other expression (e.g. under NOT or IS NULL), so do not fold below it
+// Only an AND, OR or BETWEEN term is itself a condition: NULL or MISSING is not FALSE in
+// any other expression (e.g. under NOT or IS NULL), so do not fold below it
 func (this *constRemover) mapTerm(op Expression) (Expression, error) {
 	switch op.(type) {
-	case *And, *Or:
+	case *And, *Or, *Between:
 		return this.Map(op)
 	}
 	return op, nil
+}
+
+/*
+MB-76062: x BETWEEN lo AND hi is (x >= lo) AND (x <= hi), so as a condition it is FALSE if
+either comparison is a constant that is not TRUE, as in 0 BETWEEN t.a AND -3. Fold it, as
+VisitAnd() folds the comparisons written out, so that the WHERE clause is known to be FALSE
+and the plan is an empty ValueScan rather than a scan of every document. Only called where
+the BETWEEN is a condition (see mapTerm()): NULL or MISSING is not FALSE anywhere else.
+*/
+func (this *constRemover) VisitBetween(expr *Between) (interface{}, error) {
+	for _, cmp := range []Expression{NewGE(expr.First(), expr.Second()), NewLE(expr.First(), expr.Third())} {
+		if val := cmp.Value(); val != nil && !val.Truth() {
+			return FALSE_EXPR, nil
+		}
+	}
+	return expr, nil
 }

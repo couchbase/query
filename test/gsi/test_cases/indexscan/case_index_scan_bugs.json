@@ -562,5 +562,95 @@
             "ibug004",
             "ibug005"
     ]
+    },
+    {
+        "testcase": "MB-76062, part 1, aggregates with a BETWEEN with a constant false upper comparison",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` = 'ValueScan' END"
+        },
+        "statements": "SELECT COUNT(*) AS n, COUNT(t.a) AS c, MIN(t.a) AS mn, MAX(t.a) AS mx FROM orders AS t WHERE t.test_id = \"indexbugs\" AND 0 BETWEEN t.a AND -3",
+        "results": [
+            {
+                "n": 0,
+                "c": 0,
+                "mn": null,
+                "mx": null
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76062, part 2, aggregates with a BETWEEN with a constant false lower comparison",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` = 'ValueScan' END"
+        },
+        "statements": "SELECT COUNT(*) AS n, COUNT(t.a) AS c, MIN(t.a) AS mn, MAX(t.a) AS mx FROM orders AS t WHERE t.test_id = \"indexbugs\" AND 0 BETWEEN 3 AND t.a",
+        "results": [
+            {
+                "n": 0,
+                "c": 0,
+                "mn": null,
+                "mx": null
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76062, part 3, aggregates with a BETWEEN with a constant false comparison in an OR",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix9' END"
+        },
+        "statements": "SELECT COUNT(*) AS n, COUNT(t.a) AS c, MIN(t.a) AS mn, MAX(t.a) AS mx FROM orders AS t WHERE t.test_id = \"indexbugs\" AND ((0 BETWEEN t.a AND -3) OR t.a > 4)",
+        "results": [
+            {
+                "n": 1,
+                "c": 1,
+                "mn": 5,
+                "mx": 5
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76062, part 4, aggregates with NOT of a BETWEEN with a constant false comparison",
+        "statements": "SELECT COUNT(*) AS n, COUNT(t.a) AS c, MIN(t.a) AS mn, MAX(t.a) AS mx FROM orders AS t WHERE t.test_id = \"indexbugs\" AND NOT (0 BETWEEN t.a AND -3)",
+        "results": [
+            {
+                "n": 3,
+                "c": 3,
+                "mn": 0,
+                "mx": 5
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76062, part 5, aggregates with IS NULL of a BETWEEN with a NULL operand",
+        "statements": "SELECT COUNT(*) AS n, COUNT(t.a) AS c, MIN(t.a) AS mn, MAX(t.a) AS mx FROM orders AS t WHERE t.test_id = \"indexbugs\" AND (NULL BETWEEN t.a AND 3) IS NULL",
+        "results": [
+            {
+                "n": 3,
+                "c": 3,
+                "mn": 0,
+                "mx": 5
+            }
+        ]
     }
 ]
