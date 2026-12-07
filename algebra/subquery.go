@@ -99,6 +99,23 @@ func (this *Subquery) SubsetOf(other expression.Expression) bool {
 }
 
 /*
+Return false. A subquery evaluates to an array (possibly empty), never to
+MISSING or NULL because one of its (correlated) inner expressions is
+MISSING or NULL. The default implementation would check Children(), which
+are the inner query's expressions, and e.g. for a correlated subquery
+"(SELECT 1 FROM r WHERE r.k = l.k)" wrongly conclude that the subquery
+propagates MISSING/NULL from l.k, which in turn lets the planner use
+"l.k IS NOT NULL" spans for "NOT EXISTS (subquery)" (MB-76095).
+*/
+func (this *Subquery) PropagatesMissing() bool {
+	return false
+}
+
+func (this *Subquery) PropagatesNull() bool {
+	return false
+}
+
+/*
 Return inner query's Expressions.
 */
 func (this *Subquery) Children() expression.Expressions {
