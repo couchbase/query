@@ -417,9 +417,17 @@ func (this *builder) indexGroupLeadingIndexKeysMatch(entry *indexEntry, indexKey
 	}
 
 	// Check group keys matching leading keys. If equality predicate that index key can be skipped in group
+	// For a secondary index, indexKeys has the document key (META().id) appended after the index keys.
+	// The indexer only treats group keys on actual index key positions (KeyPos >= 0) as leading;
+	// the appended document key is sent with KeyPos -1 (see buildIndexGroup()), and the indexer
+	// rejects full (non-partial) aggregation for it (MB-76030). Don't match beyond the index keys.
+	nKeys := len(indexKeys)
+	if !entry.index.IsPrimary() && nKeys > len(entry.keys) {
+		nKeys = len(entry.keys)
+	}
 	nMatched := 0
 	nGroupMatched := 0
-	for nMatched < len(indexKeys) {
+	for nMatched < nKeys {
 		if _, ok := groupkeys[indexKeys[nMatched].String()]; ok {
 			// index key matched with group key, check duplicate index keys
 			duplicate := false
