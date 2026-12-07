@@ -495,5 +495,72 @@
         "statements":"SELECT * FROM shellTest WHERE c11 = 1 AND (c12 = 12 OR (c12 IS NOT NULL AND ARRAY_CONTAINS(arr1, 4)) OR (c12 IS NOT NULL AND ARRAY_CONTAINS(arr2, 14)))",
         "results": [
     ]
+    },
+    {
+	"testcase": "MB-76035, part 1, BETWEEN with a constant false bound in an OR",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix8' END"
+        },
+        "statements":"SELECT RAW META(t).id FROM orders AS t WHERE t.test_id = \"indexbugs\" AND ((0 BETWEEN 3 AND t.a) OR t.d.x > 0) ORDER BY META(t).id",
+        "results": [
+            "ibug003",
+            "ibug005"
+    ]
+    },
+    {
+	"testcase": "MB-76035, part 2, BETWEEN with a constant true bound in an OR",
+        "statements":"SELECT RAW META(t).id FROM orders AS t WHERE t.test_id = \"indexbugs\" AND t.d.x IS NOT MISSING AND ((0 BETWEEN -1 AND t.a) OR t.d.x > 0) ORDER BY META(t).id",
+        "results": [
+            "ibug003",
+            "ibug004",
+            "ibug005"
+    ]
+    },
+    {
+	"testcase": "MB-76035, part 3, NOT BETWEEN with a NULL or MISSING operand is not true",
+        "statements":"SELECT RAW META(t).id FROM orders AS t WHERE t.test_id = \"indexbugs\" AND t.d.x IS NOT MISSING AND (NULL NOT BETWEEN 3 AND t.a OR NOT (MISSING BETWEEN 3 AND t.a)) ORDER BY META(t).id",
+        "results": [
+    ]
+    },
+    {
+	"testcase": "MB-76035, part 4, NOT of a BETWEEN with a constant false bound",
+        "statements":"SELECT RAW META(t).id FROM orders AS t WHERE t.test_id = \"indexbugs\" AND NOT (0 BETWEEN 3 AND t.a) AND t.d.x > 0 ORDER BY META(t).id",
+        "results": [
+            "ibug003"
+    ]
+    },
+    {
+	"testcase": "MB-76035, part 5, BETWEEN with a constant false bound in an AND in an OR",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix8' END"
+        },
+        "statements":"SELECT RAW META(t).id FROM orders AS t WHERE t.test_id = \"indexbugs\" AND ((0 BETWEEN 3 AND t.a AND t.b = 1) OR t.d.x > 0) ORDER BY META(t).id",
+        "results": [
+            "ibug003",
+            "ibug005"
+    ]
+    },
+    {
+	"testcase": "MB-76035, part 6, NOT of a BETWEEN with a constant false bound in an OR",
+        "statements":"SELECT RAW META(t).id FROM orders AS t WHERE t.test_id = \"indexbugs\" AND t.d.x IS NOT MISSING AND (NOT (0 BETWEEN 3 AND t.a) OR t.d.x > 0) ORDER BY META(t).id",
+        "results": [
+            "ibug003",
+            "ibug004",
+            "ibug005"
+    ]
     }
 ]

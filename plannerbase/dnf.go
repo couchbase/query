@@ -13,6 +13,7 @@ import (
 
 	"github.com/couchbase/query/expression"
 	"github.com/couchbase/query/util"
+	"github.com/couchbase/query/value"
 )
 
 type DNF struct {
@@ -47,6 +48,23 @@ func (this *DNF) VisitBetween(expr *expression.Between) (interface{}, error) {
 	exp2.SetExprFlag(expression.EXPR_DERIVED_RANGE2)
 	exp.SetExprFlag(expression.EXPR_DERIVED_RANGE)
 
+	// MB-76035: fold a constant bound (e.g. 0 BETWEEN 3 AND t.a) right away, otherwise
+	// the filter keeps an always-false/true term that only a later DNF pass removes.
+	// Only fold a boolean: FALSE AND x is FALSE and TRUE AND x is x for any x, but
+	// NULL or MISSING AND x is not FALSE (e.g. under NOT)
+	if v := exp1.Value(); v != nil && v.Type() == value.BOOLEAN {
+		if !v.Truth() {
+			return expression.FALSE_EXPR, nil
+		}
+		return exp2, nil
+	}
+	if v := exp2.Value(); v != nil && v.Type() == value.BOOLEAN {
+		if !v.Truth() {
+			return expression.FALSE_EXPR, nil
+		}
+		return exp1, nil
+	}
+
 	return exp, nil
 }
 
@@ -74,6 +92,12 @@ func (this *DNF) VisitAnd(expr *expression.And) (interface{}, error) {
 	err := expr.MapChildren(this)
 	if err != nil {
 		return nil, err
+	}
+
+	// a term may have become FALSE (e.g. 0 BETWEEN 3 AND t.a), and FALSE AND x is FALSE
+	// for any x; otherwise only a later DNF pass would fold it
+	if hasBooleanTerm(expr.Operands(), false) {
+		return expression.FALSE_EXPR, nil
 	}
 
 	// Flatten nested ANDs
@@ -110,6 +134,12 @@ func (this *DNF) VisitOr(expr *expression.Or) (interface{}, error) {
 		return nil, err
 	}
 
+	// a term may have become TRUE (e.g. NOT (0 BETWEEN 3 AND t.a)), and TRUE OR x is
+	// TRUE for any x; otherwise only a later DNF pass would fold it
+	if hasBooleanTerm(expr.Operands(), true) {
+		return expression.TRUE_EXPR, nil
+	}
+
 	// Flatten nested ORs
 	expr, _ = expression.FlattenOr(expr)
 
@@ -123,6 +153,16 @@ func (this *DNF) VisitOr(expr *expression.Or) (interface{}, error) {
 	}
 }
 
+// tell whether one of the terms is the boolean constant truth (not NULL or MISSING)
+func hasBooleanTerm(terms expression.Expressions, truth bool) bool {
+	for _, term := range terms {
+		if v := term.Value(); v != nil && v.Type() == value.BOOLEAN && v.Truth() == truth {
+			return true
+		}
+	}
+	return false
+}
+
 /*
 Apply DeMorgan's laws and other transformations.
 */
@@ -130,6 +170,14 @@ func (this *DNF) VisitNot(expr *expression.Not) (interface{}, error) {
 	err := expr.MapChildren(this)
 	if err != nil {
 		return nil, err
+	}
+
+	// fold NOT of a boolean constant, e.g. from NOT (0 BETWEEN 3 AND t.a)
+	if v := expr.Operand().Value(); v != nil && v.Type() == value.BOOLEAN {
+		if v.Truth() {
+			return expression.FALSE_EXPR, nil
+		}
+		return expression.TRUE_EXPR, nil
 	}
 
 	var exp expression.Expression = expr
