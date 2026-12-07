@@ -446,7 +446,7 @@
     {
         "description": "MB-67389 - EXECUTE FUNCTION (user without query_external_access role)",
         "statements": "execute function i1()",
-        "error": "User does not have credentials to run queries using the CURL() function. Add role query_external_access to allow the statement to run."
+        "error": "User does not have credentials to run queries that send requests to external services. Add role query_external_access to allow the statement to run."
     },
     {
         "description": "MB-67389 - EXECUTE FUNCTION (user with query_external_access role)",

@@ -79,7 +79,7 @@ func messageForDeniedPrivilege(pair auth.PrivilegePair) (string, string, string)
 		base_role = "query_manage_index"
 		role = fmt.Sprintf("%s on %s", base_role, keyspace)
 	case auth.PRIV_QUERY_EXTERNAL_ACCESS:
-		privilege = "run queries using the CURL() function"
+		privilege = "run queries that send requests to external services"
 		base_role = "query_external_access"
 	case auth.PRIV_BACKUP_CLUSTER:
 		privilege = "backup cluster metadata"

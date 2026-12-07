@@ -11,6 +11,7 @@ package algebra
 import (
 	"fmt"
 
+	"github.com/couchbase/query/auth"
 	"github.com/couchbase/query/expression"
 	"github.com/couchbase/query/value"
 )
@@ -137,3 +138,23 @@ func (this *AiCompute) cumulatePart(part, cumulative value.Value, context Contex
 func (this *AiCompute) MaxArgs() int { return 3 }
 
 func (this *AiCompute) MinArgs() int { return 2 }
+
+/*
+AI_COMPUTE sends documents to a service outside the cluster and so it needs the QUERY_EXTERNAL_ACCESS privilege
+*/
+func (this *AiCompute) Privileges() *auth.Privileges {
+	return aiPrivileges(this.Children())
+}
+
+/*
+aiPrivileges is what an AI function that sends data outside the cluster requires: QUERY_EXTERNAL_ACCESS(with no target, as for CURL())
+plus the privileges of every child: the operands, the FILTER and the window clause
+*/
+func aiPrivileges(children expression.Expressions) *auth.Privileges {
+	rv := auth.NewPrivileges()
+	rv.Add("", auth.PRIV_QUERY_EXTERNAL_ACCESS, auth.PRIV_PROPS_NONE)
+	for _, child := range children {
+		rv.AddAll(child.Privileges())
+	}
+	return rv
+}

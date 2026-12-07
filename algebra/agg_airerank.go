@@ -11,6 +11,7 @@ package algebra
 import (
 	"fmt"
 
+	"github.com/couchbase/query/auth"
 	"github.com/couchbase/query/expression"
 	"github.com/couchbase/query/value"
 )
@@ -139,3 +140,10 @@ func (this *AiRerank) cumulatePart(part, cumulative value.Value, context Context
 func (this *AiRerank) MaxArgs() int { return 3 }
 
 func (this *AiRerank) MinArgs() int { return 3 }
+
+/*
+AI_RERANK sends the documents to a service outside the cluster, so it requires QUERY_EXTERNAL_ACCESS privileges.
+*/
+func (this *AiRerank) Privileges() *auth.Privileges {
+	return aiPrivileges(this.Children())
+}
