@@ -34,6 +34,7 @@ func TestSubqexp(t *testing.T) {
 	runMatch("case_keyspace.json", true, false, qc, t)
 	runMatch("case_bugs.json", false, false, qc, t)
 	runMatch("case_allow_primary_seqscan_for_corr_subq.json", false, false, qc, t)
+	runMatch("case_corr_exists.json", false, true, qc, t)
 
 	runStmt(qc, "DROP INDEX shellTest.ix1")
 
