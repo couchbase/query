@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io"
 	"io/ioutil"
+	"net"
 	"net/http"
 	"net/url"
 	"path"
@@ -510,6 +511,59 @@ func (b *Bucket) Nodes() []Node {
 	defer b.RUnlock()
 	ret := *(*[]Node)(b.nodeList)
 	return ret
+}
+
+// healthChanged returns the KV addresses, as they appear in the vBucket server list, of the nodes
+// that went into or out of the unhealthy state between the current node list and newNodes.
+// Their connection pools are not reused: a node that was stopped and has come back, or one that is
+// no longer reachable, can leave connections in the pool that only fail, and possibly hang until
+// their deadline, when used. Nothing in the vBucket map changes when a node goes down and comes
+// back without a failover: the status is all there is. Must be called with the bucket locked.
+func (b *Bucket) healthChanged(newNodes []Node) map[string]bool {
+	if b.nodeList == nil {
+		return nil
+	}
+	oldNodes := *(*[]Node)(b.nodeList)
+	if len(oldNodes) == 0 {
+		return nil
+	}
+	status := make(map[string]string, len(oldNodes))
+	for i := range oldNodes {
+		status[oldNodes[i].Hostname] = oldNodes[i].Status
+	}
+	var rv map[string]bool
+	for i := range newNodes {
+		n := &newNodes[i]
+		old, ok := status[n.Hostname]
+		if !ok || old == n.Status || (old != _NODE_UNHEALTHY && n.Status != _NODE_UNHEALTHY) {
+			continue
+		}
+		kv := kvAddress(n)
+		if kv == "" {
+			continue
+		}
+		if rv == nil {
+			rv = make(map[string]bool, len(newNodes))
+		}
+		rv[kv] = true
+		logging.Infof("bucket %s node %s status %s -> %s: renewing its connection pool", b.Name, n.Hostname, old, n.Status)
+	}
+	return rv
+}
+
+const _NODE_UNHEALTHY = "unhealthy"
+
+// kvAddress returns the node's KV address as it appears in the vBucket server list, or "" if the node has no KV port
+func kvAddress(n *Node) string {
+	port, ok := n.Ports["direct"]
+	if !ok || port == 0 {
+		return ""
+	}
+	host, _, err := net.SplitHostPort(n.Hostname)
+	if err != nil {
+		return ""
+	}
+	return net.JoinHostPort(host, strconv.Itoa(port))
 }
 
 func (b *Bucket) getConnPools(bucketLocked bool) []*connectionPool {
@@ -1375,12 +1429,13 @@ func (b *Bucket) refresh(preserveConnections bool) error {
 		}
 	}
 
+	renew := b.healthChanged(tmpb.NodesJSON)
 	newcps := make([]*connectionPool, len(tmpb.VBSMJson.ServerList))
 	for i := range newcps {
 		hostport := tmpb.VBSMJson.ServerList[i]
 		if preserveConnections {
 			pool := b.getConnPoolByHost(hostport, true /* bucket already locked */)
-			if pool != nil && pool.inUse == false && pool.tlsConfig == tlsConfig {
+			if pool != nil && pool.inUse == false && pool.tlsConfig == tlsConfig && !renew[hostport] {
 				// if the hostname and index is unchanged then reuse this pool
 				newcps[i] = pool
 				pool.inUse = true
