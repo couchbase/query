@@ -18,10 +18,12 @@ import (
 	"io/ioutil"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,6 +35,7 @@ import (
 	"github.com/couchbase/query/logging"
 	"github.com/couchbase/query/util"
 	"github.com/couchbase/query/value"
+	"golang.org/x/net/idna"
 )
 
 // /////////////////////////////////////////////////
@@ -700,6 +703,83 @@ func handleCurl(urlS string, options map[string]interface{}, allowlist map[strin
 	return nil, nil
 }
 
+// canonicalizeHost writes the host and port of u in one form, so that every
+// way of writing the same host and port compares equal. This is the form the
+// allowed and disallowed lists are compared in, and the form the request is
+// sent in:
+//   - an IP literal is written in its RFC 5952 form, and an IPv4-mapped IPv6
+//     address as the IPv4 address (an IPv6 zone ID keeps its case)
+//   - a host name is mapped to ASCII as the HTTP client does before it
+//     connects, and lower-cased
+//   - the port is written as a number without leading zeros, and dropped when
+//     it is the default for the scheme or empty
+//
+// It returns an error for a URL without a host, for the unspecified address
+// (0.0.0.0 or ::, which reach the local machine on some systems and fail on
+// others), for a port that is not a number from 1 to 65535, and for a host name
+// that ends in a number but is not an IPv4 address in dotted-decimal form (such
+// as 127.1), since resolvers read those differently.
+func canonicalizeHost(u *url.URL) error {
+	host, port := u.Hostname(), u.Port()
+
+	if host == "" {
+		return fmt.Errorf("No host in URL.")
+	}
+
+	// the host
+	if a, err := netip.ParseAddr(host); err == nil {
+		a = a.Unmap()
+		if a.IsUnspecified() {
+			return fmt.Errorf("Invalid host %q in URL.", u.Hostname())
+		}
+		host = a.String()
+	} else if strings.Contains(host, ":") {
+		return fmt.Errorf("Invalid host %q in URL.", u.Hostname())
+	} else {
+		if a, err := idna.Lookup.ToASCII(host); err == nil {
+			host = a
+		}
+		host = strings.ToLower(host)
+		if endsInNumber(host) {
+			return fmt.Errorf("Invalid host %q in URL.", u.Hostname())
+		}
+	}
+
+	// the port
+	if port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 {
+			return fmt.Errorf("Invalid port %q in URL.", port)
+		}
+		port = strconv.Itoa(n)
+	}
+	if (u.Scheme == "http" && port == "80") || (u.Scheme == "https" && port == "443") {
+		port = ""
+	}
+
+	switch {
+	case port != "":
+		u.Host = net.JoinHostPort(host, port)
+	case strings.Contains(host, ":"):
+		u.Host = "[" + host + "]"
+	default:
+		u.Host = host
+	}
+	return nil
+}
+
+// endsInNumber reports whether the last label of host name h is a number,
+// decimal or hexadecimal with 0x, as in 127.1, 2130706433 or 0x7f.0.0.1. A
+// trailing dot is ignored, so 127.0.0.1. ends in a number too.
+func endsInNumber(h string) bool {
+	h = strings.TrimSuffix(h, ".")
+	last := h[strings.LastIndexByte(h, '.')+1:]
+	if strings.HasPrefix(last, "0x") {
+		return strings.Trim(last[2:], "0123456789abcdef") == ""
+	}
+	return last != "" && strings.Trim(last, "0123456789") == ""
+}
+
 // Convert URL string to net/url object that is in a format supported by CURL()
 func CurlURLStringToObject(urlS string) (*url.URL, error) {
 
@@ -734,6 +814,10 @@ func CurlURLStringToObject(urlS string) (*url.URL, error) {
 
 	// Replace multiple adjacent forward slashes with a single forward slash
 	urlObj := resolvedURL.JoinPath()
+
+	if err = canonicalizeHost(urlObj); err != nil {
+		return nil, err
+	}
 
 	// Normalise the path. This form is what the allowed list is compared with, and what is sent.
 	if err = normalizeCurlPath(urlObj); err != nil {
