@@ -164,6 +164,15 @@ func (this *sarg) VisitEvery(pred *expression.Every) (interface{}, error) {
 }
 
 func (this *sarg) VisitExists(pred *expression.Exists) (interface{}, error) {
+	if !this.isArray {
+		// EXISTS on a correlated subquery (MB-76095), see existsSubqueryRequiresKey()
+		propNull, propMissing := existsSubqueryRequiresKey(pred, this.key)
+		if propNull {
+			return _VALUED_SPANS, nil
+		} else if propMissing {
+			return _FULL_SPANS, nil
+		}
+	}
 	return this.visitDefault(pred)
 }
 
