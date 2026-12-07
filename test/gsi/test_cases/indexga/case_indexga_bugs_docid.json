@@ -1,0 +1,134 @@
+[
+    {
+        "testcase": "MB-76030, part 1, equality on index key, GROUP BY META().id, partial index aggregates",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ixga205' AND v.`index_group_aggs` IS NOT MISSING AND v.`index_group_aggs`.`partial` = true END"
+        },
+        "statements": "SELECT META(o).id AS k, COUNT(*) AS n FROM orders AS o USE INDEX (ixga205) WHERE test_id = 'indexga' AND type = 'bugs' AND o.c10 = 1 GROUP BY META(o).id ORDER BY k",
+        "results": [
+            {
+                "k": "ga4001",
+                "n": 1
+            },
+            {
+                "k": "ga4002",
+                "n": 1
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76030, part 2, IN on index key, GROUP BY META().id, MIN, partial index aggregates",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ixga205' AND v.`index_group_aggs` IS NOT MISSING AND v.`index_group_aggs`.`partial` = true END"
+        },
+        "statements": "SELECT META(o).id AS k, MIN(o.c10) AS m FROM orders AS o USE INDEX (ixga205) WHERE test_id = 'indexga' AND type = 'bugs' AND o.c10 IN [2] GROUP BY META(o).id ORDER BY k",
+        "results": [
+            {
+                "k": "ga4003",
+                "m": 2
+            },
+            {
+                "k": "ga4004",
+                "m": 2
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76030, part 3, GROUP BY index key and META().id, partial index aggregates",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ixga205' AND v.`index_group_aggs` IS NOT MISSING AND v.`index_group_aggs`.`partial` = true END"
+        },
+        "statements": "SELECT o.c10, META(o).id AS k, COUNT(*) AS n FROM orders AS o USE INDEX (ixga205) WHERE test_id = 'indexga' AND type = 'bugs' AND o.c10 IS NOT NULL GROUP BY o.c10, META(o).id ORDER BY k",
+        "results": [
+            {
+                "c10": 1,
+                "k": "ga4001",
+                "n": 1
+            },
+            {
+                "c10": 1,
+                "k": "ga4002",
+                "n": 1
+            },
+            {
+                "c10": 2,
+                "k": "ga4003",
+                "n": 1
+            },
+            {
+                "c10": 2,
+                "k": "ga4004",
+                "n": 1
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76030, part 4, META().id as an index key, GROUP BY META().id, full index aggregates",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ixga206' AND v.`index_group_aggs` IS NOT MISSING AND v.`index_group_aggs`.`partial` IS MISSING END"
+        },
+        "statements": "SELECT META(o).id AS k, COUNT(*) AS n FROM orders AS o USE INDEX (ixga206) WHERE test_id = 'indexga' AND type = 'bugs' AND o.c10 = 1 GROUP BY META(o).id ORDER BY k",
+        "results": [
+            {
+                "k": "ga4001",
+                "n": 1
+            },
+            {
+                "k": "ga4002",
+                "n": 1
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76030, part 5, DISTINCT aggregate, GROUP BY META().id, no index aggregates",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ixga205' AND v.`index_group_aggs` IS MISSING END"
+        },
+        "statements": "SELECT META(o).id AS k, COUNT(DISTINCT o.c10) AS n FROM orders AS o USE INDEX (ixga205) WHERE test_id = 'indexga' AND type = 'bugs' AND o.c10 = 1 GROUP BY META(o).id ORDER BY k",
+        "results": [
+            {
+                "k": "ga4001",
+                "n": 1
+            },
+            {
+                "k": "ga4002",
+                "n": 1
+            }
+        ]
+    }
+]
