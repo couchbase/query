@@ -46,6 +46,15 @@ func TestGroupagg(t *testing.T) {
 	runStmt(qc, "DROP INDEX orders.ixga203")
 	runStmt(qc, "DROP INDEX orders.ixga204")
 
+	// GROUP BY on document key (META().id) with index group/aggregate pushdown
+	runStmt(qc, "CREATE INDEX ixga205 ON orders(c10) WHERE test_id = 'indexga' AND type = 'bugs'")
+	runStmt(qc, "CREATE INDEX ixga206 ON orders(c10, META().id) WHERE test_id = 'indexga' AND type = 'bugs'")
+
+	runMatch("case_indexga_bugs_docid.json", false, true, qc, t)
+
+	runStmt(qc, "DROP INDEX orders.ixga205")
+	runStmt(qc, "DROP INDEX orders.ixga206")
+
 	// misc bugs with primary index
 	runStmt(qc, "CREATE PRIMARY INDEX oprimary ON orders")
 
