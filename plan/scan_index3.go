@@ -223,74 +223,11 @@ func (this *IndexScan3) UnsetEarlyOrder() {
 	this.fullCover = false
 }
 
-func anyRenameExpressions(arrayKey *expression.All, spans Spans2) (err error) {
-	if arrayKey == nil {
-		return nil
-	}
-
-	anyRenamer := expression.NewAnyRenamer(arrayKey)
-	for _, span := range spans {
-		for i, seek := range span.Seek {
-			if seek != nil {
-				span.Seek[i], err = anyRenamer.Map(seek)
-				if err != nil {
-					return err
-				}
-			}
-		}
-		for _, srange := range span.Ranges {
-			if srange.Low != nil {
-				srange.Low, err = anyRenamer.Map(srange.Low)
-				if err != nil {
-					return err
-				}
-			}
-			if srange.High != nil {
-				srange.High, err = anyRenamer.Map(srange.High)
-				if err != nil {
-					return err
-				}
-			}
-		}
-	}
-
-	return nil
-}
-
-func coverJoinSpanExpressions(coverer *expression.Coverer, spans Spans2) (err error) {
-	for _, span := range spans {
-		for i, seek := range span.Seek {
-			if seek != nil {
-				span.Seek[i], err = coverer.Map(seek)
-				if err != nil {
-					return err
-				}
-			}
-		}
-		for _, srange := range span.Ranges {
-			if srange.Low != nil {
-				srange.Low, err = coverer.Map(srange.Low)
-				if err != nil {
-					return err
-				}
-			}
-			if srange.High != nil {
-				srange.High, err = coverer.Map(srange.High)
-				if err != nil {
-					return err
-				}
-			}
-		}
-	}
-
-	return nil
-}
-
 func (this *IndexScan3) CoverJoinSpanExpressions(coverer *expression.Coverer,
 	implicitArrayKey *expression.All) (err error) {
-	err = anyRenameExpressions(implicitArrayKey, this.spans)
+	spans, err := coverJoinSpans(coverer, implicitArrayKey, this.spans)
 	if err == nil {
-		err = coverJoinSpanExpressions(coverer, this.spans)
+		this.spans = spans
 	}
 	return err
 }
