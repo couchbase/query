@@ -436,8 +436,7 @@ func (this *IndexScan3) MarshalBase(f func(map[string]interface{})) map[string]i
 	this.term.MarshalKeyspace(r)
 	r["using"] = this.index.Type()
 
-	setRangeIndexKey(this.spans, this.index)
-	r["spans"] = this.spans
+	r["spans"] = rangeIndexKeySpans(this.spans, this.index)
 
 	if len(this.includeSpans) > 0 {
 		if index6, ok := this.index.(datastore.Index6); ok {

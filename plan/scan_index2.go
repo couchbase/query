@@ -185,8 +185,7 @@ func (this *IndexScan2) MarshalBase(f func(map[string]interface{})) map[string]i
 	this.term.MarshalKeyspace(r)
 	r["using"] = this.index.Type()
 
-	setRangeIndexKey(this.spans, this.index)
-	r["spans"] = this.spans
+	r["spans"] = rangeIndexKeySpans(this.spans, this.index)
 
 	if this.term.As() != "" {
 		r["as"] = this.term.As()
