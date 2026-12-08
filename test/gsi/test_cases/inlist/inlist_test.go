@@ -44,6 +44,11 @@ func TestInlist(t *testing.T) {
 	// bug fixes
 	runMatch("case_inlist_hash_bugs.json", false, false, qc, t)
 
+	// partial index on NULL-rejecting IN predicates (MB-76036)
+	runStmt(qc, "CREATE INDEX st_idx3 on shellTest(c22) WHERE c21 IS NOT NULL")
+	runMatch("case_inlist_partial.json", false, true, qc, t)
+	runStmt(qc, "DROP INDEX shellTest.st_idx3")
+
 	fmt.Println("Dropping indexes")
 	runStmt(qc, "DROP INDEX shellTest.st_idx1")
 	runStmt(qc, "DROP INDEX shellTest.st_idx2")
