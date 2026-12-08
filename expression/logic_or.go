@@ -39,6 +39,19 @@ func (this *Or) Accept(visitor Visitor) (interface{}, error) {
 func (this *Or) Type() value.Type { return value.BOOLEAN }
 
 /*
+OR does not propagate NULL or MISSING (MB-76032): an operand that is TRUE makes it
+TRUE, and NULL wins over MISSING, so MISSING OR TRUE is TRUE and MISSING OR NULL is
+NULL. Its own Value() folds constants without these.
+*/
+func (this *Or) PropagatesMissing() bool {
+	return false
+}
+
+func (this *Or) PropagatesNull() bool {
+	return false
+}
+
+/*
 Return TRUE if any input has a truth value of TRUE, else return NULL,
 MISSING, or FALSE in that order.
 */

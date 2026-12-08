@@ -39,6 +39,19 @@ func (this *And) Accept(visitor Visitor) (interface{}, error) {
 func (this *And) Type() value.Type { return value.BOOLEAN }
 
 /*
+AND does not propagate NULL or MISSING (MB-76032): an operand that is FALSE makes
+it FALSE, so MISSING AND FALSE and NULL AND FALSE are FALSE. Its own Value() folds
+constants without these.
+*/
+func (this *And) PropagatesMissing() bool {
+	return false
+}
+
+func (this *And) PropagatesNull() bool {
+	return false
+}
+
+/*
 Return FALSE if any known input has a truth value of FALSE, else
 return MISSING, NULL, or TRUE in that order.
 */

@@ -62,3 +62,46 @@ func TestAndValue(t *testing.T) {
 		})
 	}
 }
+
+// MB-76032: AND and OR do not propagate NULL or MISSING (MISSING AND FALSE is FALSE,
+// MISSING OR NULL is NULL), and neither does an expression on them such as IS NULL: the
+// planner must not take ((t.a = 1) OR (t.b = 1)) IS NULL to need t.a to be valued.
+func TestAndOrPropagation(t *testing.T) {
+	field := func(name string) Expression {
+		return NewField(NewIdentifier("t"), NewFieldName(name, false))
+	}
+	aEQ1 := func() Expression { return NewEq(field("a"), NewConstant(1)) }
+	bEQ2 := func() Expression { return NewEq(field("b"), NewConstant(2)) }
+
+	for _, expr := range []Expression{
+		NewAnd(aEQ1(), bEQ2()),
+		NewOr(aEQ1(), bEQ2()),
+		NewIsNull(NewOr(aEQ1(), bEQ2())),
+		NewIsNotNull(NewAnd(aEQ1(), bEQ2())),
+		NewIsValued(NewAnd(aEQ1(), bEQ2())),
+	} {
+		if expr.PropagatesMissing() || expr.PropagatesNull() {
+			t.Errorf("%s: propagates MISSING (%v) or NULL (%v)", expr, expr.PropagatesMissing(),
+				expr.PropagatesNull())
+		}
+	}
+
+	// on documents where a is MISSING or NULL, the AND or OR can still be FALSE, TRUE or NULL
+	cases := []struct {
+		expr Expression
+		doc  map[string]interface{}
+		want value.Value
+	}{
+		{NewAnd(aEQ1(), bEQ2()), map[string]interface{}{"b": 3}, value.FALSE_VALUE},
+		{NewAnd(aEQ1(), bEQ2()), map[string]interface{}{"a": nil, "b": 3}, value.FALSE_VALUE},
+		{NewOr(aEQ1(), bEQ2()), map[string]interface{}{"b": 2}, value.TRUE_VALUE},
+		{NewOr(aEQ1(), bEQ2()), map[string]interface{}{"b": nil}, value.NULL_VALUE},
+	}
+	for _, c := range cases {
+		item := value.NewValue(map[string]interface{}{"t": c.doc})
+		got, err := c.expr.Evaluate(item, nil)
+		if err != nil || got.Type() != c.want.Type() || got.Truth() != c.want.Truth() {
+			t.Errorf("%s on %v: got %v (%v), want %v", c.expr, item, got, err, c.want)
+		}
+	}
+}

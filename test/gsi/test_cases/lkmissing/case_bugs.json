@@ -271,5 +271,130 @@
             "thompson01",
             "wiggins01"
         ]
+    },
+    {
+        "testcase": "MB-76032, part 1, LEAST of the leading ASC key, which skips MISSING and NULL",
+        "queryParams": {
+            "query_context": "orders._default"
+        },
+        "ignore": "index_id",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`covers` IS NOT MISSING AND v.`index` = 'mixasc1' END"
+        },
+        "statements": "SELECT RAW META(l).id FROM lkm AS l USE INDEX (mixasc1) WHERE LEAST(l.fname, \"B\") = \"B\" ORDER BY META(l).id",
+        "results": [
+            "green01",
+            "looney01",
+            "looney02",
+            "payton01",
+            "scurry01",
+            "thompson01"
+        ]
+    },
+    {
+        "testcase": "MB-76032, part 2, GREATEST of the leading DESC key, which skips MISSING and NULL",
+        "queryParams": {
+            "query_context": "orders._default"
+        },
+        "ignore": "index_id",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`covers` IS NOT MISSING AND v.`index` = 'mix1' END"
+        },
+        "statements": "SELECT RAW META(l).id FROM lkm AS l USE INDEX (mix1) WHERE GREATEST(l.fname, \"B\") = \"B\" ORDER BY META(l).id",
+        "results": [
+            "green01",
+            "igudoala01",
+            "looney01",
+            "looney02",
+            "payton01",
+            "thompson01",
+            "wiggins01"
+        ]
+    },
+    {
+        "testcase": "MB-76032, part 3, GREATEST of the leading key and NULL",
+        "queryParams": {
+            "query_context": "orders._default"
+        },
+        "ignore": "index_id",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`covers` IS NOT MISSING AND v.`index` = 'mixasc1' END"
+        },
+        "statements": "SELECT RAW META(l).id FROM lkm AS l USE INDEX (mixasc1) WHERE GREATEST(l.fname, NULL) = \"Andre\" ORDER BY META(l).id",
+        "results": [
+            "igudoala01"
+        ]
+    },
+    {
+        "testcase": "MB-76032, part 4, AND of the leading ASC key under IS NOT NULL, FALSE when the key is MISSING or NULL",
+        "queryParams": {
+            "query_context": "orders._default"
+        },
+        "ignore": "index_id",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`covers` IS NOT MISSING AND v.`index` = 'mixasc1' END"
+        },
+        "statements": "SELECT RAW META(l).id FROM lkm AS l USE INDEX (mixasc1) WHERE ((l.fname = \"Andre\") AND (l.lname = \"Kevon Looney\")) IS NOT NULL ORDER BY META(l).id",
+        "results": [
+            "green01",
+            "igudoala01",
+            "payton01",
+            "scurry01",
+            "thompson01",
+            "wiggins01"
+        ]
+    },
+    {
+        "testcase": "MB-76032, part 5, OR of the leading DESC key under IS NOT NULL, TRUE when the key is MISSING",
+        "queryParams": {
+            "query_context": "orders._default"
+        },
+        "ignore": "index_id",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`covers` IS NOT MISSING AND v.`index` = 'mix1' END"
+        },
+        "statements": "SELECT RAW META(l).id FROM lkm AS l USE INDEX (mix1) WHERE ((l.fname = \"Andre\") OR (l.lname = \"Kevon Looney\")) IS NOT NULL ORDER BY META(l).id",
+        "results": [
+            "igudoala01",
+            "looney01",
+            "looney02",
+            "scurry01",
+            "wiggins01"
+        ]
     }
 ]
