@@ -396,5 +396,244 @@
             "scurry01",
             "wiggins01"
         ]
+    },
+    {
+        "testcase": "MB-76034, part 1, AND with a NULL comparison under IS NOT VALUED",
+        "queryParams": {
+            "query_context": "orders._default"
+        },
+        "ignore": "index_id",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'mixasc1' END"
+        },
+        "statements": "SELECT RAW META(l).id FROM lkm AS l USE INDEX (mixasc1) WHERE ((l.zipcode = NULL) AND TRUE) IS NOT VALUED ORDER BY META(l).id",
+        "results": [
+            "green01",
+            "igudoala01",
+            "looney01",
+            "looney02",
+            "payton01",
+            "scurry01",
+            "thompson01",
+            "wiggins01"
+        ]
+    },
+    {
+        "testcase": "MB-76034, part 2, AND with a NULL comparison under IS NOT VALUED, leading DESC key",
+        "queryParams": {
+            "query_context": "orders._default"
+        },
+        "ignore": "index_id",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'mix1' END"
+        },
+        "statements": "SELECT RAW META(l).id FROM lkm AS l USE INDEX (mix1) WHERE ((l.zipcode = NULL) AND TRUE) IS NOT VALUED ORDER BY META(l).id",
+        "results": [
+            "green01",
+            "igudoala01",
+            "looney01",
+            "looney02",
+            "payton01",
+            "scurry01",
+            "thompson01",
+            "wiggins01"
+        ]
+    },
+    {
+        "testcase": "MB-76034, part 3, AND with a NULL operand under IS NULL, not covered",
+        "queryParams": {
+            "query_context": "orders._default"
+        },
+        "ignore": "index_id",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'mixasc1' END"
+        },
+        "statements": "SELECT RAW META(l).id FROM lkm AS l USE INDEX (mixasc1) WHERE ((l.fname = \"Andre\") AND NULL) IS NULL AND l.city IS NOT MISSING ORDER BY META(l).id",
+        "results": [
+            "green01",
+            "igudoala01"
+        ]
+    },
+    {
+        "testcase": "MB-76034, part 4, OR with a NULL comparison under IS NULL",
+        "queryParams": {
+            "query_context": "orders._default"
+        },
+        "ignore": "index_id",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'mixasc1' END"
+        },
+        "statements": "SELECT RAW META(l).id FROM lkm AS l USE INDEX (mixasc1) WHERE ((l.zipcode = NULL) OR FALSE) IS NULL ORDER BY META(l).id",
+        "results": [
+            "green01",
+            "igudoala01",
+            "scurry01",
+            "thompson01",
+            "wiggins01"
+        ]
+    },
+    {
+        "testcase": "MB-76034, part 5, BETWEEN with a constant false bound under IS MISSING, not covered",
+        "queryParams": {
+            "query_context": "orders._default"
+        },
+        "ignore": "index_id",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'mixasc1' END"
+        },
+        "statements": "SELECT RAW META(l).id FROM lkm AS l USE INDEX (mixasc1) WHERE (\"A\" BETWEEN \"B\" AND l.fname) IS MISSING AND l.city IS NOT MISSING ORDER BY META(l).id",
+        "results": [
+            "looney01",
+            "looney02",
+            "payton01",
+            "thompson01"
+        ]
+    },
+    {
+        "testcase": "MB-76034, part 6, BETWEEN with a constant false bound under IS NOT VALUED, leading DESC key",
+        "queryParams": {
+            "query_context": "orders._default"
+        },
+        "ignore": "index_id",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'mix1' END"
+        },
+        "statements": "SELECT RAW META(l).id FROM lkm AS l USE INDEX (mix1) WHERE (\"A\" BETWEEN \"B\" AND l.zipcode) IS NOT VALUED ORDER BY META(l).id",
+        "results": [
+            "looney01",
+            "looney02",
+            "payton01"
+        ]
+    },
+    {
+        "testcase": "MB-76034, part 7, BETWEEN with a constant false bound under IS NULL, not covered",
+        "queryParams": {
+            "query_context": "orders._default"
+        },
+        "ignore": "index_id",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'mixasc1' END"
+        },
+        "statements": "SELECT RAW META(l).id FROM lkm AS l USE INDEX (mixasc1) WHERE (\"A\" BETWEEN \"B\" AND l.fname) IS NULL AND l.city IS NOT MISSING ORDER BY META(l).id",
+        "results": [
+            "green01"
+        ]
+    },
+    {
+        "testcase": "MB-76034, part 8, NOT BETWEEN with parameters keeps the ranges of its first operand",
+        "queryParams": {
+            "query_context": "orders._default"
+        },
+        "ignore": "index_id",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'mixasc1' AND (ANY s IN v.spans SATISFIES ANY r IN s.`range` SATISFIES r.high = '$lo' OR r.low = '$hi' END END) END"
+        },
+        "namedArgs": {"lo": "C", "hi": "M"},
+        "statements": "SELECT RAW META(l).id FROM lkm AS l USE INDEX (mixasc1) WHERE l.fname NOT BETWEEN $lo AND $hi ORDER BY META(l).id",
+        "results": [
+            "igudoala01",
+            "scurry01",
+            "wiggins01"
+        ]
+    },
+    {
+        "testcase": "MB-76034, part 9, NOT NOT BETWEEN with parameters keeps its range",
+        "queryParams": {
+            "query_context": "orders._default"
+        },
+        "ignore": "index_id",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'mixasc1' AND (ANY s IN v.spans SATISFIES ANY r IN s.`range` SATISFIES r.low = '$lo' AND r.high = '$hi' END END) END"
+        },
+        "namedArgs": {"lo": "A", "hi": "B"},
+        "statements": "SELECT RAW META(l).id FROM lkm AS l USE INDEX (mixasc1) WHERE NOT (l.fname NOT BETWEEN $lo AND $hi) ORDER BY META(l).id",
+        "results": [
+            "igudoala01",
+            "wiggins01"
+        ]
+    },
+    {
+        "testcase": "MB-76034, part 10, a term folded to FALSE beside IS NOT NULL on the key, COUNT pushed to the index",
+        "queryParams": {
+            "query_context": "orders._default"
+        },
+        "ignore": "index_id",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'mixasc1' END"
+        },
+        "statements": "SELECT RAW COUNT(*) FROM lkm AS l USE INDEX (mixasc1) WHERE NOT (l.fname = \"Andre\" OR l.fname = NULL) AND l.fname IS NOT NULL",
+        "results": [
+            0
+        ]
     }
 ]
