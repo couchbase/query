@@ -8,14 +8,11 @@
 
 echo "Validating error description information"
 TMP=/tmp/$$.ed
-awk '/ErrorCode =/{print $1}' ../errors/codes.go|egrep -v "_RETIRED|_UNUSED|E_OK"| while read sym rest
-do
-  C=`grep -c $sym ../errors/messages.go`
-  if [ $C -eq 0 ]
-  then
-    echo " - missing description for: $sym"
-  fi
-done > $TMP
+# one pass over both files: a grep per error code is slow where starting a process is slow
+awk 'FNR == NR { if (/ErrorCode =/ && $1 !~ /_RETIRED|_UNUSED|E_OK/) codes[$1]; next }
+     { for (c in codes) if (index($0, c)) delete codes[c] }
+     END { for (c in codes) print " - missing description for: " c }' \
+  ../errors/codes.go ../errors/messages.go | sort > $TMP
 TOT=`wc -l $TMP|awk '{print $1}'`
 cat $TMP
 rm -f $TMP
