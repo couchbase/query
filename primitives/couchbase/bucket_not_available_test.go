@@ -153,6 +153,7 @@ func notAvailableTestBucket(t *testing.T, dropped bool, failures ...int32) (b *B
 	for i, n := range nodeFailures {
 		left, always := n, n < 0
 		cp := newConnectionPool(vbsm.ServerList[i], &basicAuth{}, false, 3, 6, nil, "default", false)
+		cp.server = vbsm.ServerList[i] // as mkConnPool sets it: a refresh keeps the pool of a node it finds by it
 		cp.mkConn = func(h string, ah AuthHandler, tlsConfig *tls.Config, bucketName string) (*memcached.Client, error) {
 			if always || atomic.AddInt32(&left, -1) >= 0 {
 				return nil, selectBucketNoEnt()

@@ -442,7 +442,7 @@ func (b *Bucket) UpdateBucket2(msgPrefix string, streamingFn StreamingFn) errors
 			newcps := make([]*connectionPool, len(tmpb.VBSMJson.ServerList))
 			for i := range newcps {
 				// get the old connection pool and check if it is still valid
-				pool := b.getConnPoolByHost(tmpb.VBSMJson.ServerList[i], true /* bucket already locked */)
+				pool := b.connPoolForServer(tmpb.VBSMJson.ServerList[i], true /* bucket already locked */)
 				if pool != nil && pool.inUse == false && pool.tlsConfig == tlsConfig && !renew[tmpb.VBSMJson.ServerList[i]] {
 					// if the hostname and index is unchanged then reuse this pool
 					newcps[i] = pool

@@ -565,14 +565,14 @@ func (b *Bucket) getConnPool(i int) *connectionPool {
 	return nil
 }
 
-func (b *Bucket) getConnPoolByHost(host string, bucketLocked bool) *connectionPool {
-	pools := b.getConnPools(bucketLocked)
-	for _, p := range pools {
-		if p != nil && p.host == host {
+// connPoolForServer returns the bucket's (regular) pool for the node the server list names server, whether or not
+// the pool uses TLS (the pool's host is the TLS port when it does)
+func (b *Bucket) connPoolForServer(server string, bucketLocked bool) *connectionPool {
+	for _, p := range b.getConnPools(bucketLocked) {
+		if p != nil && p.server == server {
 			return p
 		}
 	}
-
 	return nil
 }
 
@@ -1347,7 +1347,7 @@ func (b *Bucket) refresh(preserveConnections bool) error {
 	for i := range newcps {
 		hostport := tmpb.VBSMJson.ServerList[i]
 		if preserveConnections {
-			pool := b.getConnPoolByHost(hostport, true /* bucket already locked */)
+			pool := b.connPoolForServer(hostport, true /* bucket already locked */)
 			if pool != nil && pool.inUse == false && pool.tlsConfig == tlsConfig && !renew[hostport] {
 				// if the hostname and index is unchanged then reuse this pool
 				newcps[i] = pool
@@ -1409,6 +1409,7 @@ func (b *Bucket) mkConnPool(node string, poolServices *PoolServices, tlsConfig *
 	var pool *connectionPool
 	var err error
 
+	server := node
 	if tlsConfig != nil {
 		node, encrypted, err = MapKVtoSSLExt(node, poolServices, disableNonSSLPorts)
 		if err != nil {
@@ -1425,6 +1426,7 @@ func (b *Bucket) mkConnPool(node string, poolServices *PoolServices, tlsConfig *
 			b.authHandler(true /* bucket already locked */),
 			AsynchronousCloser, PoolSize, PoolOverflow, tlsConfig, b.Name, encrypted)
 	}
+	pool.server = server
 	return pool, nil
 }
 

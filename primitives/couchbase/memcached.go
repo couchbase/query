@@ -426,6 +426,14 @@ func getDelay(resp *gomemcached.MCResponse) time.Duration {
 
 // second part of the retry loop: handle the command errors and retry strategy
 func (b *Bucket) processOpError(vb uint32, lastError error, node string, desc *doDescriptor, pool *connectionPool) {
+
+	// the node as the bucket's server list names it, as KV's maps do too: with TLS, node can be the TLS port, which
+	// matches neither (so a map in a not my v-bucket response would seem to have moved the v-bucket every time, and the
+	// node would seem not to be in our map)
+	server := node
+	if pool != nil && pool.server != "" {
+		server = pool.server
+	}
 	desc.retry = false
 	desc.discard = false
 	desc.delay = time.Duration(0)
@@ -436,14 +444,14 @@ func (b *Bucket) processOpError(vb uint32, lastError error, node string, desc *d
 		case gomemcached.NOT_MY_VBUCKET:
 
 			// first, can we use the NMVB response vbmap entry?
-			newPool, newNode := b.handleNMVB(vb, node, resp)
+			newPool, newNode := b.handleNMVB(vb, server, resp)
 
 			// KV response might still send old map
 			// go the old way if we don't have a different node
-			if newPool != nil && newNode != node {
+			if newPool != nil && newNode != server {
 				desc.retry = true
 				desc.pool = newPool
-				desc.discard = b.obsoleteNode(node)
+				desc.discard = b.obsoleteNode(server)
 				return
 			}
 
@@ -457,7 +465,7 @@ func (b *Bucket) processOpError(vb uint32, lastError error, node string, desc *d
 
 			// MB-28842: in case of NMVB, check if the node is still part of the map
 			// and ditch the connection if it isn't.
-			desc.discard = b.obsoleteNode(node)
+			desc.discard = b.obsoleteNode(server)
 		case gomemcached.WOULD_THROTTLE:
 			desc.retry = true
 			desc.delay = getDelay(resp)
@@ -468,7 +476,7 @@ func (b *Bucket) processOpError(vb uint32, lastError error, node string, desc *d
 			}
 		case gomemcached.NOT_SUPPORTED:
 			b.Refresh()
-			desc.discard = b.obsoleteNode(node)
+			desc.discard = b.obsoleteNode(server)
 			desc.backOffAttempts++
 			desc.retry = backOff(desc.backOffAttempts, desc.maxTries, backOffDuration, true)
 		case gomemcached.EBUSY, gomemcached.LOCKED:
@@ -503,7 +511,7 @@ func (b *Bucket) processOpError(vb uint32, lastError error, node string, desc *d
 			desc.version = b.Version
 
 			// If there are no vbuckets for this bucket on the node, discard the connection
-			desc.discard = b.obsoleteNode(node)
+			desc.discard = b.obsoleteNode(server)
 		}
 	} else if lastError != nil {
 		if isOutOfBoundsError(lastError) {
@@ -615,15 +623,25 @@ func (b *Bucket) handleNMVB(vb uint32, oldNode string, resp *gomemcached.MCRespo
 				nodes := b.VBServerMap().ServerList
 
 				// search the current map
-				if int(vb) < len(tmpVB.VBSMJson.VBucketMap) {
-					masterId = tmpVB.VBSMJson.VBucketMap[int(vb)][0]
-					node = tmpVB.VBSMJson.ServerList[masterId]
+				// an entry can be empty, or -1 when there's no active copy
+				activeNode := func(vbMap [][]int) (int, string, bool) {
+					if int(vb) < len(vbMap) && len(vbMap[vb]) > 0 {
+						id := vbMap[vb][0]
+						if id >= 0 && id < len(tmpVB.VBSMJson.ServerList) {
+							return id, tmpVB.VBSMJson.ServerList[id], true
+						}
+					}
+					return 0, "", false
+				}
+				if id, n, ok := activeNode(tmpVB.VBSMJson.VBucketMap); ok {
+					masterId, node = id, n
 				}
 
 				// if we haven't found a different node and there's a future map, search there
-				if node == oldNode && int(vb) < len(tmpVB.VBSMJson.VBucketMapForward) {
-					masterId = tmpVB.VBSMJson.VBucketMapForward[int(vb)][0]
-					node = tmpVB.VBSMJson.ServerList[masterId]
+				if node == oldNode {
+					if id, n, ok := activeNode(tmpVB.VBSMJson.VBucketMapForward); ok {
+						masterId, node = id, n
+					}
 				}
 				if node != oldNode {
 					if masterId < len(nodes) && nodes[masterId] == node {
