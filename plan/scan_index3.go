@@ -110,10 +110,6 @@ func NewIndexScan3(index datastore.Index3, term *algebra.KeyspaceTerm, spans, in
 		rv.fullCover = covers[0].FullCover()
 	}
 
-	if rv.includeSpans != nil {
-		rv.includeSpans.SetInclude()
-	}
-
 	rv.keyspace, _ = datastore.GetKeyspace(term.Path().Parts()...)
 	setOptEstimate(&rv.optEstimate, cost, cardinality, size, frCost)
 	return rv
@@ -249,82 +245,24 @@ func (this *IndexScan3) UnsetEarlyOrder() {
 	this.fullCover = false
 }
 
-func anyRenameExpressions(arrayKey *expression.All, spans Spans2) (err error) {
-	if arrayKey == nil {
-		return nil
-	}
-
-	anyRenamer := expression.NewAnyRenamer(arrayKey)
-	for _, span := range spans {
-		for i, seek := range span.Seek {
-			if seek != nil {
-				span.Seek[i], err = anyRenamer.Map(seek)
-				if err != nil {
-					return err
-				}
-			}
-		}
-		for _, srange := range span.Ranges {
-			if srange.Low != nil {
-				srange.Low, err = anyRenamer.Map(srange.Low)
-				if err != nil {
-					return err
-				}
-			}
-			if srange.High != nil {
-				srange.High, err = anyRenamer.Map(srange.High)
-				if err != nil {
-					return err
-				}
-			}
-		}
-	}
-
-	return nil
-}
-
-func coverJoinSpanExpressions(coverer *expression.Coverer, spans Spans2) (err error) {
-	for _, span := range spans {
-		for i, seek := range span.Seek {
-			if seek != nil {
-				span.Seek[i], err = coverer.Map(seek)
-				if err != nil {
-					return err
-				}
-			}
-		}
-		for _, srange := range span.Ranges {
-			if srange.Low != nil {
-				srange.Low, err = coverer.Map(srange.Low)
-				if err != nil {
-					return err
-				}
-			}
-			if srange.High != nil {
-				srange.High, err = coverer.Map(srange.High)
-				if err != nil {
-					return err
-				}
-			}
-		}
-	}
-
-	return nil
-}
-
 func (this *IndexScan3) CoverJoinSpanExpressions(coverer *expression.Coverer,
-	implicitArrayKey *expression.All) (err error) {
-	err = anyRenameExpressions(implicitArrayKey, this.spans)
-	if err == nil {
-		err = coverJoinSpanExpressions(coverer, this.spans)
+	implicitArrayKey *expression.All) error {
+	spans, err := coverJoinSpans(coverer, implicitArrayKey, this.spans)
+	if err != nil {
+		return err
 	}
-	if err == nil && len(this.includeSpans) > 0 {
-		err = anyRenameExpressions(implicitArrayKey, this.includeSpans)
-		if err == nil {
-			err = coverJoinSpanExpressions(coverer, this.includeSpans)
+	this.spans = spans
+
+	// include spans too can be the planner's shared static spans, e.g. from IS NOT NULL
+	// on an include key (MB-76160)
+	if len(this.includeSpans) > 0 {
+		includeSpans, err := coverJoinSpans(coverer, implicitArrayKey, this.includeSpans)
+		if err != nil {
+			return err
 		}
+		this.includeSpans = includeSpans
 	}
-	return err
+	return nil
 }
 
 func (this *IndexScan3) Covers() expression.Covers {
@@ -443,14 +381,14 @@ func (this *IndexScan3) MarshalBase(f func(map[string]interface{})) map[string]i
 		r["index_definition_checksum"] = checksum
 	}
 
-	setRangeIndexKey(this.spans, this.index)
-	r["spans"] = this.spans
+	r["spans"] = rangeIndexKeySpans(this.spans, this.index)
 
 	if len(this.includeSpans) > 0 {
+		var includes expression.Expressions
 		if index6, ok := this.index.(datastore.Index6); ok {
-			setIncludeKey(this.includeSpans, index6.Include())
+			includes = index6.Include()
 		}
-		r["spans_include"] = this.includeSpans
+		r["spans_include"] = includeKeySpans(this.includeSpans, includes)
 	}
 
 	if this.term.As() != "" {

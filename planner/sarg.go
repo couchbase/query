@@ -465,6 +465,11 @@ func composeSargSpan(sargSpans []SargSpans, exactSpan, isInclude bool) (SargSpan
 	}
 
 	if ns.Exact() && !exactSpan {
+		// SetExact does not change a single static span (e.g. from IS NOT NULL on
+		// the key), which is shared: copy it first
+		if ns.HasStatic() {
+			ns = ns.Copy()
+		}
 		ns.SetExact(exactSpan)
 	}
 

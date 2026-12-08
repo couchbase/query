@@ -131,9 +131,9 @@ func (this *IndexScan2) IsUnderNL() bool {
 
 func (this *IndexScan2) CoverJoinSpanExpressions(coverer *expression.Coverer,
 	implicitArrayKey *expression.All) (err error) {
-	err = anyRenameExpressions(implicitArrayKey, this.spans)
+	spans, err := coverJoinSpans(coverer, implicitArrayKey, this.spans)
 	if err == nil {
-		err = coverJoinSpanExpressions(coverer, this.spans)
+		this.spans = spans
 	}
 	return err
 }
@@ -190,8 +190,7 @@ func (this *IndexScan2) MarshalBase(f func(map[string]interface{})) map[string]i
 		r["index_definition_checksum"] = checksum
 	}
 
-	setRangeIndexKey(this.spans, this.index)
-	r["spans"] = this.spans
+	r["spans"] = rangeIndexKeySpans(this.spans, this.index)
 
 	if this.term.As() != "" {
 		r["as"] = this.term.As()
