@@ -70,3 +70,33 @@ func TestRangeIndexKeySpans(t *testing.T) {
 			static.Ranges[0].IndexKey, dynamic.Ranges[0].IndexKey)
 	}
 }
+
+// MB-76160: include spans are marshalled the same way, with include_key: the scan's own
+// include spans, which can be the planner's shared static spans, are not changed.
+func TestIncludeKeySpans(t *testing.T) {
+	c := expression.NewField(expression.NewIdentifier("t"), expression.NewFieldName("c", false))
+
+	static := NewStaticSpan2(nil, Ranges2{NewRange2(expression.NULL_EXPR, nil, datastore.NEITHER,
+		-1, -1, 0)}, true)
+	spans := Spans2{static}
+
+	for i := 0; i < 2; i++ {
+		out := includeKeySpans(spans, expression.Expressions{c})
+		if out[0] == static || out[0].Ranges[0] == static.Ranges[0] {
+			t.Errorf("not a copy")
+		}
+		bytes, err := json.Marshal(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(bytes), `"include_key":"`) || strings.Contains(string(bytes), `"index_key"`) {
+			t.Errorf("include_key not marshalled: %s", bytes)
+		}
+	}
+
+	rg := static.Ranges[0]
+	if spans[0] != static || !static.Static || rg.IndexKey != "" || rg.HasFlag(RANGE_IS_INCLUDE_KEY) {
+		t.Errorf("the scan's include spans were changed: static %v, index key %q, include flag %v",
+			static.Static, rg.IndexKey, rg.HasFlag(RANGE_IS_INCLUDE_KEY))
+	}
+}

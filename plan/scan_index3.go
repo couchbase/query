@@ -107,10 +107,6 @@ func NewIndexScan3(index datastore.Index3, term *algebra.KeyspaceTerm, spans, in
 		rv.fullCover = covers[0].FullCover()
 	}
 
-	if rv.includeSpans != nil {
-		rv.includeSpans.SetInclude()
-	}
-
 	rv.keyspace, _ = datastore.GetKeyspace(term.Path().Parts()...)
 	setOptEstimate(&rv.optEstimate, cost, cardinality, size, frCost)
 	return rv
@@ -439,10 +435,11 @@ func (this *IndexScan3) MarshalBase(f func(map[string]interface{})) map[string]i
 	r["spans"] = rangeIndexKeySpans(this.spans, this.index)
 
 	if len(this.includeSpans) > 0 {
+		var includes expression.Expressions
 		if index6, ok := this.index.(datastore.Index6); ok {
-			setIncludeKey(this.includeSpans, index6.Include())
+			includes = index6.Include()
 		}
-		r["spans_include"] = this.includeSpans
+		r["spans_include"] = includeKeySpans(this.includeSpans, includes)
 	}
 
 	if this.term.As() != "" {

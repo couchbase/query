@@ -18,7 +18,7 @@ import (
 // to the index with no Filter, and counts every valued b.
 func TestComposeSargSpanNotExact(t *testing.T) {
 	for _, s := range []SargSpans{_EXACT_VALUED_SPANS, _EXACT_FULL_SPANS} {
-		spans, exact, err := composeSargSpan([]SargSpans{s}, false)
+		spans, exact, err := composeSargSpan([]SargSpans{s}, false, false)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -457,14 +457,6 @@ func (this Spans2) HasDynamicIn() bool {
 	return false
 }
 
-func (this Spans2) SetInclude() {
-	for _, sp := range this {
-		for _, rg := range sp.Ranges {
-			rg.SetFlag(RANGE_IS_INCLUDE_KEY)
-		}
-	}
-}
-
 /*
 Spans to marshal for an index scan: copies of spans, with the information-only IndexKey set
 on each range. The scan's own spans are not changed: they can be shared, e.g. a static
@@ -483,6 +475,19 @@ func rangeIndexKeySpans(spans Spans2, index datastore.Index) Spans2 {
 		}
 	}
 
+	return keySpans(spans, flattenKeys, false)
+}
+
+/*
+Include spans to marshal for an index scan: as rangeIndexKeySpans, with the include keys,
+and each range marked RANGE_IS_INCLUDE_KEY so that it marshals as include_key. The scan's
+own include spans are not changed: they too can be the planner's shared static spans.
+*/
+func includeKeySpans(spans Spans2, includes expression.Expressions) Spans2 {
+	return keySpans(spans, includes, true)
+}
+
+func keySpans(spans Spans2, keys expression.Expressions, include bool) Spans2 {
 	// shallow copies: marshalling only reads the expressions
 	rv := make(Spans2, len(spans))
 	for n, s := range spans {
@@ -496,27 +501,15 @@ func rangeIndexKeySpans(spans Spans2, index datastore.Index) Spans2 {
 				continue
 			}
 			rg := *r
-			if i < len(flattenKeys) {
-				rg.IndexKey = flattenKeys[i].String()
+			if i < len(keys) {
+				rg.IndexKey = keys[i].String()
+			}
+			if include {
+				rg.SetFlag(RANGE_IS_INCLUDE_KEY)
 			}
 			span.Ranges[i] = &rg
 		}
 		rv[n] = &span
 	}
 	return rv
-}
-
-func setIncludeKey(includeSpans Spans2, includes expression.Expressions) {
-	for n, s := range includeSpans {
-		if s.Static {
-			s = s.Copy()
-			includeSpans[n] = s
-		}
-		for i, r := range s.Ranges {
-			if i >= len(includes) {
-				break
-			}
-			r.IndexKey = includes[i].String()
-		}
-	}
 }
