@@ -442,7 +442,12 @@ func (this Spans2) HasDynamicIn() bool {
 	return false
 }
 
-func setRangeIndexKey(spans Spans2, index datastore.Index) {
+/*
+Spans to marshal for an index scan: copies of spans, with the information-only IndexKey set
+on each range. The scan's own spans are not changed: they can be shared, e.g. a static
+span from the planner (MB-76160), or a cached prepared plan marshalled by several requests.
+*/
+func rangeIndexKeySpans(spans Spans2, index datastore.Index) Spans2 {
 	keys := index.RangeKey()
 	flattenKeys := make(expression.Expressions, 0, len(keys))
 	for _, expr := range keys {
@@ -455,17 +460,25 @@ func setRangeIndexKey(spans Spans2, index datastore.Index) {
 		}
 	}
 
+	// shallow copies: marshalling only reads the expressions
+	rv := make(Spans2, len(spans))
 	for n, s := range spans {
-		// duplicate static spans so we can update with the information-only field
-		if s.Static {
-			s = s.Copy()
-			spans[n] = s
+		if s == nil {
+			continue
 		}
+		span := *s
+		span.Ranges = make(Ranges2, len(s.Ranges))
 		for i, r := range s.Ranges {
-			if i >= len(flattenKeys) {
-				break
+			if r == nil {
+				continue
 			}
-			r.IndexKey = flattenKeys[i].String()
+			rg := *r
+			if i < len(flattenKeys) {
+				rg.IndexKey = flattenKeys[i].String()
+			}
+			span.Ranges[i] = &rg
 		}
+		rv[n] = &span
 	}
+	return rv
 }
