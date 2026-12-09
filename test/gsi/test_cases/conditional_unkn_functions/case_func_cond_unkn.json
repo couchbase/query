@@ -252,5 +252,83 @@
         "$1": []
       }
     ]
-  }
+  },
+    {
+        "testcase": "MB-76029, part 1, NOT of AND with a comparison with NULL",
+        "ordered": true,
+        "statements": "SELECT RAW id FROM orders WHERE test_id = \"cond_unkn_func\" AND NOT ((id = \"1200\") AND (custId = NULL)) ORDER BY id",
+        "results": [
+            "1234",
+            "1235",
+            "1236"
+        ]
+    },
+    {
+        "testcase": "MB-76029, part 2, NOT of AND with a NULL operand",
+        "ordered": true,
+        "statements": "SELECT RAW id FROM orders WHERE test_id = \"cond_unkn_func\" AND NOT (id = \"1200\" AND NULL) ORDER BY id",
+        "results": [
+            "1234",
+            "1235",
+            "1236"
+        ]
+    },
+    {
+        "testcase": "MB-76029, part 3, NOT of AND with a comparison with MISSING",
+        "ordered": true,
+        "statements": "SELECT RAW id FROM orders WHERE test_id = \"cond_unkn_func\" AND NOT ((id = \"1200\") AND (custId = MISSING)) ORDER BY id",
+        "results": [
+            "1234",
+            "1235",
+            "1236"
+        ]
+    },
+    {
+        "testcase": "MB-76029, part 4, NOT of NULL AND FALSE",
+        "ordered": true,
+        "statements": "SELECT RAW id FROM orders WHERE test_id = \"cond_unkn_func\" AND NOT (NULL AND FALSE) ORDER BY id",
+        "results": [
+            "1200",
+            "1234",
+            "1235",
+            "1236"
+        ]
+    },
+    {
+        "testcase": "MB-76029, part 5, NOT of OR with a NULL operand",
+        "ordered": true,
+        "statements": "SELECT RAW id FROM orders WHERE test_id = \"cond_unkn_func\" AND NOT ((id = \"1200\") OR NULL) ORDER BY id",
+        "results": []
+    },
+    {
+        "testcase": "MB-76029, part 6, NOT of OR of AND with a NULL operand",
+        "ordered": true,
+        "statements": "SELECT RAW id FROM orders WHERE test_id = \"cond_unkn_func\" AND NOT (((id = \"1200\") AND NULL) OR id = \"1234\") ORDER BY id",
+        "results": [
+            "1235",
+            "1236"
+        ]
+    },
+    {
+        "testcase": "MB-76029, part 7, IS NULL of AND with a comparison with NULL",
+        "ordered": true,
+        "statements": "SELECT RAW id FROM orders WHERE test_id = \"cond_unkn_func\" AND ((id = \"1200\") AND (custId = NULL)) IS NULL ORDER BY id",
+        "results": [
+            "1200"
+        ]
+    },
+    {
+        "testcase": "MB-76029, part 8, IFNULL of AND with a NULL operand",
+        "ordered": true,
+        "statements": "SELECT RAW id FROM orders WHERE test_id = \"cond_unkn_func\" AND IFNULL((id = \"1200\") AND NULL, TRUE) ORDER BY id",
+        "results": [
+            "1200"
+        ]
+    },
+    {
+        "testcase": "MB-76029, part 9, AND with a comparison with NULL",
+        "ordered": true,
+        "statements": "SELECT RAW id FROM orders WHERE test_id = \"cond_unkn_func\" AND id = \"1200\" AND custId = NULL ORDER BY id",
+        "results": []
+    }
 ]

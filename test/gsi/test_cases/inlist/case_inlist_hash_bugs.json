@@ -10,6 +10,71 @@
             "d": 3
         }
     ]
+    },
+    {
+        "testcase": "MB-76036, NULL IN [] is FALSE, also when constant folded",
+        "statements":"SELECT d FROM [NULL, 1] AS d WHERE NOT (NULL IN []) AND (NULL IN []) = FALSE AND NOT (NULL WITHIN []) AND NOT (NULL WITHIN {})",
+        "results": [
+        {
+            "d": null
+        },
+        {
+            "d": 1
+        }
+    ]
+    },
+    {
+        "testcase": "MB-76036, NOT IN an empty array parameter includes NULL index keys",
+        "statements":"SELECT c21, c22 FROM shellTest WHERE c21 NOT IN $inlist ORDER BY c22",
+        "namedArgs": { "inlist": [] },
+        "ordered": true,
+        "results": [
+        { "c21": 1, "c22": 5 },
+        { "c21": 3, "c22": 15 },
+        { "c21": 5, "c22": 25 },
+        { "c21": 6, "c22": 30 },
+        { "c21": "a", "c22": "5a" },
+        { "c21": "d", "c22": "5d" },
+        { "c21": "h", "c22": "5h" },
+        { "c21": "k", "c22": "5k" },
+        { "c21": null, "c22": "5n" },
+        { "c21": "o", "c22": "5o" }
+    ]
+    },
+    {
+        "testcase": "MB-76036, IN an empty array parameter = FALSE includes NULL index keys",
+        "statements":"SELECT c21, c22 FROM shellTest WHERE (c21 IN $inlist) = FALSE ORDER BY c22",
+        "namedArgs": { "inlist": [] },
+        "ordered": true,
+        "results": [
+        { "c21": 1, "c22": 5 },
+        { "c21": 3, "c22": 15 },
+        { "c21": 5, "c22": 25 },
+        { "c21": 6, "c22": 30 },
+        { "c21": "a", "c22": "5a" },
+        { "c21": "d", "c22": "5d" },
+        { "c21": "h", "c22": "5h" },
+        { "c21": "k", "c22": "5k" },
+        { "c21": null, "c22": "5n" },
+        { "c21": "o", "c22": "5o" }
+    ]
+    },
+    {
+        "testcase": "MB-76036, NOT WITHIN an empty array parameter includes NULL index keys",
+        "statements":"SELECT c21, c22 FROM shellTest WHERE NOT (c21 WITHIN $inlist) ORDER BY c22",
+        "namedArgs": { "inlist": [] },
+        "ordered": true,
+        "results": [
+        { "c21": 1, "c22": 5 },
+        { "c21": 3, "c22": 15 },
+        { "c21": 5, "c22": 25 },
+        { "c21": 6, "c22": 30 },
+        { "c21": "a", "c22": "5a" },
+        { "c21": "d", "c22": "5d" },
+        { "c21": "h", "c22": "5h" },
+        { "c21": "k", "c22": "5k" },
+        { "c21": null, "c22": "5n" },
+        { "c21": "o", "c22": "5o" }
+    ]
     }
 ]
-

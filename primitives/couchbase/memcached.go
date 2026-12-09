@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand"
+	"net"
 	"strconv"
 	"strings"
 	"sync"
@@ -604,10 +605,28 @@ type refreshVB struct {
 	VBSMJson kVBucketServerMap `json:"vBucketServerMap"`
 }
 
+// the placeholder ns_server puts in a node's configuration in place of the address of any node that is addressed as
+// localhost; KV passes the configuration on as it is (e.g. in not my v-bucket responses)
+const localHostMarker = "$HOST"
+
+// resolveLocalHost replaces the localhost placeholder in a server list from KV with the host of the node it came from
+func resolveLocalHost(servers []string, from string) {
+	host, _, err := net.SplitHostPort(from)
+	if err != nil {
+		return
+	}
+	for i, s := range servers {
+		if h, port, err := net.SplitHostPort(s); err == nil && h == localHostMarker {
+			servers[i] = net.JoinHostPort(host, port)
+		}
+	}
+}
+
 func (b *Bucket) handleNMVB(vb uint32, oldNode string, resp *gomemcached.MCResponse) (*connectionPool, string) {
 	if resp != nil && len(resp.Body) > 0 {
 		tmpVB := &refreshVB{}
 		if json.Unmarshal(resp.Body, &tmpVB) == nil {
+			resolveLocalHost(tmpVB.VBSMJson.ServerList, oldNode)
 			if len(tmpVB.VBSMJson.ServerList) > 0 {
 				var masterId int
 				node := oldNode

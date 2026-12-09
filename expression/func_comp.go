@@ -45,6 +45,18 @@ func (this *Greatest) Accept(visitor Visitor) (interface{}, error) {
 
 func (this *Greatest) Type() value.Type { return value.JSON }
 
+/*
+GREATEST skips NULL and MISSING arguments (MB-76032): it is not NULL or MISSING because
+an argument is, e.g. GREATEST(t.b, 0) is 0 when t.b is MISSING.
+*/
+func (this *Greatest) PropagatesMissing() bool {
+	return false
+}
+
+func (this *Greatest) PropagatesNull() bool {
+	return false
+}
+
 func (this *Greatest) Evaluate(item value.Value, context Context) (value.Value, error) {
 	rv := value.NULL_VALUE
 	for _, op := range this.operands {
@@ -112,6 +124,18 @@ func (this *Least) Accept(visitor Visitor) (interface{}, error) {
 }
 
 func (this *Least) Type() value.Type { return value.JSON }
+
+/*
+LEAST skips NULL and MISSING arguments (MB-76032): it is not NULL or MISSING because
+an argument is, e.g. LEAST(t.b, 0) is 0 when t.b is MISSING.
+*/
+func (this *Least) PropagatesMissing() bool {
+	return false
+}
+
+func (this *Least) PropagatesNull() bool {
+	return false
+}
 
 func (this *Least) Evaluate(item value.Value, context Context) (value.Value, error) {
 	rv := value.NULL_VALUE

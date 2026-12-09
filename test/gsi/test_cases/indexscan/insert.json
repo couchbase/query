@@ -353,5 +353,8 @@
  },
 {
  "statements":"INSERT INTO orders (KEY, VALUE) VALUES(\"ibug002\", {\"logs\": [{\"timestamps\":[{ \"timeStamp\": \"2023-08-12T12:10:00Z\", \"value\": 253 }]}], \"date\":[{\"start\":\"2023-08-18 12:30:00.000\", \"end\": \"2023-08-28 11:19:00.000\" }], \"test_id\": \"indexbugs\" })"
+ },
+{
+ "statements":"INSERT INTO orders (KEY, VALUE) VALUES(\"ibug003\", {\"a\": 5, \"d\": {\"x\": 1}, \"test_id\": \"indexbugs\"}), (\"ibug004\", {\"a\": 1, \"d\": {\"x\": -2}, \"test_id\": \"indexbugs\"}), (\"ibug005\", {\"d\": {\"x\": 7}, \"test_id\": \"indexbugs\"}), (\"ibug006\", {\"a\": 0, \"test_id\": \"indexbugs\"})"
  }
 ] 
