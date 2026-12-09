@@ -457,15 +457,12 @@ func (this Spans2) HasDynamicIn() bool {
 	return false
 }
 
-func (this Spans2) SetInclude() {
-	for _, sp := range this {
-		for _, rg := range sp.Ranges {
-			rg.SetFlag(RANGE_IS_INCLUDE_KEY)
-		}
-	}
-}
-
-func setRangeIndexKey(spans Spans2, index datastore.Index) {
+/*
+Spans to marshal for an index scan: copies of spans, with the information-only IndexKey set
+on each range. The scan's own spans are not changed: they can be shared, e.g. a static
+span from the planner (MB-76160), or a cached prepared plan marshalled by several requests.
+*/
+func rangeIndexKeySpans(spans Spans2, index datastore.Index) Spans2 {
 	keys := index.RangeKey()
 	flattenKeys := make(expression.Expressions, 0, len(keys))
 	for _, expr := range keys {
@@ -478,32 +475,145 @@ func setRangeIndexKey(spans Spans2, index datastore.Index) {
 		}
 	}
 
-	for n, s := range spans {
-		// duplicate static spans so we can update with the information-only field
-		if s.Static {
-			s = s.Copy()
-			spans[n] = s
-		}
-		for i, r := range s.Ranges {
-			if i >= len(flattenKeys) {
-				break
-			}
-			r.IndexKey = flattenKeys[i].String()
-		}
-	}
+	return keySpans(spans, flattenKeys, false)
 }
 
-func setIncludeKey(includeSpans Spans2, includes expression.Expressions) {
-	for n, s := range includeSpans {
-		if s.Static {
-			s = s.Copy()
-			includeSpans[n] = s
+/*
+Include spans to marshal for an index scan: as rangeIndexKeySpans, with the include keys,
+and each range marked RANGE_IS_INCLUDE_KEY so that it marshals as include_key. The scan's
+own include spans are not changed: they too can be the planner's shared static spans.
+*/
+func includeKeySpans(spans Spans2, includes expression.Expressions) Spans2 {
+	return keySpans(spans, includes, true)
+}
+
+func keySpans(spans Spans2, keys expression.Expressions, include bool) Spans2 {
+	// shallow copies: marshalling only reads the expressions
+	rv := make(Spans2, len(spans))
+	for n, s := range spans {
+		if s == nil {
+			continue
 		}
+		span := *s
+		span.Ranges = make(Ranges2, len(s.Ranges))
 		for i, r := range s.Ranges {
-			if i >= len(includes) {
-				break
+			if r == nil {
+				continue
 			}
-			r.IndexKey = includes[i].String()
+			rg := *r
+			if i < len(keys) {
+				rg.IndexKey = keys[i].String()
+			}
+			if include {
+				rg.SetFlag(RANGE_IS_INCLUDE_KEY)
+			}
+			span.Ranges[i] = &rg
+		}
+		rv[n] = &span
+	}
+	return rv
+}
+
+/*
+Spans for the inner index scan of a nested-loop join, with the ANY bindings renamed to
+those of the implicit array index key and the outer expressions covered. The spans and
+ranges are copied on write (see mapSpans): a static span from the planner is shared, and
+so is its range when appended to a composite span (MB-76160).
+*/
+func coverJoinSpans(coverer *expression.Coverer, implicitArrayKey *expression.All,
+	spans Spans2) (Spans2, error) {
+
+	var err error
+	if implicitArrayKey != nil {
+		spans, err = mapSpans(expression.NewAnyRenamer(implicitArrayKey), spans)
+		if err != nil {
+			return nil, err
 		}
 	}
+	return mapSpans(coverer, spans)
+}
+
+/*
+Spans with mapper applied to each seek, low and high expression. Copy-on-write applies to
+the spans and ranges: a span or range whose expression is replaced is copied, and spans
+keeps the original. A copied span shares any Seek or Ranges slice it does not change with
+the original, which is fine since nothing writes into them after covering.
+
+The expressions themselves are still mapped in place: a mapper replaces sub-expressions
+in place and returns the same top-level expression (e.g. l.x in l.x + 1 is covered in the
+same Add), so such a span or range is not copied. This is fine as only constants are
+shared, and mapping does not change a constant.
+*/
+func mapSpans(mapper expression.Mapper, spans Spans2) (Spans2, error) {
+	mapExpr := func(expr expression.Expression) (expression.Expression, error) {
+		if expr == nil {
+			return nil, nil
+		}
+		return mapper.Map(expr)
+	}
+
+	var rv Spans2
+	for n, s := range spans {
+		if s == nil {
+			continue
+		}
+
+		var seek expression.Expressions
+		for i, expr := range s.Seek {
+			mapped, err := mapExpr(expr)
+			if err != nil {
+				return nil, err
+			}
+			if mapped != expr {
+				if seek == nil {
+					seek = append(expression.Expressions(nil), s.Seek...)
+				}
+				seek[i] = mapped
+			}
+		}
+
+		var ranges Ranges2
+		for i, r := range s.Ranges {
+			if r == nil {
+				continue
+			}
+			low, err := mapExpr(r.Low)
+			if err != nil {
+				return nil, err
+			}
+			high, err := mapExpr(r.High)
+			if err != nil {
+				return nil, err
+			}
+			if low != r.Low || high != r.High {
+				if ranges == nil {
+					ranges = append(Ranges2(nil), s.Ranges...)
+				}
+				rg := *r
+				rg.Low, rg.High = low, high
+				ranges[i] = &rg
+			}
+		}
+
+		if seek == nil && ranges == nil {
+			continue
+		}
+		span := *s
+		span.Static = false // a safeguard: a static span holds only constants
+		if seek != nil {
+			span.Seek = seek
+		}
+		if ranges != nil {
+			span.Ranges = ranges
+		}
+		if rv == nil {
+			rv = append(Spans2(nil), spans...)
+		}
+		rv[n] = &span
+	}
+
+	if rv == nil {
+		return spans, nil
+	}
+	return rv, nil
 }

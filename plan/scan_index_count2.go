@@ -133,8 +133,7 @@ func (this *IndexCountScan2) MarshalBase(f func(map[string]any)) map[string]any 
 		r["index_definition_checksum"] = checksum
 	}
 
-	setRangeIndexKey(this.spans, this.index)
-	r["spans"] = this.spans
+	r["spans"] = rangeIndexKeySpans(this.spans, this.index)
 
 	if this.term.As() != "" {
 		r["as"] = this.term.As()
