@@ -367,6 +367,19 @@ func main() {
 		DB.configureQueryNode()
 		captureNodeQuotaBaseline()
 
+		// plan stability issues never fail the iteration - they are included in its report, which is always e-mailed
+		var psErrs []any
+		usePlanStability := planStabilityThisIteration(c, iter)
+
+		// the previous iteration's plan stability clean-up failed: retry it before this iteration's set-up
+		if planStabilityCleanupPending {
+			if err := disablePlanStability(); err != nil {
+				psErrs = append(psErrs, fmt.Sprintf("Plan stability clean-up from a previous iteration failed again; "+
+					"not enabling it for this iteration: %v", err))
+				usePlanStability = false
+			}
+		}
+
 		// determine whether this iteration should run with encryption at rest enabled, and locate/create the key
 		// to use if so; failures here never fail the iteration - they are reported by e-mail once it completes
 		Encryption = setupEncryptionAtRest(c, iter)
@@ -393,15 +406,33 @@ func main() {
 			continue
 		}
 
-		if err := RunTest(c); err != nil {
-			reportRunFailure(iter, "Failed to run the test.", err)
+		// plan stability is only turned on once all set-up (indexes, ADVISE, preparatory SQL) is done, so that only the
+		// test statements have their plans persisted; if enabling fails the test is run anyway
+		if usePlanStability {
+			if err := enablePlanStability(); err != nil {
+				psErrs = append(psErrs, err.Error())
+			}
+		}
+
+		err := RunTest(c)
+
+		// turn plan stability off and clear system:prepareds once the test run completes, successful or not
+		if usePlanStability {
+			if psErr := disablePlanStability(); psErr != nil {
+				psErrs = append(psErrs, psErr.Error())
+			}
+		}
+
+		if err != nil {
+			reportRunFailure(iter, append([]any{"Failed to run the test.", err}, psErrs...)...)
 			if strings.Contains(err.Error(), "Interrupted") {
 				break
 			}
 			continue
 		}
+
 		logging.Infof("Iteration %v complete.", iter)
-		var report []any
+		report := psErrs
 		for i := range Queries {
 			b, _ := json.MarshalIndent(Queries[i], "  ", "  ")
 			if Queries[i].reportAsFailed() {

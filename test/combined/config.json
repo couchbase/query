@@ -34,6 +34,10 @@
     "#comment": "Run every Nth iteration with encryption at rest enabled for buckets and 'other' (log/config/audit).",
     "every": 5
   },
+  "planStability": {
+    "#comment": "Run every Nth iteration's test statements with plan stability on in ad_hoc mode (off if absent or 0).",
+    "every": 10
+  },
   "runtime": {
     "clients": {
       "#comment": "Optional range for the number of clients (default 1)",
