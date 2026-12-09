@@ -52,6 +52,8 @@ func (this *sarg) VisitLE(pred *expression.LE) (interface{}, error) {
 
 	if expr == nil {
 		return _VALUED_SPANS, nil
+	} else if nullOrMissingBound(expr) {
+		return _EMPTY_SPANS, nil
 	}
 
 	span := plan.NewSpan2(nil, plan.Ranges2{range2}, true)

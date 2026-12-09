@@ -11,6 +11,7 @@ package planner
 import (
 	"github.com/couchbase/query/expression"
 	base "github.com/couchbase/query/plannerbase"
+	"github.com/couchbase/query/value"
 )
 
 type sarg struct {
@@ -42,6 +43,20 @@ func newSarg(key expression.Expression, baseKeyspace *base.BaseKeyspace,
 		aliases:         aliases,
 		context:         context,
 	}
+}
+
+/*
+MB-76084: a comparison with NULL or MISSING is never TRUE, so no index entry satisfies it.
+Where the comparison is a condition by itself it is folded before the sarg, but not e.g.
+in the SATISFIES clause of an ANY, so a bound that is the constant NULL or MISSING must
+give an empty span, not a span that starts or ends at NULL or MISSING.
+*/
+func nullOrMissingBound(expr expression.Expression) bool {
+	if expr == nil {
+		return false
+	}
+	v := expr.Value()
+	return v != nil && v.Type() <= value.NULL
 }
 
 func (this *sarg) getSarg(pred expression.Expression) expression.Expression {
