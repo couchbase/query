@@ -114,5 +114,21 @@
                 "cnt": 4
             }
         ]
+    },
+    {
+        "testcase": "MB-76096, part 1, IN correlated subquery with IS NOT NULL in its WHERE",
+        "statements": "SELECT RAW META(t).id FROM shellTest AS t WHERE t.test_id = 'subqexp' AND t.test_id IN (SELECT RAW d.test_id FROM shellTest AS d WHERE d.id = t.`from` AND d.name IS NOT NULL) ORDER BY META(t).id",
+        "results": [
+            "21",
+            "22"
+        ]
+    },
+    {
+        "testcase": "MB-76096, part 2, predicate propagating only MISSING from index key",
+        "statements": "SELECT RAW META(t).id FROM shellTest AS t WHERE t.test_id = 'subqexp' AND (t.`from` IS NULL) = false ORDER BY META(t).id",
+        "results": [
+            "21",
+            "22"
+        ]
     }
 ]

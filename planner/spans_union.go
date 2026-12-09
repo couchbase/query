@@ -100,6 +100,7 @@ func (this *UnionSpans) ConstrainTerm(spans *TermSpans) SargSpans {
 
 func (this *UnionSpans) Streamline() SargSpans {
 	full := false
+	exactFull := false
 	termSpans := make([]*TermSpans, 0, len(this.spans))
 	spans := _SPANS_POOL.Get()
 	defer _SPANS_POOL.Put(spans)
@@ -120,7 +121,7 @@ func (this *UnionSpans) Streamline() SargSpans {
 			if s == _WHOLE_SPANS {
 				return s
 			} else if s == _EXACT_FULL_SPANS {
-				return s
+				exactFull = true
 			} else if s == _FULL_SPANS {
 				full = true
 			} else if s == _EMPTY_SPANS {
@@ -133,8 +134,34 @@ func (this *UnionSpans) Streamline() SargSpans {
 		}
 	}
 
-	if full {
-		return _FULL_SPANS
+	if full || exactFull {
+		fullSpans := _FULL_SPANS
+		if exactFull {
+			fullSpans = _EXACT_FULL_SPANS
+		}
+
+		// MB-76033: a full span starts at NULL, so it covers every other span except one
+		// that includes MISSING (on an index key with INCLUDE MISSING). Keep only those.
+		n := 0
+		for _, s := range spans {
+			if spansIncludeMissing(s) {
+				spans[n] = s
+				n++
+			}
+		}
+		spans = spans[:n]
+
+		terms := make([]*TermSpans, 0, len(termSpans)+1)
+		for _, t := range termSpans {
+			if spansIncludeMissing(t) {
+				terms = append(terms, t)
+			}
+		}
+
+		if len(spans) == 0 && len(terms) == 0 {
+			return fullSpans
+		}
+		termSpans = append(terms, fullSpans.Copy().(*TermSpans))
 	}
 
 	// Combine TermSpans

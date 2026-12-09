@@ -1,0 +1,338 @@
+//  Copyright 2026-Present Couchbase, Inc.
+//
+//  Use of this software is governed by the Business Source License included
+//  in the file licenses/BSL-Couchbase.txt.  As of the Change Date specified
+//  in that file, in accordance with the Business Source License, use of this
+//  software will be governed by the Apache License, Version 2.0, included in
+//  the file licenses/APL2.txt.
+
+package plannerbase
+
+import (
+	"testing"
+
+	"github.com/couchbase/query/algebra"
+	"github.com/couchbase/query/expression"
+	"github.com/couchbase/query/value"
+)
+
+// field returns t.<names...>
+func field(names ...string) expression.Expression {
+	var expr expression.Expression = expression.NewIdentifier("t")
+	for _, n := range names {
+		expr = expression.NewField(expr, expression.NewFieldName(n, false))
+	}
+	return expr
+}
+
+func num(n int) expression.Expression {
+	return expression.NewConstant(n)
+}
+
+// MB-76035: a BETWEEN with a constant bound is folded when it is rewritten, so that the
+// filter (DNF without the DNF transformation, as in exprClassifier) and the keyspace's
+// DNF predicate (DNF again, as in CombineFilters) are the same. Only a boolean bound is
+// folded: NULL or MISSING is not FALSE, e.g. under NOT.
+//
+// BETWEEN is rewritten, and a NULL or MISSING constant in AND or OR is folded, only where
+// it is used directly as a condition: not e.g. under IS NULL, IS MISSING or = FALSE.
+func TestDNFBetweenConstantBound(t *testing.T) {
+	dxGT0 := func() expression.Expression { return expression.NewGT(field("d", "x"), num(0)) }
+	btw := func() expression.Expression { return expression.NewBetween(num(0), num(3), field("a")) }
+	bEQ1 := func() expression.Expression { return expression.NewEq(field("b"), num(1)) }
+
+	cases := []struct {
+		name   string
+		expr   expression.Expression
+		filter string // after the filter pass, and the DNF pass on the filter
+		dnf    string // after the DNF pass, if not the same as filter
+	}{
+		{
+			name:   "false bound in OR",
+			expr:   expression.NewOr(expression.NewBetween(num(0), num(3), field("a")), dxGT0()),
+			filter: "(0 < ((`t`.`d`).`x`))",
+		},
+		{
+			name:   "true bound in OR",
+			expr:   expression.NewOr(expression.NewBetween(num(5), num(3), field("a")), dxGT0()),
+			filter: "((5 <= (`t`.`a`)) or (0 < ((`t`.`d`).`x`)))",
+		},
+		{
+			name:   "true upper bound",
+			expr:   expression.NewBetween(num(2), field("c"), num(5)),
+			filter: "((`t`.`c`) <= 2)",
+		},
+		{
+			// not folded to TRUE: NOT (0 BETWEEN 3 AND t.a) is MISSING, not TRUE, when
+			// t.a is MISSING. As a condition it is TRUE exactly when t.a is valued
+			name:   "NOT of false bound",
+			expr:   expression.NewNot(expression.NewBetween(num(0), num(3), field("a"))),
+			filter: "((`t`.`a`) is valued)",
+		},
+		{
+			name:   "NOT of false bound AND other term",
+			expr:   expression.NewAnd(expression.NewNot(expression.NewBetween(num(0), num(3), field("a"))), dxGT0()),
+			filter: "(((`t`.`a`) is valued) and (0 < ((`t`.`d`).`x`)))",
+		},
+		{
+			name:   "NOT of true bound",
+			expr:   expression.NewNot(expression.NewBetween(num(5), num(3), field("a"))),
+			filter: "((`t`.`a`) < 5)",
+		},
+		{
+			// NULL or MISSING, never TRUE
+			name:   "NULL NOT BETWEEN",
+			expr:   expression.NewNotBetween(expression.NULL_EXPR, num(3), field("a")),
+			filter: "false",
+		},
+		{
+			name:   "NOT of MISSING BETWEEN",
+			expr:   expression.NewNot(expression.NewBetween(expression.MISSING_EXPR, num(3), field("a"))),
+			filter: "false",
+		},
+		{
+			// rewritten under NOT, since both bounds are constants other than NULL or MISSING
+			name:   "NOT BETWEEN constant bounds",
+			expr:   expression.NewNotBetween(field("x"), num(1), num(5)),
+			filter: "(((`t`.`x`) < 1) or (5 < (`t`.`x`)))",
+		},
+		{
+			name:   "false bound in AND in OR",
+			expr:   expression.NewOr(expression.NewAnd(btw(), bEQ1()), dxGT0()),
+			filter: "(0 < ((`t`.`d`).`x`))",
+		},
+		{
+			// the NOT term is not folded to TRUE: NOT (0 BETWEEN 3 AND t.a) is MISSING
+			// when t.a is MISSING
+			name:   "NOT of false bound in OR",
+			expr:   expression.NewOr(expression.NewNot(btw()), dxGT0()),
+			filter: "(((`t`.`a`) is valued) or (0 < ((`t`.`d`).`x`)))",
+		},
+		{
+			// as a condition, NOT BETWEEN with bounds that are not constants keeps the
+			// ranges of its first operand. It is not TRUE when a bound is NULL or MISSING
+			name: "NOT BETWEEN parameters",
+			expr: expression.NewNotBetween(field("x"), algebra.NewNamedParameter("lo"),
+				algebra.NewNamedParameter("hi")),
+			filter: "((((`t`.`x`) < $lo) or ($hi < (`t`.`x`))) and ($lo is valued) and ($hi is valued))",
+			dnf: "((((`t`.`x`) < $lo) and ($lo is valued) and ($hi is valued)) or " +
+				"(($hi < (`t`.`x`)) and ($lo is valued) and ($hi is valued)))",
+		},
+		{
+			name:   "NOT BETWEEN constant and field",
+			expr:   expression.NewNotBetween(field("x"), num(1), field("y")),
+			filter: "((((`t`.`x`) < 1) or ((`t`.`y`) < (`t`.`x`))) and ((`t`.`y`) is valued))",
+			dnf: "((((`t`.`x`) < 1) and ((`t`.`y`) is valued)) or " +
+				"(((`t`.`y`) < (`t`.`x`)) and ((`t`.`y`) is valued)))",
+		},
+		{
+			name: "NOT BETWEEN field bounds in OR",
+			expr: expression.NewOr(expression.NewNotBetween(field("x"), field("lo"), field("hi")), dxGT0()),
+			filter: "(((((`t`.`x`) < (`t`.`lo`)) or ((`t`.`hi`) < (`t`.`x`))) and ((`t`.`lo`) is valued) and " +
+				"((`t`.`hi`) is valued)) or (0 < ((`t`.`d`).`x`)))",
+			dnf: "((((`t`.`x`) < (`t`.`lo`)) and ((`t`.`lo`) is valued) and ((`t`.`hi`) is valued)) or " +
+				"(((`t`.`hi`) < (`t`.`x`)) and ((`t`.`lo`) is valued) and ((`t`.`hi`) is valued)) or " +
+				"(0 < ((`t`.`d`).`x`)))",
+		},
+		{
+			// the BETWEEN in place of NOT NOT is used as a condition, so it is rewritten
+			name: "NOT NOT BETWEEN parameters",
+			expr: expression.NewNot(expression.NewNotBetween(field("x"), algebra.NewNamedParameter("lo"),
+				algebra.NewNamedParameter("hi"))),
+			filter: "(($lo <= (`t`.`x`)) and ((`t`.`x`) <= $hi))",
+		},
+		{
+			// kept under IS NULL, where its value is used
+			name: "NOT BETWEEN parameters under IS NULL",
+			expr: expression.NewIsNull(expression.NewNotBetween(field("x"), algebra.NewNamedParameter("lo"),
+				algebra.NewNamedParameter("hi"))),
+			filter: "((not ((`t`.`x`) between $lo and $hi)) is null)",
+		},
+		{
+			name:   "NULL BETWEEN under IS NULL",
+			expr:   expression.NewIsNull(expression.NewBetween(expression.NULL_EXPR, num(3), field("a"))),
+			filter: "((null between 3 and (`t`.`a`)) is null)",
+		},
+		{
+			name:   "BETWEEN under IS MISSING",
+			expr:   expression.NewIsMissing(btw()),
+			filter: "((0 between 3 and (`t`.`a`)) is missing)",
+		},
+		{
+			name:   "BETWEEN = FALSE",
+			expr:   expression.NewEq(btw(), expression.FALSE_EXPR),
+			filter: "((0 between 3 and (`t`.`a`)) = false)",
+		},
+		{
+			name:   "NOT of BETWEEN IS NOT MISSING",
+			expr:   expression.NewNot(expression.NewIsNotMissing(btw())),
+			filter: "((0 between 3 and (`t`.`a`)) is missing)",
+		},
+		{
+			// the LT put in place of the NOT has the BETWEEN as an operand
+			name:   "NOT of BETWEEN <= field",
+			expr:   expression.NewNot(expression.NewLE(btw(), field("b"))),
+			filter: "((`t`.`b`) < (0 between 3 and (`t`.`a`)))",
+		},
+		{
+			name: "NOT of AND under IS NULL",
+			expr: expression.NewIsNull(expression.NewNot(expression.NewAnd(btw(), bEQ1()))),
+			filter: "(((not (0 between 3 and (`t`.`a`))) or ((`t`.`b`) < 1) or (1 < (`t`.`b`))) " +
+				"is null)",
+		},
+		{
+			name:   "NULL AND under IS NULL",
+			expr:   expression.NewIsNull(expression.NewAnd(expression.NULL_EXPR, bEQ1())),
+			filter: "((null and ((`t`.`b`) = 1)) is null)",
+		},
+		{
+			name:   "NULL OR under IS NULL",
+			expr:   expression.NewIsNull(expression.NewOr(expression.NULL_EXPR, bEQ1())),
+			filter: "((null or ((`t`.`b`) = 1)) is null)",
+		},
+		{
+			// FALSE AND x is FALSE for any x
+			name:   "FALSE AND under IS NULL",
+			expr:   expression.NewIsNull(expression.NewAnd(expression.FALSE_EXPR, bEQ1())),
+			filter: "(false is null)",
+		},
+		{
+			// TRUE OR x is TRUE for any x
+			name:   "TRUE OR under IS NULL",
+			expr:   expression.NewIsNull(expression.NewOr(expression.TRUE_EXPR, bEQ1())),
+			filter: "(true is null)",
+		},
+		{
+			name:   "NULL AND as condition",
+			expr:   expression.NewAnd(expression.NULL_EXPR, bEQ1()),
+			filter: "false",
+		},
+		{
+			// MB-76029: the NULL term is not folded to FALSE under NOT
+			name: "NOT of AND with comparison with NULL",
+			expr: expression.NewNot(expression.NewAnd(expression.NewEq(field("a"), num(2)),
+				expression.NewEq(field("b"), expression.NULL_EXPR))),
+			filter: "(((`t`.`a`) < 2) or (2 < (`t`.`a`)))",
+		},
+		{
+			name: "NOT of AND with NULL under IS NULL",
+			expr: expression.NewIsNull(expression.NewNot(expression.NewAnd(expression.NewEq(field("a"), num(2)),
+				expression.NULL_EXPR))),
+			filter: "((((`t`.`a`) < 2) or (2 < (`t`.`a`)) or (not null)) is null)",
+		},
+		{
+			name:   "NULL OR as condition",
+			expr:   expression.NewOr(expression.NULL_EXPR, bEQ1()),
+			filter: "((`t`.`b`) = 1)",
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			filter, err := NewDNF(c.expr.Copy(), true, false).Map(c.expr.Copy())
+			if err != nil {
+				t.Fatalf("filter pass: %v", err)
+			}
+			if s := filter.String(); s != c.filter {
+				t.Errorf("filter pass:\n got %s\nwant %s", s, c.filter)
+			}
+
+			dnf, err := NewDNF(filter.Copy(), true, true).Map(filter.Copy())
+			if err != nil {
+				t.Fatalf("DNF pass: %v", err)
+			}
+			want := c.dnf
+			if want == "" {
+				want = c.filter
+			}
+			if s := dnf.String(); s != want {
+				t.Errorf("DNF pass:\n got %s\nwant %s", s, want)
+			}
+		})
+	}
+}
+
+// MB-76034: an AND (or OR) is folded as a condition, a NULL or MISSING constant term taken as
+// FALSE, only where it is used directly as one. Under IS [NOT] VALUED, IS NULL, NOT or a
+// comparison its value is used, and NULL is not FALSE: ((t.c = NULL) AND TRUE) IS NOT VALUED
+// is TRUE, but was folded to (false is not valued). The predicate after each pass must give
+// the same result as before on every document.
+func TestDNFConstantUnderValue(t *testing.T) {
+	cEqNull := func() expression.Expression { return expression.NewEq(field("c"), expression.NULL_EXPR) }
+	aEq1 := func() expression.Expression { return expression.NewEq(field("a"), num(1)) }
+
+	cases := []struct {
+		name   string
+		expr   func() expression.Expression
+		filter string // after the filter pass, if not ""
+	}{
+		{"AND under IS NOT VALUED", func() expression.Expression {
+			return expression.NewIsNotValued(expression.NewAnd(cEqNull(), expression.TRUE_EXPR))
+		}, ""},
+		{"AND under IS NULL", func() expression.Expression {
+			return expression.NewIsNull(expression.NewAnd(aEq1(), expression.NULL_EXPR))
+		}, ""},
+		{"OR under IS NULL", func() expression.Expression {
+			return expression.NewIsNull(expression.NewOr(aEq1(), expression.NULL_EXPR))
+		}, ""},
+		{"OR with NULL comparison under IS NOT VALUED", func() expression.Expression {
+			return expression.NewIsNotValued(expression.NewOr(cEqNull(), expression.FALSE_EXPR))
+		}, ""},
+		{"AND compared with FALSE", func() expression.Expression {
+			return expression.NewEq(expression.NewAnd(aEq1(), expression.NULL_EXPR), expression.FALSE_EXPR)
+		}, ""},
+		{"NOT of AND", func() expression.Expression {
+			return expression.NewNot(expression.NewAnd(aEq1(), cEqNull()))
+		}, ""},
+		{"NOT of OR", func() expression.Expression {
+			return expression.NewNot(expression.NewOr(aEq1(), expression.NULL_EXPR))
+		}, ""},
+		{"AND as a condition", func() expression.Expression {
+			return expression.NewAnd(aEq1(), expression.NULL_EXPR)
+		}, "false"},
+		{"OR as a condition", func() expression.Expression {
+			return expression.NewOr(aEq1(), expression.NULL_EXPR)
+		}, "((`t`.`a`) = 1)"},
+		{"NOT of AND as a condition", func() expression.Expression {
+			return expression.NewAnd(expression.NewNot(expression.NewAnd(aEq1(), expression.NULL_EXPR)), aEq1())
+		}, ""},
+	}
+
+	docs := []map[string]any{{"a": 1}, {"a": 2}, {"a": 1, "c": 1}, {}, {"a": nil}, {"a": 1, "c": nil}}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			filter, err := NewDNF(c.expr(), true, false).Map(c.expr())
+			if err != nil {
+				t.Fatalf("filter pass: %v", err)
+			}
+			if c.filter != "" && filter.String() != c.filter {
+				t.Errorf("filter pass:\n got %s\nwant %s", filter, c.filter)
+			}
+			dnf, err := NewDNF(filter.Copy(), true, true).Map(filter.Copy())
+			if err != nil {
+				t.Fatalf("DNF pass: %v", err)
+			}
+
+			for _, pass := range []struct {
+				name string
+				expr expression.Expression
+			}{{"filter", filter}, {"DNF", dnf}} {
+				for _, doc := range docs {
+					item := value.NewValue(map[string]any{"t": doc})
+					want, err := c.expr().Evaluate(item, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					got, err := pass.expr.Evaluate(item, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got.Truth() != want.Truth() {
+						t.Errorf("%s pass: %s on %v: got %v, want %v", pass.name, pass.expr, item, got, want)
+					}
+				}
+			}
+		})
+	}
+}

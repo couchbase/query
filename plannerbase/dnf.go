@@ -13,6 +13,7 @@ import (
 
 	"github.com/couchbase/query/expression"
 	"github.com/couchbase/query/util"
+	"github.com/couchbase/query/value"
 )
 
 type DNF struct {
@@ -21,17 +22,84 @@ type DNF struct {
 	dnfTermCount int
 	like         bool
 	doDNF        bool
+	cond         bool // the expression visited is used directly as a condition
+	condChildren bool // the children mapped are used directly as conditions
 }
 
 func NewDNF(expr expression.Expression, like bool, doDNF bool) *DNF {
 	rv := &DNF{
-		expr:  expr,
-		like:  like,
-		doDNF: doDNF,
+		expr:         expr,
+		like:         like,
+		doDNF:        doDNF,
+		condChildren: true, // the expression DNF is applied to
 	}
 
 	rv.SetMapper(rv)
 	return rv
+}
+
+/*
+Map is called for the expression DNF is applied to, which is used as a condition, and
+through MapChildren() for every child. A child is used directly as a condition only if
+it is an operand of AND or OR used directly as one. Elsewhere its value is used, and not
+only whether it is TRUE, so a transformation that only keeps whether it is TRUE is not
+applied there. That includes the operand of NOT: NOT NULL is NULL, but NOT FALSE is
+TRUE. It also includes e.g. IS NULL, IS MISSING or = FALSE.
+*/
+func (this *DNF) Map(expr expression.Expression) (expression.Expression, error) {
+	cond, condChildren := this.cond, this.condChildren
+	defer func() { this.cond, this.condChildren = cond, condChildren }()
+
+	this.cond = condChildren
+	this.condChildren = this.cond && isLogical(expr)
+	return this.MapperBase.Map(expr)
+}
+
+func isLogical(expr expression.Expression) bool {
+	switch expr.(type) {
+	case *expression.And, *expression.Or:
+		return true
+	}
+	return false
+}
+
+// set condChildren, and return the function that restores it
+func (this *DNF) setCondChildren(condChildren bool) func() {
+	prev := this.condChildren
+	this.condChildren = condChildren
+	return func() { this.condChildren = prev }
+}
+
+// map the children of exp, put in place of the expression visited
+func (this *DNF) mapChildren(exp expression.Expression) error {
+	defer this.setCondChildren(this.cond && isLogical(exp))()
+	return exp.MapChildren(this)
+}
+
+// tell whether expr is the constant TRUE
+func isTrue(expr expression.Expression) bool {
+	v := expr.Value()
+	return v != nil && v.Type() == value.BOOLEAN && v.Truth()
+}
+
+// tell whether expr is a constant other than NULL or MISSING
+func isValued(expr expression.Expression) bool {
+	v := expr.Value()
+	return v != nil && v.Type() > value.NULL
+}
+
+func (this *DNF) flattenAnd(expr *expression.And) (*expression.And, bool) {
+	if this.cond {
+		return expression.FlattenAnd(expr)
+	}
+	return expression.FlattenAndValue(expr)
+}
+
+func (this *DNF) flattenOr(expr *expression.Or) (*expression.Or, bool) {
+	if this.cond {
+		return expression.FlattenOr(expr)
+	}
+	return expression.FlattenOrValue(expr)
 }
 
 func (this *DNF) VisitBetween(expr *expression.Between) (any, error) {
@@ -46,6 +114,40 @@ func (this *DNF) VisitBetween(expr *expression.Between) (any, error) {
 	exp1.SetExprFlag(expression.EXPR_DERIVED_RANGE1)
 	exp2.SetExprFlag(expression.EXPR_DERIVED_RANGE2)
 	exp.SetExprFlag(expression.EXPR_DERIVED_RANGE)
+
+	// BETWEEN is not the same as GE AND LE when a bound is NULL or MISSING: e.g.
+	// 0 BETWEEN 3 AND MISSING is MISSING, but (0 >= 3) AND (0 <= MISSING) is FALSE.
+	// That makes no difference where it is used directly as a condition. Elsewhere
+	// (e.g. under NOT) rewrite it only where it is the same:
+	//   - if GE or LE is TRUE: TRUE AND x is x for any x
+	//   - if both bounds are constants other than NULL or MISSING: then GE and LE are
+	//     both NULL or MISSING when the first operand is
+	if !this.cond {
+		if isTrue(exp1) {
+			return exp2, nil
+		} else if isTrue(exp2) {
+			return exp1, nil
+		} else if !isValued(expr.Second()) || !isValued(expr.Third()) {
+			return expr, nil
+		}
+	}
+
+	// MB-76035: fold a constant bound (e.g. 0 BETWEEN 3 AND t.a) right away, otherwise
+	// the filter keeps an always-false/true term that only a later DNF pass removes.
+	// Only fold a boolean: FALSE AND x is FALSE and TRUE AND x is x for any x, but
+	// NULL or MISSING AND x is not FALSE (e.g. under NOT)
+	if v := exp1.Value(); v != nil && v.Type() == value.BOOLEAN {
+		if !v.Truth() {
+			return expression.FALSE_EXPR, nil
+		}
+		return exp2, nil
+	}
+	if v := exp2.Value(); v != nil && v.Type() == value.BOOLEAN {
+		if !v.Truth() {
+			return expression.FALSE_EXPR, nil
+		}
+		return exp1, nil
+	}
 
 	return exp, nil
 }
@@ -66,7 +168,7 @@ Also flatten and apply constant folding.
 func (this *DNF) VisitAnd(expr *expression.And) (any, error) {
 	// Flatten nested ANDs
 	var truth bool
-	expr, truth = expression.FlattenAnd(expr)
+	expr, truth = this.flattenAnd(expr)
 	if !truth {
 		return expression.FALSE_EXPR, nil
 	}
@@ -76,8 +178,11 @@ func (this *DNF) VisitAnd(expr *expression.And) (any, error) {
 		return nil, err
 	}
 
-	// Flatten nested ANDs
-	expr, _ = expression.FlattenAnd(expr)
+	// Flatten nested ANDs, and fold a term that became FALSE (e.g. 0 BETWEEN 3 AND t.a)
+	expr, truth = this.flattenAnd(expr)
+	if !truth {
+		return expression.FALSE_EXPR, nil
+	}
 
 	switch len(expr.Operands()) {
 	case 0:
@@ -100,7 +205,7 @@ Flatten and apply constant folding.
 func (this *DNF) VisitOr(expr *expression.Or) (any, error) {
 	// Flatten nested ORs
 	var truth bool
-	expr, truth = expression.FlattenOr(expr)
+	expr, truth = this.flattenOr(expr)
 	if truth {
 		return expression.TRUE_EXPR, nil
 	}
@@ -110,8 +215,11 @@ func (this *DNF) VisitOr(expr *expression.Or) (any, error) {
 		return nil, err
 	}
 
-	// Flatten nested ORs
-	expr, _ = expression.FlattenOr(expr)
+	// Flatten nested ORs, and fold a term that became TRUE
+	expr, truth = this.flattenOr(expr)
+	if truth {
+		return expression.TRUE_EXPR, nil
+	}
 
 	switch len(expr.Operands()) {
 	case 0:
@@ -132,10 +240,24 @@ func (this *DNF) VisitNot(expr *expression.Not) (any, error) {
 		return nil, err
 	}
 
+	// fold NOT of a boolean constant, e.g. from NOT (0 BETWEEN 3 AND t.a)
+	if v := expr.Operand().Value(); v != nil && v.Type() == value.BOOLEAN {
+		if v.Truth() {
+			return expression.FALSE_EXPR, nil
+		}
+		return expression.TRUE_EXPR, nil
+	}
+
 	var exp expression.Expression = expr
 
 	switch operand := expr.Operand().(type) {
 	case *expression.Not:
+		// the operand is in place of the NOT, and is used as a condition if the NOT is
+		// used as one: map it again as one, e.g. to rewrite a BETWEEN
+		if this.cond {
+			defer this.setCondChildren(true)()
+			return this.Map(operand.Operand())
+		}
 		return operand.Operand(), nil
 	case *expression.IsNull:
 		return expression.NewIsNotNull(operand.Operand()), nil
@@ -155,6 +277,9 @@ func (this *DNF) VisitNot(expr *expression.Not) (any, error) {
 			operands[i] = expression.NewNot(op)
 		}
 
+		// the OR is in place of the NOT, so its operands are used as conditions if
+		// the NOT is used as one
+		defer this.setCondChildren(this.cond)()
 		or := expression.NewOr(operands...)
 		return this.VisitOr(or)
 	case *expression.Or:
@@ -163,7 +288,23 @@ func (this *DNF) VisitNot(expr *expression.Not) (any, error) {
 			operands[i] = expression.NewNot(op)
 		}
 
+		// as for the OR above
+		defer this.setCondChildren(this.cond)()
 		and := expression.NewAnd(operands...)
+		return this.VisitAnd(and)
+	case *expression.Between:
+		// the BETWEEN is kept (see VisitBetween) when a bound is not a constant other
+		// than NULL or MISSING, e.g. a parameter or a field. Used as a condition, NOT
+		// BETWEEN is TRUE exactly when both bounds are valued and the first operand is
+		// below or above them, which keeps the index ranges of the first operand
+		if !this.cond {
+			return expr, nil
+		}
+
+		first, low, high := operand.First(), operand.Second(), operand.Third()
+		or := expression.NewOr(expression.NewLT(first, low), expression.NewLT(high, first))
+		defer this.setCondChildren(this.cond)()
+		and := expression.NewAnd(or, expression.NewIsValued(low), expression.NewIsValued(high))
 		return this.VisitAnd(and)
 	case *expression.In:
 		second := operand.Second()
@@ -185,7 +326,7 @@ func (this *DNF) VisitNot(expr *expression.Not) (any, error) {
 		return expr, nil
 	}
 
-	return exp, exp.MapChildren(this)
+	return exp, this.mapChildren(exp)
 }
 
 /*

@@ -9,10 +9,15 @@
 package planner
 
 import (
+	"slices"
+
 	"github.com/couchbase/query/expression"
 	base "github.com/couchbase/query/plannerbase"
 	"github.com/couchbase/query/util"
 )
+
+// the span limit of an OR; a variable so that a test can lower it
+var orSpanFanout = util.FullSpanFanout
 
 func (this *sarg) VisitOr(pred *expression.Or) (any, error) {
 	if base.SubsetOf(pred, this.key) {
@@ -30,6 +35,7 @@ func (this *sarg) VisitOr(pred *expression.Or) (any, error) {
 	exactFullSpan := false
 	valuedSpan := false
 	exactValuedSpan := false
+	skippedMissing := false
 	size := 0
 
 	for _, child := range pred.Operands() {
@@ -65,8 +71,10 @@ func (this *sarg) VisitOr(pred *expression.Or) (any, error) {
 		}
 
 		size += cspans.Size()
-		if size > util.FullSpanFanout(this.isInclude) {
+		if size > orSpanFanout(this.isInclude) {
+			// the spans of this arm are not kept: only the full or whole span covers them
 			fullSpan = true
+			skippedMissing = skippedMissing || spansIncludeMissing(cspans)
 			continue
 		}
 
@@ -79,9 +87,15 @@ func (this *sarg) VisitOr(pred *expression.Or) (any, error) {
 		s := _WHOLE_SPANS.Copy()
 		s.SetExact(false)
 		return s, nil
-	} else if (nullSpan && exactValuedSpan) || exactFullSpan {
+	} else if fullSpan && (skippedMissing || includesMissing(spans)) && size > orSpanFanout(this.isInclude) {
+		// MB-76033: past the span limit, a span that includes MISSING is not covered by the
+		// full span, and the union of the spans kept would lose the arms that were skipped
+		s := _WHOLE_SPANS.Copy()
+		s.SetExact(false)
+		return s, nil
+	} else if ((nullSpan && exactValuedSpan) || exactFullSpan) && !includesMissing(spans) {
 		return _EXACT_FULL_SPANS, nil
-	} else if (nullSpan && valuedSpan) || fullSpan {
+	} else if ((nullSpan && valuedSpan) || fullSpan) && !includesMissing(spans) {
 		return _FULL_SPANS, nil
 	} else if emptySpan && len(spans) == 0 {
 		return _EMPTY_SPANS, nil
@@ -89,4 +103,10 @@ func (this *sarg) VisitOr(pred *expression.Or) (any, error) {
 
 	rv := NewUnionSpans(spans...)
 	return rv.Streamline(), nil
+}
+
+// MB-76033: a full span starts at NULL, so it does not cover a span that includes MISSING
+// (on an index key with INCLUDE MISSING): leave it to UnionSpans.Streamline() then
+func includesMissing(spans []SargSpans) bool {
+	return slices.ContainsFunc(spans, spansIncludeMissing)
 }

@@ -251,12 +251,27 @@ func (this *subset) visitDefault(expr expression.Expression) (bool, error) {
 		return expr.PropagatesMissing() &&
 			expr.DependsOn(expr2.Operand()), nil
 	case *expression.IsNotNull:
-		return expr.PropagatesNull() &&
+		return notTrueForNull(expr) &&
 			expr.DependsOn(expr2.Operand()), nil
 	case *expression.IsValued:
-		return expr.PropagatesNull() &&
+		return notTrueForNull(expr) &&
 			expr.DependsOn(expr2.Operand()), nil
 	}
 
 	return false, nil
+}
+
+/*
+Whether expr can't be TRUE when an operand is NULL. IN and WITHIN don't propagate NULL when
+their second operand may be an empty collection (NULL IN [] is FALSE, MB-76036), but are not
+TRUE then either.
+*/
+func notTrueForNull(expr expression.Expression) bool {
+	switch expr := expr.(type) {
+	case *expression.In:
+		return expr.BinaryFunctionBase.PropagatesNull()
+	case *expression.Within:
+		return expr.BinaryFunctionBase.PropagatesNull()
+	}
+	return expr.PropagatesNull()
 }
