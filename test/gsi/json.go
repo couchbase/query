@@ -13,6 +13,7 @@ import (
 	go_er "errors"
 	"fmt"
 	"io/ioutil"
+	"maps"
 	go_http "net/http"
 	"os"
 	"path/filepath"
@@ -336,6 +337,12 @@ var _TEST_ADMIN_USER = map[string]string{
 	"testAdmin": "testAdminpass",
 }
 
+// TestAdminUser returns the full admin credentials as a new map, so a caller
+// cannot change the credentials other tests use.
+func TestAdminUser() map[string]string {
+	return maps.Clone(_TEST_ADMIN_USER)
+}
+
 /*
 This method is used to execute the N1QL query represented by
 the input argument (q) string using the NewBaseRequest method
@@ -347,8 +354,8 @@ func Run(mockServer *MockServer, queryParams map[string]interface{}, q, namespac
 }
 
 func RunPrepared(mockServer *MockServer, queryParams map[string]interface{}, q, namespace string, namedArgs map[string]value.Value,
-	positionalArgs value.Values) *RunResult {
-	return run(mockServer, queryParams, q, namespace, namedArgs, positionalArgs, nil, true)
+	positionalArgs value.Values, userArgs map[string]string) *RunResult {
+	return run(mockServer, queryParams, q, namespace, namedArgs, positionalArgs, userArgs, true)
 }
 
 func run(mockServer *MockServer, queryParams map[string]interface{}, q, namespace string, namedArgs map[string]value.Value,
@@ -382,7 +389,7 @@ func run(mockServer *MockServer, queryParams map[string]interface{}, q, namespac
 	server.NewBaseRequest(&query.BaseRequest)
 
 	if prepare {
-		prepared, err := PrepareStmt(mockServer, queryParams, namespace, q)
+		prepared, err := PrepareStmt(mockServer, queryParams, namespace, q, userArgs)
 		if err != nil {
 			return &RunResult{nil, nil, err, -1, false, false, "", nil, nil}
 		}
@@ -791,7 +798,7 @@ func FtestCaseFile(fname string, prepared, explain bool, qc *MockServer, namespa
 		}
 
 		if explain {
-			errstring = checkExplain(qc, queryParams, namespace, statements, c, ordered, namedArgs, positionalArgs, fname, i, b)
+			errstring = checkExplain(qc, queryParams, namespace, statements, c, ordered, namedArgs, positionalArgs, userArgs, fname, i, b)
 			if errstring != nil {
 				return
 			}
@@ -812,7 +819,7 @@ func FtestCaseFile(fname string, prepared, explain bool, qc *MockServer, namespa
 		// no index, test infrastructure can't handle this.
 		var rr *RunResult
 		if prepared && errCodeExpected != 4000 {
-			rr = RunPrepared(qc, queryParams, statements, namespace, namedArgs, positionalArgs)
+			rr = RunPrepared(qc, queryParams, statements, namespace, namedArgs, positionalArgs, userArgs)
 		} else {
 			rr = Run(qc, queryParams, statements, namespace, namedArgs, positionalArgs, userArgs)
 		}
@@ -1093,7 +1100,7 @@ func findIndex(content []byte, index int) string {
 }
 
 func checkExplain(qc *MockServer, queryParams map[string]interface{}, namespace string, statement string, c map[string]interface{},
-	ordered bool, namedArgs map[string]value.Value, positionalArgs value.Values, fname string, i int,
+	ordered bool, namedArgs map[string]value.Value, positionalArgs value.Values, userArgs map[string]string, fname string, i int,
 	content []byte) (errstring error) {
 
 	var ev map[string]interface{}
@@ -1146,7 +1153,7 @@ func checkExplain(qc *MockServer, queryParams map[string]interface{}, namespace 
 	}
 
 	explainStmt := "EXPLAIN " + statement
-	rr := Run(qc, queryParams, explainStmt, namespace, namedArgs, positionalArgs, nil)
+	rr := Run(qc, queryParams, explainStmt, namespace, namedArgs, positionalArgs, userArgs)
 	if rr.Err != nil {
 		return go_er.New(fmt.Sprintf("(%v) error actual: code - %d, msg - %s\n"+
 			"      file: %v\n     index: %v%s", explainStmt, rr.Err.Code(), rr.Err.Error(), fname, i, findIndex(content, i)))
@@ -1171,7 +1178,8 @@ func checkExplain(qc *MockServer, queryParams map[string]interface{}, namespace 
 	return
 }
 
-func PrepareStmt(qc *MockServer, queryParams map[string]interface{}, namespace, statement string) (*plan.Prepared, errors.Error) {
+func PrepareStmt(qc *MockServer, queryParams map[string]interface{}, namespace, statement string,
+	userArgs map[string]string) (*plan.Prepared, errors.Error) {
 
 	feat_ctrl := util.GetN1qlFeatureControl()
 	if !util.IsFeatureEnabled(feat_ctrl, util.N1QL_ENCODED_PLAN) {
@@ -1184,7 +1192,7 @@ func PrepareStmt(qc *MockServer, queryParams map[string]interface{}, namespace, 
 		queryContext, _ = s.(string)
 	}
 	prepareStmt := "PREPARE " + statement
-	rr := Run(qc, queryParams, prepareStmt, namespace, nil, nil, nil)
+	rr := Run(qc, queryParams, prepareStmt, namespace, nil, nil, userArgs)
 	if rr.Err != nil {
 		return nil, rr.Err
 	}

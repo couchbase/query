@@ -65,6 +65,7 @@ func TestAiCompute(t *testing.T) {
 	// Exercises the full HTTP execution path using an in-process mock server.
 	testAiComputeSuccess(qc, t)
 	testAiComputeMockErrors(qc, t)
+	testAiComputeNoExternalAccess(qc, t)
 
 	rr := runStmt(qc, "DELETE FROM orders WHERE test_id IN [\"ai_compute\", \"ai_rerank\"]")
 	if rr.Err != nil {
@@ -186,7 +187,7 @@ func testAiComputeSuccess(qc *gsi.MockServer, t *testing.T) {
 			`FROM orders AS d WHERE d.test_id = 'ai_rerank'`,
 		rerankURL,
 	)
-	checkRows("AI_RERANK literal", runStmt(qc, aiRerankQ), 6)
+	checkRows("AI_RERANK literal", runAdminStmt(qc, aiRerankQ), 6)
 
 	// --- AI_COMPUTE with action:'rerank' success (literal config) -----------
 	// Exercises the two-hop code path: ai_compute → aiEvaluate → aiRerankEvaluate.
@@ -197,7 +198,7 @@ func testAiComputeSuccess(qc *gsi.MockServer, t *testing.T) {
 			`FROM orders AS d WHERE d.test_id = 'ai_compute'`,
 		rerankURL,
 	)
-	checkRows("AI_COMPUTE literal", runStmt(qc, aiComputeQ), 6)
+	checkRows("AI_COMPUTE literal", runAdminStmt(qc, aiComputeQ), 6)
 
 	// --- Named parameter success tests ---------------------------------------
 	// In practice, users pass the config as a named parameter ($cfg) rather than
@@ -219,7 +220,7 @@ func testAiComputeSuccess(qc *gsi.MockServer, t *testing.T) {
 			"query": value.NewValue("database technology"),
 			"cfg":   value.NewValue(map[string]interface{}{"uri": rerankURL}),
 		},
-		nil, nil)
+		nil, gsi.TestAdminUser())
 	checkRows("AI_RERANK named-param $cfg", aiRerankNamedRR, 6)
 
 	// AI_COMPUTE with named $cfg (uri and action in config) and $query as third arg
@@ -234,7 +235,7 @@ func testAiComputeSuccess(qc *gsi.MockServer, t *testing.T) {
 			}),
 			"query": value.NewValue("database technology"),
 		},
-		nil, nil)
+		nil, gsi.TestAdminUser())
 	checkRows("AI_COMPUTE named-param $cfg", aiComputeNamedRR, 6)
 
 	// --- NULL / MISSING document handling -----------------------------------
@@ -263,7 +264,7 @@ func testAiComputeSuccess(qc *gsi.MockServer, t *testing.T) {
 			`FROM orders AS d WHERE d.test_id = 'ai_null_test'`,
 		rerankURL,
 	)
-	checkRows("AI_RERANK NULL/MISSING docs", runStmt(qc, aiRerankNullQ), 3)
+	checkRows("AI_RERANK NULL/MISSING docs", runAdminStmt(qc, aiRerankNullQ), 3)
 
 	// Clean up the null-test documents so they don't interfere with other tests.
 	if rr := runStmt(qc, `DELETE FROM orders WHERE test_id = 'ai_null_test'`); rr.Err != nil {
@@ -283,7 +284,7 @@ func testAiComputeSuccess(qc *gsi.MockServer, t *testing.T) {
 			`FROM orders AS d WHERE d.test_id = 'this_test_id_does_not_exist'`,
 		rerankURL,
 	)
-	rrEmpty := runStmt(qc, aiRerankEmptyQ)
+	rrEmpty := runAdminStmt(qc, aiRerankEmptyQ)
 	if rrEmpty.Err != nil {
 		t.Fatalf("AI_RERANK empty WHERE: unexpected error: %v", rrEmpty.Err)
 	}
@@ -323,7 +324,7 @@ func testAiComputeMockErrors(qc *gsi.MockServer, t *testing.T) {
 			`FROM orders AS d WHERE d.test_id = 'ai_rerank'`,
 		oobServer.URL+"/rerank",
 	)
-	rrOob := runStmt(qc, oobQ)
+	rrOob := runAdminStmt(qc, oobQ)
 	if rrOob.Err == nil {
 		t.Errorf("AI_RERANK out-of-bounds index: expected an error, got none")
 	}
@@ -344,7 +345,7 @@ func testAiComputeMockErrors(qc *gsi.MockServer, t *testing.T) {
 			`FROM orders AS d WHERE d.test_id = 'ai_rerank'`,
 		badJSONServer.URL+"/rerank",
 	)
-	rrBad := runStmt(qc, badJSONQ)
+	rrBad := runAdminStmt(qc, badJSONQ)
 	if rrBad.Err == nil {
 		t.Errorf("AI_RERANK malformed JSON response: expected an error, got none")
 	}
@@ -377,7 +378,7 @@ func testAiComputeMockErrors(qc *gsi.MockServer, t *testing.T) {
 			`FROM orders AS d WHERE d.test_id = 'ai_rerank'`,
 		missingScoreServer.URL+"/rerank",
 	)
-	rrMissing := runStmt(qc, missingScoreQ)
+	rrMissing := runAdminStmt(qc, missingScoreQ)
 	if rrMissing.Err == nil {
 		t.Errorf("AI_RERANK missing relevance_score: expected an error, got none")
 	}
@@ -412,7 +413,7 @@ func testAiComputeMockErrors(qc *gsi.MockServer, t *testing.T) {
 			`FROM orders AS d WHERE d.test_id = 'ai_rerank'`,
 		partialServer.URL+"/rerank",
 	)
-	rrPartial := runStmt(qc, partialQ)
+	rrPartial := runAdminStmt(qc, partialQ)
 	if rrPartial.Err != nil {
 		t.Errorf("AI_RERANK partial response: expected no error (unmapped positions should be null), got: %v", rrPartial.Err)
 	}
@@ -465,7 +466,7 @@ func testAiComputeMockErrors(qc *gsi.MockServer, t *testing.T) {
 			`FROM orders AS d WHERE d.test_id = 'ai_rerank'`,
 		dataKeyServer.URL+"/rerank",
 	)
-	rrDataKey := runStmt(qc, dataKeyQ)
+	rrDataKey := runAdminStmt(qc, dataKeyQ)
 	if rrDataKey.Err != nil {
 		t.Errorf("AI_RERANK 'data' key response: unexpected error: %v", rrDataKey.Err)
 	}
@@ -503,7 +504,7 @@ func testAiComputeMockErrors(qc *gsi.MockServer, t *testing.T) {
 			`FROM orders AS d WHERE d.test_id = 'ai_rerank'`,
 		noKeyServer.URL+"/rerank",
 	)
-	rrNoKey := runStmt(qc, noKeyQ)
+	rrNoKey := runAdminStmt(qc, noKeyQ)
 	if rrNoKey.Err == nil {
 		t.Errorf("AI_RERANK missing results/data key: expected an error about unexpected API response format, got none")
 	}
@@ -530,7 +531,7 @@ func testAiComputeMockErrors(qc *gsi.MockServer, t *testing.T) {
 			`FROM orders AS d WHERE d.test_id = 'ai_rerank'`,
 		nonObjServer.URL+"/rerank",
 	)
-	rrNonObj := runStmt(qc, nonObjQ)
+	rrNonObj := runAdminStmt(qc, nonObjQ)
 	if rrNonObj.Err != nil {
 		t.Errorf("AI_RERANK non-object entry: expected no error, got: %v", rrNonObj.Err)
 	}
@@ -566,7 +567,7 @@ func testAiComputeMockErrors(qc *gsi.MockServer, t *testing.T) {
 			`FROM orders AS d WHERE d.test_id = 'ai_rerank'`,
 		strIdxServer.URL+"/rerank",
 	)
-	rrStrIdx := runStmt(qc, strIdxQ)
+	rrStrIdx := runAdminStmt(qc, strIdxQ)
 	if rrStrIdx.Err != nil {
 		t.Errorf("AI_RERANK string index: expected no error, got: %v", rrStrIdx.Err)
 	}
@@ -579,5 +580,30 @@ func testAiComputeMockErrors(qc *gsi.MockServer, t *testing.T) {
 	}
 	if !hasStrIdxWarn {
 		t.Errorf("AI_RERANK string index: expected a W_AI_RERANK_MALFORMED_RESPONSE warning, got none")
+	}
+}
+
+// testAiComputeNoExternalAccess checks that AI_RERANK and AI_COMPUTE are refused
+// for a user without QUERY_EXTERNAL_ACCESS (MB-76057).  runStmt runs as the bucket
+// owners, which do not have query_external_access, so the statement must fail the
+// privilege check before any request is sent to the URI.
+func testAiComputeNoExternalAccess(qc *gsi.MockServer, t *testing.T) {
+	t.Helper()
+
+	stmts := map[string]string{
+		"AI_RERANK": `SELECT AI_RERANK(d.text, {'uri':'http://localhost:9999/rerank'}, 'database technology') ` +
+			`OVER() AS score FROM orders AS d WHERE d.test_id = 'ai_rerank'`,
+		"AI_COMPUTE": `SELECT AI_COMPUTE(d.text, {'action':'rerank', 'uri':'http://localhost:9999/rerank'}, ` +
+			`'database technology') OVER() AS score FROM orders AS d WHERE d.test_id = 'ai_compute'`,
+	}
+	for name, q := range stmts {
+		rr := runStmt(qc, q)
+		if rr.Err == nil {
+			t.Errorf("%s without query_external_access: expected error %d, got none",
+				name, errors.E_DATASTORE_INSUFFICIENT_CREDENTIALS)
+		} else if rr.Err.Code() != errors.E_DATASTORE_INSUFFICIENT_CREDENTIALS {
+			t.Errorf("%s without query_external_access: expected error %d, got %d: %v",
+				name, errors.E_DATASTORE_INSUFFICIENT_CREDENTIALS, rr.Err.Code(), rr.Err)
+		}
 	}
 }

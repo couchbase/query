@@ -1,6 +1,7 @@
 [
     {
         "testcase": "AI_COMPUTE: EXPLAIN with PARTITION BY shows WindowAggregate operator",
+        "userArgs": { "testAdmin": "testAdminpass" },
         "ordered": false,
         "errorCode": 5340,
         "explain": {
@@ -16,6 +17,7 @@
     },
     {
         "testcase": "AI_COMPUTE: EXPLAIN without PARTITION BY shows WindowAggregate operator",
+        "userArgs": { "testAdmin": "testAdminpass" },
         "ordered": false,
         "errorCode": 5340,
         "explain": {
@@ -31,6 +33,7 @@
     },
     {
         "testcase": "AI_RERANK: EXPLAIN with PARTITION BY shows WindowAggregate operator",
+        "userArgs": { "testAdmin": "testAdminpass" },
         "ordered": false,
         "errorCode": 5340,
         "explain": {
@@ -46,6 +49,7 @@
     },
     {
         "testcase": "AI_RERANK: EXPLAIN without PARTITION BY shows WindowAggregate operator",
+        "userArgs": { "testAdmin": "testAdminpass" },
         "ordered": false,
         "errorCode": 5340,
         "explain": {
@@ -61,6 +65,7 @@
     },
     {
         "testcase": "AI_COMPUTE: EXPLAIN without model field is accepted (model is optional)",
+        "userArgs": { "testAdmin": "testAdminpass" },
         "ordered": false,
         "errorCode": 5340,
         "explain": {
@@ -76,6 +81,7 @@
     },
     {
         "testcase": "AI_RERANK: EXPLAIN without model field is accepted (model is optional)",
+        "userArgs": { "testAdmin": "testAdminpass" },
         "ordered": false,
         "errorCode": 5340,
         "explain": {
