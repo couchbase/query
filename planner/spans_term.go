@@ -676,13 +676,69 @@ func streamline(cspans plan.Spans2) *TermSpans {
 	}
 
 	for _, span := range spans {
-		if span.EquivalentTo(_EXACT_FULL_SPAN) || span.EquivalentTo(_FULL_SPAN) ||
-			span.EquivalentTo(_WHOLE_SPAN) {
+		if span.EquivalentTo(_WHOLE_SPAN) {
 			return NewTermSpans(span)
 		}
 	}
 
+	for _, span := range spans {
+		if span.EquivalentTo(_EXACT_FULL_SPAN) || span.EquivalentTo(_FULL_SPAN) {
+			// MB-76033: a full span starts at NULL, so it covers every other span except
+			// one that includes MISSING (on an index key with INCLUDE MISSING)
+			rv := plan.Spans2{span}
+			for _, other := range spans {
+				if other != span && spanIncludesMissing(other) {
+					rv = append(rv, other)
+				}
+			}
+			return NewTermSpans(rv...)
+		}
+	}
+
 	return NewTermSpans(spans...)
+}
+
+/*
+Whether the span can include an index entry whose leading key is MISSING, which only an
+index key with INCLUDE MISSING has: its leading range has no low bound, or a MISSING one.
+This looks at the span, not at the index: on an index key without INCLUDE MISSING, such a
+span kept next to a full span is redundant but correct. A low bound that is not a constant
+($1, a join key) has the type JSON, so the span does not include MISSING, as no comparison
+with MISSING is true.
+*/
+func spanIncludesMissing(span *plan.Span2) bool {
+	if len(span.Ranges) == 0 {
+		return true
+	}
+	low := span.Ranges[0].Low
+	return low == nil || low.Type() < value.NULL
+}
+
+func spansIncludeMissing(sspans SargSpans) bool {
+	switch sspans := sspans.(type) {
+	case *TermSpans:
+		for _, span := range sspans.spans {
+			if spanIncludesMissing(span) {
+				return true
+			}
+		}
+		return false
+	case *UnionSpans:
+		for _, s := range sspans.spans {
+			if spansIncludeMissing(s) {
+				return true
+			}
+		}
+		return false
+	case *IntersectSpans:
+		for _, s := range sspans.spans {
+			if !spansIncludeMissing(s) {
+				return false
+			}
+		}
+		return true
+	}
+	return true
 }
 
 func checkSpecialSpan(span *plan.Span2) {

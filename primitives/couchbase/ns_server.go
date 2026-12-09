@@ -1682,8 +1682,8 @@ func (b *Bucket) refresh(preserveConnections bool) error {
 				continue
 			}
 
-			// if we find a temporary pool, save it
-			if len(b.tempServers) > i && b.tempServers[i] == hostport {
+			// if we find a temporary pool, save it; one that couldn't be made is nil, and a new pool is made instead
+			if len(b.tempServers) > i && b.tempServers[i] == hostport && b.tempConnPools[i] != nil {
 				newcps[i] = b.tempConnPools[i]
 				b.tempServers[i] = ""
 				b.tempConnPools[i] = nil

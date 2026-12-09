@@ -161,6 +161,35 @@ func (this *In) Evaluate(item value.Value, context Context) (value.Value, error)
 }
 
 /*
+NULL IN [] is FALSE, not NULL (see Evaluate()), so IN propagates NULL only if its second
+operand is a constant other than an empty array. Otherwise constant folding (Value()) turns
+NULL IN [] into NULL, and the planner treats NOT (x IN $arr) as NULL for a NULL x (MB-76036).
+
+Either way IN can't be TRUE for a NULL operand; see notTrueForNull() in plannerbase/subset.go.
+*/
+func (this *In) PropagatesNull() bool {
+	return !mayBeEmptyCollection(this.Second(), false) && this.BinaryFunctionBase.PropagatesNull()
+}
+
+/*
+Whether expr may evaluate to an empty array, or (if objects) an empty object: true unless
+expr is a constant that is not.
+*/
+func mayBeEmptyCollection(expr Expression, objects bool) bool {
+	val := expr.Value()
+	if val == nil {
+		return true
+	}
+	switch actual := val.Actual().(type) {
+	case []interface{}:
+		return len(actual) == 0
+	case map[string]interface{}:
+		return objects && len(actual) == 0
+	}
+	return false
+}
+
+/*
 If this expression is in the WHERE clause of a partial index, lists
 the Expressions that are implicitly covered.
 

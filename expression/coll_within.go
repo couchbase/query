@@ -34,6 +34,14 @@ func (this *Within) Accept(visitor Visitor) (interface{}, error) {
 func (this *Within) Type() value.Type { return value.BOOLEAN }
 
 /*
+NULL WITHIN [] and NULL WITHIN {} are FALSE, not NULL (see Evaluate()), so WITHIN propagates
+NULL only if its second operand is a constant other than an empty array or object (MB-76036).
+*/
+func (this *Within) PropagatesNull() bool {
+	return !mayBeEmptyCollection(this.Second(), true) && this.BinaryFunctionBase.PropagatesNull()
+}
+
+/*
 WITHIN evaluates to TRUE if the right-hand-side first value contains
 the left-hand-side second value (or name and value) as a child or
 descendant (i.e. directly or indirectly).
