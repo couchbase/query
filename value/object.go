@@ -225,10 +225,11 @@ func (this objectValue) WriteJSON(order []string, w io.Writer, prefix, indent st
 		return err
 	}
 
-	var fullPrefix string
+	var fullPrefix, fieldPrefix, fieldIndent string
 	writePrefix := (prefix != "" && indent != "")
 	if writePrefix {
 		fullPrefix = getFullPrefix(prefix, indent)
+		fieldPrefix, fieldIndent = fullPrefix[1:], indent
 	}
 
 	l := len(this)
@@ -239,9 +240,9 @@ func (this objectValue) WriteJSON(order []string, w io.Writer, prefix, indent st
 
 		// unluckily there's no direct way to get the only entry out of a map
 		// so we still need a range
-		for n, _ := range this {
-			v := NewValue(this[n])
-			if skipJSONField(v) {
+		for n, e := range this {
+			v := fieldValue(e)
+			if v != nil && skipJSONField(v) {
 				continue
 			}
 			written++
@@ -260,13 +261,9 @@ func (this objectValue) WriteJSON(order []string, w io.Writer, prefix, indent st
 				if _, err = stringWriter.WriteString(" "); err != nil {
 					return err
 				}
-				if err = v.WriteJSON(nil, w, fullPrefix[1:], indent, fast); err != nil {
-					return err
-				}
-			} else {
-				if err = v.WriteJSON(nil, w, "", "", fast); err != nil {
-					return err
-				}
+			}
+			if err = writeField(e, v, w, fieldPrefix, fieldIndent, fast); err != nil {
+				return err
 			}
 		}
 	} else if l > 0 {
@@ -281,12 +278,12 @@ func (this objectValue) WriteJSON(order []string, w io.Writer, prefix, indent st
 		}
 
 		for _, n := range order {
-			thisv, found := this[n]
+			e, found := this[n]
 			if !found {
 				continue
 			}
-			v := NewValue(thisv)
-			if skipJSONField(v) {
+			v := fieldValue(e)
+			if v != nil && skipJSONField(v) {
 				continue
 			}
 
@@ -315,14 +312,9 @@ func (this objectValue) WriteJSON(order []string, w io.Writer, prefix, indent st
 				}
 			}
 
-			if writePrefix {
-				if err = v.WriteJSON(nil, w, fullPrefix[1:], indent, false); err != nil {
-					return err
-				}
-			} else {
-				if err = v.WriteJSON(nil, w, "", "", fast); err != nil {
-					return err
-				}
+			// pretty output never takes the fast path for nested values
+			if err = writeField(e, v, w, fieldPrefix, fieldIndent, fast && !writePrefix); err != nil {
+				return err
 			}
 		}
 	}
@@ -694,6 +686,61 @@ func (this objectValue) unwrap() Value {
 }
 
 var _SMALL_OBJECT_VALUE = objectValue(map[string]any{"": nil})
+
+// fieldValue returns nil for a raw scalar, map or slice, so that writeJSONOf writes
+// it without boxing. These are never MISSING, so they need no skipJSONField check.
+func fieldValue(e any) Value {
+	switch e := e.(type) {
+	case Value:
+		return e
+	case string, float64, float32, int64, int, bool, map[string]any, []any:
+		return nil
+	}
+	return NewValue(e)
+}
+
+// writeField writes object field e. v must be fieldValue(e).
+func writeField(e any, v Value, w io.Writer, prefix, indent string, fast bool) error {
+	if v == nil {
+		return writeJSONOf(e, nil, w, prefix, indent, fast)
+	}
+	return v.WriteJSON(nil, w, prefix, indent, fast)
+}
+
+// writeJSONOf writes e as NewValue(e).WriteJSON() would, but does not box a raw
+// scalar, map or slice in a Value, because that costs one allocation. Keep its cases in step with NewValue().
+func writeJSONOf(e any, order []string, w io.Writer, prefix, indent string, fast bool) error {
+	switch e := e.(type) {
+	case Value:
+		return e.WriteJSON(order, w, prefix, indent, fast)
+	case string:
+		return stringValue(e).WriteJSON(order, w, prefix, indent, fast)
+	case float64:
+		return writeFloatJSON(e, w, prefix, indent, fast)
+	case float32:
+		return writeFloatJSON(float64(e), w, prefix, indent, fast)
+	case int64:
+		return intValue(e).WriteJSON(order, w, prefix, indent, fast)
+	case int:
+		return intValue(e).WriteJSON(order, w, prefix, indent, fast)
+	case bool:
+		return boolValue(e).WriteJSON(order, w, prefix, indent, fast)
+	case map[string]any:
+		return objectValue(e).WriteJSON(order, w, prefix, indent, fast)
+	case []any:
+		return sliceValue(e).WriteJSON(order, w, prefix, indent, fast)
+	}
+	return NewValue(e).WriteJSON(order, w, prefix, indent, fast)
+}
+
+// writeFloatJSON writes an integral f as intValue, because NewValue() makes such
+// floats intValue too.
+func writeFloatJSON(f float64, w io.Writer, prefix, indent string, fast bool) error {
+	if i, ok := floatToInt(f); ok {
+		return intValue(i).WriteJSON(nil, w, prefix, indent, fast)
+	}
+	return floatValue(f).WriteJSON(nil, w, prefix, indent, fast)
+}
 
 /*
 Object fields that are MISSING or a self reference are left out of the JSON,

@@ -136,16 +136,15 @@ func (this sliceValue) WriteJSON(order []string, w io.Writer, prefix, indent str
 				return
 			}
 		}
-		v := NewValue(e)
 		if writePrefix {
 			if _, err = stringWriter.WriteString(fullPrefix); err != nil {
 				return
 			}
-			if err = v.WriteJSON(order, w, fullPrefix[1:], indent, fast); err != nil {
+			if err = writeJSONOf(e, order, w, fullPrefix[1:], indent, fast); err != nil {
 				return
 			}
 		} else {
-			if err = v.WriteJSON(order, w, "", "", fast); err != nil {
+			if err = writeJSONOf(e, order, w, "", "", fast); err != nil {
 				return
 			}
 		}
