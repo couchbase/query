@@ -1,0 +1,87 @@
+[
+    {
+        "testcase": "MB-76113, part 1, LEFT JOIN with != in ON, right side with only a primary index",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "statements": "SELECT c.customerId, p.purchaseId FROM customer c LEFT JOIN purchase p ON c.customerId = p.customerId AND p.test_id != \"ansijoin\" WHERE c.lastName = \"Wyman\"",
+        "results": [
+            {
+                "customerId": "customer112"
+            },
+            {
+                "customerId": "customer605"
+            },
+            {
+                "customerId": "customer729"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76113, part 2, LEFT JOIN with NOT IN in ON, USE INDEX on the primary index",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "statements": "SELECT c.customerId, p.purchaseId FROM customer c LEFT JOIN purchase p USE INDEX (`#primary`) ON c.customerId = p.customerId AND p.test_id NOT IN [\"ansijoin\"] WHERE c.lastName = \"Wyman\"",
+        "results": [
+            {
+                "customerId": "customer112"
+            },
+            {
+                "customerId": "customer605"
+            },
+            {
+                "customerId": "customer729"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76113, part 3, LEFT JOIN with an OR in ON, INDEX hint on the primary index",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "statements": "SELECT /*+ INDEX(p `#primary`) */ c.customerId, p.purchaseId FROM customer c LEFT JOIN purchase p ON c.customerId = p.customerId AND (p.test_id < \"ansijoin\" OR p.test_id > \"ansijoin\") WHERE c.lastName = \"Wyman\"",
+        "results": [
+            {
+                "customerId": "customer112"
+            },
+            {
+                "customerId": "customer605"
+            },
+            {
+                "customerId": "customer729"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76113, part 4, LEFT NEST with != in ON, right side with only a primary index",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "statements": "SELECT c.customerId, p FROM customer c LEFT NEST purchase p ON c.customerId = p.customerId AND p.test_id != \"ansijoin\" WHERE c.lastName = \"Wyman\"",
+        "results": [
+            {
+                "customerId": "customer112",
+                "p": []
+            },
+            {
+                "customerId": "customer605",
+                "p": []
+            },
+            {
+                "customerId": "customer729",
+                "p": []
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76113, part 5, RIGHT JOIN with != in ON, left side with only a primary index",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "statements": "SELECT RAW COUNT(*) FROM purchase p RIGHT JOIN customer c ON c.customerId = p.customerId AND p.test_id != \"ansijoin\" WHERE c.lastName = \"Wyman\"",
+        "results": [
+            3
+        ]
+    }
+]

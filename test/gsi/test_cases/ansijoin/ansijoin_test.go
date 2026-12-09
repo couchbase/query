@@ -183,6 +183,13 @@ func TestAnsiJoin(t *testing.T) {
 	runStmt(qc, "CREATE PRIMARY INDEX ON orders")
 	runStmt(qc, "CREATE PRIMARY INDEX ON shellTest")
 
+	// with CBO, on keyspaces with only their primary index
+	runStmt(qc, "UPDATE STATISTICS FOR customer(lastName, customerId)")
+	runStmt(qc, "UPDATE STATISTICS FOR purchase(customerId, test_id)")
+	runMatch("case_ansijoin_primary_cbo.json", false, false, qc, t)
+	runStmt(qc, "UPDATE STATISTICS FOR purchase DELETE ALL")
+	runStmt(qc, "UPDATE STATISTICS FOR customer DELETE ALL")
+
 	// delete all rows from keyspaces used
 	runStmt(qc, "DELETE FROM customer")
 	runStmt(qc, "DELETE FROM product")
