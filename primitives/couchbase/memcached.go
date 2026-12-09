@@ -196,8 +196,8 @@ var notAvailRefreshInterval = time.Second
 
 // Return true if the caller is to refresh the bucket now, for a node that hasn't loaded it
 func (b *Bucket) notAvailRefreshDue(now int64) bool {
-	last := atomic.LoadInt64(&b.notAvailRefresh)
-	return now-last >= int64(notAvailRefreshInterval) && atomic.CompareAndSwapInt64(&b.notAvailRefresh, last, now)
+	last := b.notAvailRefresh.Load()
+	return now-last >= int64(notAvailRefreshInterval) && b.notAvailRefresh.CompareAndSwap(last, now)
 }
 
 // the operations retrying a node that doesn't answer the TLS handshake or HELLO refresh the bucket at most this often
@@ -206,8 +206,8 @@ var setupRefreshInterval = time.Second
 
 // Return true if the caller is to refresh the bucket now, for a node that doesn't answer the TLS handshake or HELLO
 func (b *Bucket) setupRefreshDue(now int64) bool {
-	last := atomic.LoadInt64(&b.setupRefresh)
-	return now-last >= int64(setupRefreshInterval) && atomic.CompareAndSwapInt64(&b.setupRefresh, last, now)
+	last := b.setupRefresh.Load()
+	return now-last >= int64(setupRefreshInterval) && b.setupRefresh.CompareAndSwap(last, now)
 }
 
 // The outcome of a refresh for a node that hadn't loaded the bucket, kept for the operations that didn't make it
@@ -309,7 +309,7 @@ func (b *Bucket) getVbConnection(vb uint32, desc *doDescriptor, random bool) (co
 	}
 	desc.retry = false
 	if err == nil {
-		atomic.AddUint64(&b.vbcTime, uint64(util.Since(mark)))
+		b.vbcTime.Add(uint64(util.Since(mark)))
 		return conn, pool, nil
 	} else if err == errNoPool {
 		if backOff(desc.backOffAttempts, desc.maxTries, backOffDuration, true) {
@@ -473,7 +473,7 @@ func (b *Bucket) getVbConnection(vb uint32, desc *doDescriptor, random bool) (co
 		desc.retry = true
 		b.RefreshFully()
 	}
-	atomic.AddUint64(&b.vbcTime, uint64(util.Since(mark)))
+	b.vbcTime.Add(uint64(util.Since(mark)))
 	return nil, nil, err
 }
 
@@ -530,8 +530,8 @@ func (b *Bucket) processOpError(vb uint32, lastError error, node string, desc *d
 		case gomemcached.WOULD_THROTTLE:
 			desc.retry = true
 			desc.delay = getDelay(resp)
-			atomic.AddUint64(&b.kvThrottleCount, 1)
-			atomic.AddUint64(&b.kvThrottleDuration, uint64(desc.delay))
+			b.kvThrottleCount.Add(1)
+			b.kvThrottleDuration.Add(uint64(desc.delay))
 			if desc.delay > backOffDuration {
 				Suspend(b.Name, desc.delay, node)
 			}
@@ -781,7 +781,7 @@ func (b *Bucket) do2(k string, f func(mc *memcached.Client, vb uint16) error, de
 
 	mark := util.Now()
 	err = b.do3(uint16(vb), f, deadline, useReplicas, random, backOffRetries)
-	atomic.AddUint64(&b.doTime, uint64(util.Since(mark)))
+	b.doTime.Add(uint64(util.Since(mark)))
 	return err
 }
 
@@ -831,7 +831,7 @@ func (b *Bucket) do3(vb uint16, f func(mc *memcached.Client, vb uint16) error, d
 			desc.attempts++
 			break
 		}
-		atomic.AddUint64(&b.retryCount, 1)
+		b.retryCount.Add(1)
 
 		// KV is not willing to service any more requests for this interval
 		if desc.delay > time.Duration(0) {
@@ -1241,7 +1241,7 @@ func (b *Bucket) doBulkGet(vb uint16, keys []string, active func() bool, reqDead
 
 			mark := util.Now()
 			err = conn.GetBulk(vb, keys, rv, subPaths, context...)
-			atomic.AddUint64(&b.bulkTime, uint64(util.Since(mark)))
+			b.bulkTime.Add(uint64(util.Since(mark)))
 
 			b.processOpError(uint32(vb), err, pool.Node(), desc, pool)
 			if desc.errorString != "" {
@@ -1385,7 +1385,7 @@ func vbDoBulkGet(vbg *vbBulkGet) time.Duration {
 	rv, delay, retries = vbg.b.doBulkGet(vbg.k, vbg.keys, vbg.active, vbg.reqDeadline, vbg.kvTimeout, vbg.ech, vbg.subPaths,
 		vbg.useReplica, vbg.groupError, vbg.context...)
 	if retries > 0 {
-		atomic.AddUint64(&vbg.b.retryCount, uint64(retries))
+		vbg.b.retryCount.Add(uint64(retries))
 	}
 	if delay != time.Duration(0) {
 
@@ -1402,7 +1402,7 @@ func vbDoBulkGet(vbg *vbBulkGet) time.Duration {
 		}
 	}
 	if len(rv) > 0 {
-		atomic.AddUint64(&vbg.b.readCount, uint64(len(rv)))
+		vbg.b.readCount.Add(uint64(len(rv)))
 		vbg.ch <- rv
 	}
 	if delay != time.Duration(0) {
@@ -1597,9 +1597,7 @@ func (b *Bucket) GetBulk(keys []string, active func() bool, reqDeadline time.Tim
 			rv = m
 			return
 		}
-		for k, v := range m {
-			rv[k] = v
-		}
+		maps.Copy(rv, m)
 		_STRING_MCRESPONSE_POOL.Put(m)
 	}
 	var err error
@@ -1763,7 +1761,7 @@ func (b *Bucket) getBulkByHost(keys []string, active func() bool, reqDeadline ti
 		}
 
 		// a retry for each batch, as the v-bucket way counts one for each of its batches
-		atomic.AddUint64(&b.retryCount, uint64(len(groups)))
+		b.retryCount.Add(uint64(len(groups)))
 
 		// few keys are left: a node's only one is retried with it too
 		moved = b.getByHostRound(groups, 1, &rv, &rest, active, reqDeadline, kvTimeout, subPaths, context...)
@@ -1920,9 +1918,7 @@ func (b *Bucket) getByHostRound(groups map[*connectionPool]*hostKeys, minKeys in
 			if *rv == nil {
 				*rv = res.rv
 			} else {
-				for k, v := range res.rv {
-					(*rv)[k] = v
-				}
+				maps.Copy(*rv, res.rv)
 				_STRING_MCRESPONSE_POOL.Put(res.rv)
 			}
 		}
@@ -1941,8 +1937,7 @@ func nodeUnreachable(err error) bool {
 
 // timedOut reports a network operation that hit its deadline (not one that failed fast, such as a reset connection)
 func timedOut(err error) bool {
-	var ne net.Error
-	if errors.As(err, &ne) {
+	if ne, ok := errors.AsType[net.Error](err); ok {
 		return ne.Timeout()
 	}
 	return strings.Contains(err.Error(), "i/o timeout")
@@ -2015,13 +2010,13 @@ func (b *Bucket) getFromHost(pool *connectionPool, hk *hostKeys, reqDeadline tim
 	rv = _STRING_MCRESPONSE_POOL.Get()
 	mark := util.Now()
 	retry, err := conn.GetMulti(hk.keys, hk.vbs, rv, subPaths, dl, kvTimeout, context...)
-	atomic.AddUint64(&b.bulkTime, uint64(util.Since(mark)))
+	b.bulkTime.Add(uint64(util.Since(mark)))
 
 	// an unhealthy connection is closed rather than kept
 	pool.Return(conn)
 	returned = true
 	if len(rv) > 0 {
-		atomic.AddUint64(&b.readCount, uint64(len(rv)))
+		b.readCount.Add(uint64(len(rv)))
 	}
 
 	if err != nil {
@@ -2261,7 +2256,7 @@ func (b *Bucket) WriteWithCAS(k string, flags, exp int, v any, xattrs map[string
 				}
 			}
 		}
-		atomic.AddUint64(&b.opTime, uint64(util.Since(mark)))
+		b.opTime.Add(uint64(util.Since(mark)))
 
 		if err == nil {
 			cas = res.Cas
@@ -2273,7 +2268,7 @@ func (b *Bucket) WriteWithCAS(k string, flags, exp int, v any, xattrs map[string
 	if err == nil && (opt&(Persist|Indexable) != 0) {
 		err = b.WaitForPersistence(k, cas, data == nil)
 	}
-	atomic.AddUint64(&b.writeCount, 1)
+	b.writeCount.Add(1)
 	if res != nil {
 		_, wu = res.ComputeUnits()
 	}
@@ -2314,7 +2309,7 @@ func (b *Bucket) WriteCasWithMT(k string, flags, exp int, cas uint64, v any, xat
 		if xattrs == nil {
 			mark := util.Now()
 			res, err = mc.SetCas(vb, k, flags, exp, cas, data, context...)
-			atomic.AddUint64(&b.opTime, uint64(util.Since(mark)))
+			b.opTime.Add(uint64(util.Since(mark)))
 		} else {
 			ops := make([]memcached.SubDocOp, len(xattrs)+1)
 			n := 0
@@ -2334,7 +2329,7 @@ func (b *Bucket) WriteCasWithMT(k string, flags, exp int, cas uint64, v any, xat
 			ops[n].Value = data
 			mark := util.Now()
 			res, err = mc.SetSubdoc(vb, k, ops, false, exp, cas, context...)
-			atomic.AddUint64(&b.opTime, uint64(util.Since(mark)))
+			b.opTime.Add(uint64(util.Since(mark)))
 			if err == nil && res.Status == gomemcached.SUBDOC_BAD_MULTI {
 				err = processSubdocMultiError(ops, res)
 			} else if err != nil {
@@ -2344,7 +2339,7 @@ func (b *Bucket) WriteCasWithMT(k string, flags, exp int, cas uint64, v any, xat
 		return err
 	})
 
-	atomic.AddUint64(&b.writeCount, 1)
+	b.writeCount.Add(1)
 	if res != nil {
 		_, wu = res.ComputeUnits()
 	}
@@ -2408,14 +2403,14 @@ func (b *Bucket) GetCollectionCID(scope string, collection string, reqDeadline t
 		mc.SetDeadline(dl)
 		mark := util.Now()
 		_, err1 = mc.SelectBucket(b.Name)
-		atomic.AddUint64(&b.opTime, uint64(util.Since(mark)))
+		b.opTime.Add(uint64(util.Since(mark)))
 		if err1 != nil {
 			return selectBucketError(err1, b.Name, "")
 		}
 
 		mark = util.Now()
 		response, err1 = mc.CollectionsGetCID(scope, collection)
-		atomic.AddUint64(&b.opTime, uint64(util.Since(mark)))
+		b.opTime.Add(uint64(util.Since(mark)))
 		if err1 != nil {
 			return err1
 		}
@@ -2460,13 +2455,13 @@ func (b *Bucket) GetsMC(key string, active func() bool, reqDeadline time.Time, k
 		mc.SetDeadline(dl)
 		mark := util.Now()
 		response, err1 = mc.Get(vb, key, context...)
-		atomic.AddUint64(&b.opTime, uint64(util.Since(mark)))
+		b.opTime.Add(uint64(util.Since(mark)))
 		if err1 != nil {
 			return err1
 		}
 		return nil
 	}, false, useReplica, false, b.backOffRetries())
-	atomic.AddUint64(&b.readCount, 1)
+	b.readCount.Add(1)
 	return response, err
 }
 
@@ -2492,7 +2487,7 @@ func (b *Bucket) GetsSubDoc(key string, reqDeadline time.Time, kvTimeout time.Du
 		mc.SetDeadline(dl)
 		mark := util.Now()
 		response, err1 = mc.GetSubdoc(vb, key, paths, context...)
-		atomic.AddUint64(&b.opTime, uint64(util.Since(mark)))
+		b.opTime.Add(uint64(util.Since(mark)))
 		return err1
 	}, false, false, false, b.backOffRetries())
 	return response, err
@@ -2514,7 +2509,7 @@ func (b *Bucket) SetsSubDoc(key string, ops []memcached.SubDocOp, context ...*me
 		mc.SetDeadline(noDeadline)
 		mark := util.Now()
 		response, err = mc.SetSubdoc(vb, key, ops, false, 0, 0, context...)
-		atomic.AddUint64(&b.opTime, uint64(util.Since(mark)))
+		b.opTime.Add(uint64(util.Since(mark)))
 		if err == nil && response.Status == gomemcached.SUBDOC_BAD_MULTI {
 			err = processSubdocMultiError(ops, response)
 		} else if err != nil {
@@ -2624,7 +2619,7 @@ func (b *Bucket) GetRandomDoc(xattrs bool, context ...*memcached.ClientContext) 
 	// get a randomm document from the connection
 	mark := util.Now()
 	doc, err := conn.GetRandomDoc(context...)
-	atomic.AddUint64(&b.opTime, uint64(util.Since(mark)))
+	b.opTime.Add(uint64(util.Since(mark)))
 
 	// need to return the connection to the pool
 	pool.Return(conn)
@@ -2642,7 +2637,7 @@ func (b *Bucket) casNext(k string, exp int, state *memcached.CASState) bool {
 	state.Err = b.do(k, func(mc *memcached.Client, vb uint16) error {
 		mark := util.Now()
 		keepGoing = mc.CASNext(vb, k, exp, state)
-		atomic.AddUint64(&b.opTime, uint64(util.Since(mark)))
+		b.opTime.Add(uint64(util.Since(mark)))
 		return state.Err
 	})
 	return keepGoing && state.Err == nil
@@ -2687,7 +2682,7 @@ func (b *Bucket) Observe(k string) (result memcached.ObserveResult, err error) {
 	err = b.do(k, func(mc *memcached.Client, vb uint16) error {
 		mark := util.Now()
 		result, err = mc.Observe(vb, k)
-		atomic.AddUint64(&b.opTime, uint64(util.Since(mark)))
+		b.opTime.Add(uint64(util.Since(mark)))
 		return err
 	})
 	return

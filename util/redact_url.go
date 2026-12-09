@@ -76,14 +76,13 @@ func TextWithoutURLUserInfo(text, rawURL string) string {
 	text = strings.ReplaceAll(text, userInfo, "")
 
 	cred := strings.TrimSuffix(userInfo, "@")
-	if i := strings.IndexByte(cred, ':'); i >= 0 {
-		pw := cred[i+1:]
+	if user, pw, ok := strings.Cut(cred, ":"); ok {
 		pws := []string{pw}
 		if dec, err := url.PathUnescape(pw); err == nil && dec != pw {
 			pws = append(pws, dec)
 		}
 		for _, p := range pws {
-			text = strings.ReplaceAll(text, cred[:i]+":"+p+"@", "")
+			text = strings.ReplaceAll(text, user+":"+p+"@", "")
 			// The bare password, wherever it appears. A password that is also an ordinary word
 			// masks that word too ("bad password for user" -> "bad xxxxx for user" when the
 			// password is "password"); only for passwords long enough not to garble most text.

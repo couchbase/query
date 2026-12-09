@@ -19,7 +19,7 @@ func runStmt(mockServer *gsi.MockServer, q string) *gsi.RunResult {
 }
 
 func runStmtAsAdmin(mockServer *gsi.MockServer, q string) *gsi.RunResult {
-	return gsi.Run(mockServer, map[string]interface{}{}, q, gsi.Namespace_CBS, nil, nil,
+	return gsi.Run(mockServer, map[string]any{}, q, gsi.Namespace_CBS, nil, nil,
 		map[string]string{"testAdmin": "testAdminpass"})
 }
 

@@ -164,9 +164,9 @@ func clusterNodes(status0, status1 string) []Node {
 }
 
 func clusterMap(t *testing.T, status0, status1 string) []byte {
-	m, err := json.Marshal(map[string]interface{}{"name": "default", "uri": "/pools/default/buckets/default",
+	m, err := json.Marshal(map[string]any{"name": "default", "uri": "/pools/default/buckets/default",
 		"nodes": clusterNodes(status0, status1),
-		"vBucketServerMap": map[string]interface{}{"serverList": []string{"kv0:11210", "kv1:11210"},
+		"vBucketServerMap": map[string]any{"serverList": []string{"kv0:11210", "kv1:11210"},
 			"vBucketMap": [][]int{{0}, {1}}}})
 	if err != nil {
 		t.Fatal(err)

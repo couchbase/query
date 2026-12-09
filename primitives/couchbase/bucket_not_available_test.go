@@ -198,7 +198,7 @@ func TestGetVbConnectionBucketNotAvailableRetried(t *testing.T) {
 		}
 
 		// once the node has the bucket, connections keep succeeding
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			conn, err := b.getConnPool(0).GetWithTimeout(100 * time.Millisecond)
 			if err != nil {
 				t.Fatalf("connection %d after the load: %v", i, err)
@@ -214,13 +214,13 @@ func TestGetVbConnectionBucketNotAvailableConcurrent(t *testing.T) {
 	const ops = 16
 	b, refreshes := notAvailableTestBucket(t, false, 2*ops)
 	errs := make(chan error, ops)
-	for i := 0; i < ops; i++ {
+	for range ops {
 		go func() {
 			errs <- b.do3(0, func(mc *memcached.Client, vb uint16) error { return nil }, false, false, false,
 				minBackOffRetriesLimit)
 		}()
 	}
-	for i := 0; i < ops; i++ {
+	for range ops {
 		if err := <-errs; err != nil {
 			t.Errorf("operation failed: %v", err)
 		}
@@ -398,13 +398,13 @@ func TestGetVbConnectionBucketNotAvailableDroppedConcurrent(t *testing.T) {
 	const ops = 16
 	b, refreshes := notAvailableTestBucket(t, true, -1)
 	errs := make(chan error, ops)
-	for i := 0; i < ops; i++ {
+	for range ops {
 		go func() {
 			errs <- b.do3(0, func(mc *memcached.Client, vb uint16) error { return nil }, false, false, false,
 				minBackOffRetriesLimit)
 		}()
 	}
-	for i := 0; i < ops; i++ {
+	for range ops {
 		select {
 		case err := <-errs:
 			if !IsBucketNotFound(err) {
@@ -423,7 +423,7 @@ func TestGetVbConnectionBucketNotAvailableDroppedConcurrent(t *testing.T) {
 func TestGetVbConnectionBucketNotAvailableOutcomeDuringBackOff(t *testing.T) {
 	setNotAvailRefreshInterval(t, time.Hour)
 	b, refreshes := notAvailableTestBucket(t, false, -1)
-	atomic.StoreInt64(&b.notAvailRefresh, time.Now().UnixNano()) // another operation refreshes
+	b.notAvailRefresh.Store(time.Now().UnixNano()) // another operation refreshes
 	desc := &doDescriptor{version: b.Version, maxTries: minBackOffRetriesLimit, backOffAttempts: 3}
 	go func() {
 		time.Sleep(100 * time.Millisecond) // during the 0.3s backoff

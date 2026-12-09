@@ -107,7 +107,7 @@ func TestResultBufferDoesNotGrow(t *testing.T) {
 			// a row of size bytes: a string of size-2 characters and its quotes
 			row := value.NewAnnotatedValue(value.NewValue(strings.Repeat("x", size-2)))
 			rows := 2*bufSize/size + 3
-			for i := 0; i < rows; i++ {
+			for i := range rows {
 				if !rv.Result(row) {
 					t.Fatalf("pretty %v, rows of %d bytes: row %d failed", pretty, size, i)
 				}

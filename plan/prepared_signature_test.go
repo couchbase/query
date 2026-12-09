@@ -25,7 +25,7 @@ func TestPreparedSignatureRoundTrip(t *testing.T) {
 		typ       value.Type
 		json      string
 	}{
-		{"object", value.NewValue(map[string]interface{}{"$1": "boolean"}), value.OBJECT, `{"$1":"boolean"}`},
+		{"object", value.NewValue(map[string]any{"$1": "boolean"}), value.OBJECT, `{"$1":"boolean"}`},
 		{"string", value.NewValue("json"), value.STRING, `"json"`},
 		{"null", value.NULL_VALUE, value.NULL, `null`},
 	} {

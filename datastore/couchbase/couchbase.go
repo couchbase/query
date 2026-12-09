@@ -3301,7 +3301,7 @@ func getSubDocFetchResults(k string, fullName string, v *gomemcached.MCResponse,
 
 	val := value.NewAnnotatedValue(value.NewNestedScopeValue(nil))
 	off := 0
-	for index := 0; index < len(projection); index++ {
+	for index := range projection {
 		// each result is a 2 byte status, a 4 byte value length, then the value; a response that's short or
 		// malformed gets the whole document
 		if len(v.Body)-off < 6 {

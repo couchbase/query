@@ -48,8 +48,8 @@ func TestKeyspaceRefParts(t *testing.T) {
 }
 
 func TestSavedPlanWarning(t *testing.T) {
-	refs := func(r ...string) []interface{} {
-		rv := make([]interface{}, len(r))
+	refs := func(r ...string) []any {
+		rv := make([]any, len(r))
 		for i := range r {
 			rv[i] = r[i]
 		}
@@ -57,7 +57,7 @@ func TestSavedPlanWarning(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		desc            string
-		refs            []interface{}
+		refs            []any
 		remap, inc, exc string
 		contains        string // "" for no warning
 	}{

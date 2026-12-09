@@ -50,23 +50,19 @@ func newFakeNode(t *testing.T, respond func(req *gomemcached.MCRequest) []*gomem
 	}
 	n := &fakeNode{ln: ln, respond: respond, vbs: map[string]uint16{}}
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for {
 			conn, err := ln.Accept()
 			if err != nil {
 				return
 			}
 			n.accepts.Add(1)
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				defer conn.Close()
 				n.serve(conn)
-			}()
+			})
 		}
-	}()
+	})
 	t.Cleanup(func() {
 		ln.Close()
 		wg.Wait()
@@ -186,7 +182,7 @@ func hostBulkKeys(b *Bucket, n int) []string {
 	for _, k := range keys {
 		perVB[b.VBHash(k)]++
 	}
-	for vb := uint32(0); vb < 8; vb++ {
+	for vb := range uint32(8) {
 		if perVB[vb] < 2 {
 			panic(fmt.Sprintf("v-bucket %d has %d keys", vb, perVB[vb]))
 		}
@@ -241,8 +237,8 @@ func TestBulkGetByHost(t *testing.T) {
 		}
 		n.mu.Unlock()
 	}
-	if b.readCount != uint64(len(keys)) {
-		t.Errorf("readCount %d, expected %d", b.readCount, len(keys))
+	if b.readCount.Load() != uint64(len(keys)) {
+		t.Errorf("readCount %d, expected %d", b.readCount.Load(), len(keys))
 	}
 
 	// and GetBulk by host gets them all without the per v-bucket path
@@ -363,8 +359,8 @@ func TestBulkGetByHostMoved(t *testing.T) {
 	if len(rest) != 0 {
 		t.Errorf("left %v", rest)
 	}
-	if refreshes.Load() != 2 || b.retryCount != 2 {
-		t.Errorf("%d refreshes and retryCount %d, expected 2 and 2", refreshes.Load(), b.retryCount)
+	if refreshes.Load() != 2 || b.retryCount.Load() != 2 {
+		t.Errorf("%d refreshes and retryCount %d, expected 2 and 2", refreshes.Load(), b.retryCount.Load())
 	}
 	if n0.batches.Load() != 2 || n1.batches.Load() != 2 {
 		t.Errorf("%d and %d batches, expected 2 and 2", n0.batches.Load(), n1.batches.Load())
@@ -699,7 +695,7 @@ func TestBulkGetByHostRefreshInterval(t *testing.T) {
 	}
 	t.Cleanup(func() { hostBulkRefresh = old })
 
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		_, rest := b.getBulkByHost(keys, func() bool { return true }, time.Now().Add(400*time.Millisecond), 0, nil,
 			nil)
 		if len(rest) == 0 {
@@ -737,7 +733,7 @@ func TestBulkGetByHostRetryCount(t *testing.T) {
 	if len(rest) != 0 {
 		t.Errorf("left %v", rest)
 	}
-	if r := atomic.LoadUint64(&b.retryCount); r != 2 {
+	if r := b.retryCount.Load(); r != 2 {
 		t.Errorf("retry count %d, expected 2 (a batch to each node)", r)
 	}
 }
@@ -800,15 +796,13 @@ func TestBulkGetByHostRefreshShared(t *testing.T) {
 	}
 
 	var wg sync.WaitGroup
-	for i := 0; i < 10; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 10 {
+		wg.Go(func() {
 			rv, rest := b.getBulkByHost(keys, func() bool { return true }, time.Time{}, 0, nil, nil)
 			if len(rv) != len(keys) || len(rest) != 0 {
 				t.Errorf("%d got and %d left of %d", len(rv), len(rest), len(keys))
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if r := refreshes.Load(); r != 1 {
@@ -831,12 +825,10 @@ func TestBulkGetByHostRefreshSharedUnchanged(t *testing.T) {
 	defer func() { hostBulkRefresh = old }()
 
 	var wg sync.WaitGroup
-	for i := 0; i < 10; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 10 {
+		wg.Go(func() {
 			b.refreshIfUnchanged(nil)
-		}()
+		})
 	}
 	wg.Wait()
 	if c := calls.Load(); c > 2 {
@@ -1026,7 +1018,7 @@ func TestBulkGetByHostPanicDiscards(t *testing.T) {
 	done := make(chan int, 1)
 	go func() {
 		memcached.TransmitHook = func(*gomemcached.MCRequest, int, error) { panic("transmit hook") }
-		for i := 0; i < 6; i++ {
+		for range 6 {
 			if _, rest := b.getBulkByHost(keys, func() bool { return true }, time.Time{}, 0, nil, nil); len(rest) != len(keys) {
 				t.Errorf("after a panic %d keys left, expected all %d", len(rest), len(keys))
 			}
@@ -1074,7 +1066,7 @@ func TestBulkGetByHostPoolBusy(t *testing.T) {
 
 	// node 0's pool (4 connections, no overflow) is all taken
 	var held []*memcached.Client
-	for i := 0; i < 4; i++ {
+	for range 4 {
 		c, err := b.getConnPool(0).Get()
 		if err != nil {
 			t.Fatalf("Get: %v", err)
@@ -1159,15 +1151,13 @@ func TestBulkGetByHostOnWorkers(t *testing.T) {
 
 	var wg sync.WaitGroup
 	var bad atomic.Int32
-	for i := 0; i < 50; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 50 {
+		wg.Go(func() {
 			rv, rest := b.getBulkByHost(keys, func() bool { return true }, time.Time{}, 0, nil, nil)
 			if len(rv) != len(keys) || len(rest) != 0 {
 				bad.Add(1)
 			}
-		}()
+		})
 	}
 	done := make(chan struct{})
 	go func() { wg.Wait(); close(done) }()

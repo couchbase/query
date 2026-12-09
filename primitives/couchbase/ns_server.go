@@ -383,16 +383,16 @@ var downNodeExpiry = 60 * time.Second
 // take a boolean parameter "bucketLocked".
 type Bucket struct {
 	sync.RWMutex
-	readCount                      uint64
-	writeCount                     uint64
-	retryCount                     uint64
-	kvThrottleCount                uint64
-	kvThrottleDuration             uint64
+	readCount                      atomic.Uint64
+	writeCount                     atomic.Uint64
+	retryCount                     atomic.Uint64
+	kvThrottleCount                atomic.Uint64
+	kvThrottleDuration             atomic.Uint64
 	refreshes                      uint64
-	vbcTime                        uint64
-	doTime                         uint64
-	opTime                         uint64
-	bulkTime                       uint64
+	vbcTime                        atomic.Uint64
+	doTime                         atomic.Uint64
+	opTime                         atomic.Uint64
+	bulkTime                       atomic.Uint64
 	AuthType                       string             `json:"authType"`
 	Capabilities                   []string           `json:"bucketCapabilities"`
 	CapabilitiesVersion            string             `json:"bucketCapabilitiesVer"`
@@ -426,9 +426,9 @@ type Bucket struct {
 	connPools        unsafe.Pointer // *[]*connectionPool
 	vBucketServerMap unsafe.Pointer // *VBucketServerMap
 	nodeList         unsafe.Pointer // *[]Node
-	notAvailRefresh  int64          // MB-75752: time of the last refresh for a node that hadn't loaded the bucket
+	notAvailRefresh  atomic.Int64   // MB-75752: time of the last refresh for a node that hadn't loaded the bucket
 	notAvailOutcome  unsafe.Pointer // *notAvailOutcome: MB-75752: the outcome of the latest of those refreshes
-	setupRefresh     int64          // time of the last refresh for a node that didn't answer the TLS handshake or HELLO
+	setupRefresh     atomic.Int64   // time of the last refresh for a node that didn't answer the TLS handshake or HELLO
 
 	tempServers     []string          // temporary connections for forward NMVB handling
 	tempConnPools   []*connectionPool // will be folded on standard connection pools on refresh
@@ -2020,11 +2020,11 @@ func (b *Bucket) StopUpdater() {
 
 func (b *Bucket) MarshalJSON() ([]byte, error) {
 	m := make(map[string]any)
-	m["readCount"] = b.readCount
-	m["writeCount"] = b.writeCount
-	m["retryCount"] = b.retryCount
-	m["kvThrottleCount"] = b.kvThrottleCount
-	m["kvThrottleDuration"] = b.kvThrottleDuration
+	m["readCount"] = b.readCount.Load()
+	m["writeCount"] = b.writeCount.Load()
+	m["retryCount"] = b.retryCount.Load()
+	m["kvThrottleCount"] = b.kvThrottleCount.Load()
+	m["kvThrottleDuration"] = b.kvThrottleDuration.Load()
 	m["refreshes"] = b.refreshes
 	m["AuthType"] = b.AuthType
 	m["Capabilities"] = b.Capabilities
@@ -2067,26 +2067,26 @@ func (b *Bucket) GetIOStats(reset bool, all bool, prometheus bool, serverless bo
 	var rv map[string]any
 
 	if reset {
-		readCount = atomic.SwapUint64(&b.readCount, uint64(0))
-		writeCount = atomic.SwapUint64(&b.writeCount, uint64(0))
-		retryCount = atomic.SwapUint64(&b.retryCount, uint64(0))
-		kvThrottleCount = atomic.SwapUint64(&b.kvThrottleCount, uint64(0))
-		kvThrottleDuration = atomic.SwapUint64(&b.kvThrottleDuration, uint64(0))
-		vbcTime = atomic.SwapUint64(&b.vbcTime, uint64(0))
-		doTime = atomic.SwapUint64(&b.doTime, uint64(0))
-		opTime = atomic.SwapUint64(&b.opTime, uint64(0))
-		bulkTime = atomic.SwapUint64(&b.bulkTime, uint64(0))
+		readCount = b.readCount.Swap(0)
+		writeCount = b.writeCount.Swap(0)
+		retryCount = b.retryCount.Swap(0)
+		kvThrottleCount = b.kvThrottleCount.Swap(0)
+		kvThrottleDuration = b.kvThrottleDuration.Swap(0)
+		vbcTime = b.vbcTime.Swap(0)
+		doTime = b.doTime.Swap(0)
+		opTime = b.opTime.Swap(0)
+		bulkTime = b.bulkTime.Swap(0)
 	} else {
-		readCount = atomic.LoadUint64(&b.readCount)
-		writeCount = atomic.LoadUint64(&b.writeCount)
-		retryCount = atomic.LoadUint64(&b.retryCount)
-		kvThrottleCount = atomic.LoadUint64(&b.kvThrottleCount)
-		kvThrottleDuration = atomic.LoadUint64(&b.kvThrottleDuration)
+		readCount = b.readCount.Load()
+		writeCount = b.writeCount.Load()
+		retryCount = b.retryCount.Load()
+		kvThrottleCount = b.kvThrottleCount.Load()
+		kvThrottleDuration = b.kvThrottleDuration.Load()
 		if times {
-			vbcTime = atomic.LoadUint64(&b.vbcTime)
-			doTime = atomic.LoadUint64(&b.doTime)
-			opTime = atomic.LoadUint64(&b.opTime)
-			bulkTime = atomic.LoadUint64(&b.bulkTime)
+			vbcTime = b.vbcTime.Load()
+			doTime = b.doTime.Load()
+			opTime = b.opTime.Load()
+			bulkTime = b.bulkTime.Load()
 		}
 	}
 	if readCount != 0 || all {

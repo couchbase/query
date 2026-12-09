@@ -40,7 +40,7 @@ func TestRangeIndexKeySpans(t *testing.T) {
 		datastore.BOTH, -1, -1, 0)}, false)
 	spans := Spans2{static, dynamic}
 
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		out := rangeIndexKeySpans(spans, index)
 		if len(out) != len(spans) {
 			t.Fatalf("got %d spans, want %d", len(out), len(spans))
@@ -80,7 +80,7 @@ func TestIncludeKeySpans(t *testing.T) {
 		-1, -1, 0)}, true)
 	spans := Spans2{static}
 
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		out := includeKeySpans(spans, expression.Expressions{c})
 		if out[0] == static || out[0].Ranges[0] == static.Ranges[0] {
 			t.Errorf("not a copy")

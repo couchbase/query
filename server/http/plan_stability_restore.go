@@ -155,7 +155,7 @@ func savedPlanKeyspaceWarning(parts []string, remaps []keyspaceRemap, include, e
 }
 
 // the warning for a saved plan (name, keyspaceReferences), "" if none
-func savedPlanWarning(name string, keyspaceRefs []interface{}, remaps []keyspaceRemap, include,
+func savedPlanWarning(name string, keyspaceRefs []any, remaps []keyspaceRemap, include,
 	exclude [][]string) string {
 
 	for _, ref := range keyspaceRefs {
@@ -211,7 +211,7 @@ func warnSavedPlanKeyspaces(remapParam, includeParam, excludeParam string) {
 			if !ok {
 				return nil
 			}
-			refs, _ := refsVal.Actual().([]interface{})
+			refs, _ := refsVal.Actual().([]any)
 			if msg := savedPlanWarning(name, refs, remaps, include, exclude); msg != "" {
 				warned++
 				if warned <= _MAX_SAVED_PLAN_WARNINGS {

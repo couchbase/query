@@ -9,6 +9,8 @@
 package planner
 
 import (
+	"slices"
+
 	"github.com/couchbase/query/algebra"
 	"github.com/couchbase/query/datastore"
 	"github.com/couchbase/query/errors"
@@ -1213,12 +1215,7 @@ func implicitAnyCoverSafe(exprs, filters expression.Expressions, arrayKey *expre
 	}
 
 	isFilter := func(expr expression.Expression) bool {
-		for _, f := range filters {
-			if f == expr {
-				return true
-			}
-		}
-		return false
+		return slices.Contains(filters, expr)
 	}
 
 	for _, expr := range exprs {

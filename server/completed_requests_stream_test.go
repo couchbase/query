@@ -591,7 +591,7 @@ func checkArchiveContent(t *testing.T, s *requestLogStream, num uint64) {
 	if err != nil || ce == nil {
 		t.Fatalf("archive %v cannot be read: %v", num, err)
 	}
-	m, ok := ce.read(0).(map[string]interface{})
+	m, ok := ce.read(0).(map[string]any)
 	if !ok || m["statement"] != _CRS_MARKER {
 		t.Errorf("archive %v lost its content: %v", num, ce.read(0))
 	}

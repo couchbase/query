@@ -50,14 +50,14 @@ func TestAutoPrepareTransactions(t *testing.T) {
 	}
 
 	// implicit transaction
-	tximplicit := map[string]interface{}{"tximplicit": true, "durability_level": "none"}
+	tximplicit := map[string]any{"tximplicit": true, "durability_level": "none"}
 	for range 2 {
 		checkResults(t, mustRun(qc, t, tximplicit, sel), expected, "tximplicit SELECT")
 		mustRun(qc, t, tximplicit, del)
 	}
 
 	// explicit transaction: after the mutation the SELECT needs a transaction plan (delta keyspace)
-	txgroup := map[string]interface{}{"txgroup": float64(1), "durability_level": "none"}
+	txgroup := map[string]any{"txgroup": float64(1), "durability_level": "none"}
 	mustRun(qc, t, txgroup, "START WORK")
 	open := true
 	defer func() {
@@ -76,9 +76,9 @@ func TestAutoPrepareTransactions(t *testing.T) {
 	open = false
 }
 
-func mustRun(qc *gsi.MockServer, t *testing.T, queryParams map[string]interface{}, q string) *gsi.RunResult {
+func mustRun(qc *gsi.MockServer, t *testing.T, queryParams map[string]any, q string) *gsi.RunResult {
 	if queryParams == nil {
-		queryParams = map[string]interface{}{}
+		queryParams = map[string]any{}
 	}
 	rr := gsi.Run(qc, queryParams, q, gsi.Namespace_CBS, nil, nil, nil)
 	if rr.Err != nil {

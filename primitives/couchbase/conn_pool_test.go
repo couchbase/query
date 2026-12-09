@@ -722,17 +722,15 @@ func TestConnPoolInitialAddr(t *testing.T) {
 
 	var wg sync.WaitGroup
 	conns := make(chan *memcached.Client, 8)
-	for i := 0; i < 8; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 8 {
+		wg.Go(func() {
 			c, err := cp.Get()
 			if err != nil {
 				t.Errorf("Get: %v", err)
 				return
 			}
 			conns <- c
-		}()
+		})
 	}
 	wg.Wait()
 	close(conns)
@@ -742,7 +740,7 @@ func TestConnPoolInitialAddr(t *testing.T) {
 
 	// the node's address changes: the pooled connections are used, and then a new one is made
 	addr = "10.0.0.2:11210"
-	for i := 0; i < 8; i++ {
+	for range 8 {
 		c, err := cp.Get()
 		if err != nil {
 			t.Fatalf("Get of a pooled connection: %v", err)

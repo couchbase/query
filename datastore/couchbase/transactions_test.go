@@ -147,9 +147,7 @@ func TestTransactionMutationsMarshalWhileAdding(t *testing.T) {
 
 	var wg sync.WaitGroup
 	done := make(chan struct{})
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for {
 			select {
 			case <-done:
@@ -161,9 +159,9 @@ func TestTransactionMutationsMarshalWhileAdding(t *testing.T) {
 				return
 			}
 		}
-	}()
+	})
 
-	for i := 0; i < 2000; i++ {
+	for i := range 2000 {
 		ks := fmt.Sprintf("default:b%d.s.c", i%3)
 		_, err := tm.Add(MOP_UPSERT, ks, fmt.Sprintf("b%d", i%3), "s", "c", "", 8, fmt.Sprintf("k%d", i),
 			map[string]any{"v": i}, 0, 0, 0, nil, nil, nil, 16)
@@ -185,7 +183,7 @@ func newTestMutations(t *testing.T, n int) *TransactionMutations {
 	if err != nil {
 		t.Fatalf("NewTransactionMutations: %v", err)
 	}
-	for i := 0; i < n; i++ {
+	for i := range n {
 		_, err := tm.Add(MOP_UPSERT, "default:b.s.c", "b", "s", "c", "", 8, fmt.Sprintf("k%d", i),
 			map[string]any{"v": i}, 0, 0, 0, nil, nil, nil, 16)
 		if err != nil {
@@ -205,14 +203,14 @@ func TestTransactionMutationsMarshalWhileRecycling(t *testing.T) {
 		t.Skip("the transaction pools are lock free (FastPool), which the race detector reports; " +
 			"this test finds the crash or hang without it")
 	}
-	for i := 0; i < 200; i++ {
+	for range 200 {
 		tm := newTestMutations(t, 50)
 		start := make(chan struct{})
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
 			close(start)
-			for j := 0; j < 20; j++ {
+			for range 20 {
 				json.Marshal(tm)
 			}
 		}()
@@ -236,7 +234,7 @@ func TestTranContextContentWhileReleasing(t *testing.T) {
 			"this test finds the crash or hang without it")
 	}
 	const n = 10
-	for i := 0; i < 5000; i++ {
+	for i := range 5000 {
 		txContext := transactions.NewTxContext(false, nil, time.Minute, 0, 0, datastore.DL_NONE,
 			datastore.IL_READ_COMMITTED, datastore.NOT_SET, "", 0, 0, "")
 		tm := newTestMutations(t, n)
@@ -248,7 +246,7 @@ func TestTranContextContentWhileReleasing(t *testing.T) {
 		go func() {
 			defer close(done)
 			close(start)
-			for j := 0; j < 10; j++ {
+			for range 10 {
 				r := map[string]any{}
 				txContext.Content(r, true)
 				m, ok := r["mutations"]

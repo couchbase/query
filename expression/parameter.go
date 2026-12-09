@@ -53,10 +53,10 @@ func NewParamReplacer() *ParamReplacer {
 	return rv
 }
 
-func (this *ParamReplacer) VisitNamedParameter(expr NamedParameter) (interface{}, error) {
+func (this *ParamReplacer) VisitNamedParameter(expr NamedParameter) (any, error) {
 	return NULL_EXPR, nil
 }
 
-func (this *ParamReplacer) VisitPositionalParameter(expr PositionalParameter) (interface{}, error) {
+func (this *ParamReplacer) VisitPositionalParameter(expr PositionalParameter) (any, error) {
 	return NULL_EXPR, nil
 }

@@ -27,32 +27,30 @@ func TestWriterHandoffMB76041(t *testing.T) {
 	if testing.Short() {
 		iterations = 2000
 	}
-	var violations int64
+	var violations atomic.Int64
 	for i := 0; i < iterations; i++ {
 		var w bufferedWriter
 		w.cond.L = &w.lock
-		var internalDone int32
+		var internalDone atomic.Int32
 		var wg sync.WaitGroup
 
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for {
 				if w.getExternal() {
 					return
 				}
-				if atomic.LoadInt32(&internalDone) != 0 {
-					atomic.AddInt64(&violations, 1)
+				if internalDone.Load() != 0 {
+					violations.Add(1)
 				}
 				runtime.Gosched()
 
 				// getInternal() may also have returned while we held the writer
-				if atomic.LoadInt32(&internalDone) != 0 {
-					atomic.AddInt64(&violations, 1)
+				if internalDone.Load() != 0 {
+					violations.Add(1)
 				}
 				w.releaseInternal()
 			}
-		}()
+		})
 
 		// let the operator block waiting for the request to release the writer
 		if i%2 == 0 {
@@ -63,11 +61,11 @@ func TestWriterHandoffMB76041(t *testing.T) {
 			runtime.Gosched()
 		}
 		w.getInternal()
-		atomic.StoreInt32(&internalDone, 1)
+		internalDone.Store(1)
 		runtime.Gosched()
 		wg.Wait()
 	}
-	if violations != 0 {
-		t.Fatalf("operator got the writer %d times after getInternal() returned", violations)
+	if v := violations.Load(); v != 0 {
+		t.Fatalf("operator got the writer %d times after getInternal() returned", v)
 	}
 }

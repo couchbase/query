@@ -34,17 +34,13 @@ func handshakeNode(t *testing.T, helloDelay, delay time.Duration) string {
 	}
 	var wg sync.WaitGroup
 	done := make(chan struct{})
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for {
 			conn, err := ln.Accept()
 			if err != nil {
 				return
 			}
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				defer conn.Close()
 				go func() { <-done; conn.Close() }()
 				br := bufio.NewReader(conn)
@@ -70,9 +66,9 @@ func handshakeNode(t *testing.T, helloDelay, delay time.Duration) string {
 						return
 					}
 				}
-			}()
+			})
 		}
-	}()
+	})
 	t.Cleanup(func() {
 		ln.Close()
 		close(done)
