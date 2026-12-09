@@ -11,25 +11,35 @@
 #
 # To build the enterprise version, launch this  AS './build.sh -tags enterprise'
 # To build the enterprise version with latest updates, launch this  AS './build.sh -u -tags enterprise'
-# Add -fix to run go fix (applies modernizing rewrites to the source)
+# go fix does not run by default: it analyzes every dependency, which takes minutes on a cold
+# build cache. Run it now and then:
+#   -fixdiff  list the files go fix would rewrite (go fix -diff), source untouched
+#   -fix      apply the rewrites (go fix)
 #   All analyzers run by default. Set GOFIXFLAGS to select some, e.g.
-#     GOFIXFLAGS="-any -rangeint" ./build.sh -fix -tags enterprise    (run only these)
-#     GOFIXFLAGS="-inline=false" ./build.sh -fix -tags enterprise     (run all but these)
-#     GOFIXFLAGS="-diff" ./build.sh -fix -tags enterprise             (print diff, don't rewrite)
+#     GOFIXFLAGS="-any -rangeint" ./build.sh -fix -tags enterprise    (apply only these)
+#     GOFIXFLAGS="-inline=false" ./build.sh -fix -tags enterprise     (apply all but these)
+#   Always skipped (GOFIXSKIP): omitzero (changes JSON tags), slicesbackward
+#   (util/seahash.go readInt64 keeps its reverse loop) and embedlit (go1.27 syntax
+#   that older branches cannot compile, breaking backports). Set GOFIXSKIP= to run them.
+#   Generated files are never rewritten: parser/n1ql/n1ql.nn.go carries a
+#   "Code generated ... DO NOT EDIT." line (added by parser/n1ql/build.sh) for that.
 #   Analyzers ('go tool fix help' for the current list):
 #     any              replace interface{} with any
+#     atomictypes      replace basic types in sync/atomic calls with atomic types
 #     buildtag         check //go:build and // +build directives
-#     fmtappendf       replace []byte(fmt.Sprintf) with fmt.Appendf
+#     embedlit         simplify references to embedded fields in composite literals  (skipped)
+#     errorsastype     replace errors.As with errors.AsType[T]
 #     forvar           remove redundant re-declaration of loop variables
 #     hostport         check format of addresses passed to net.Dial
 #     inline           apply fixes based on 'go:fix inline' comment directives
 #     mapsloop         replace explicit loops over maps with calls to maps package
 #     minmax           replace if/else statements with calls to min or max
 #     newexpr          simplify code by using go1.26's new(expr)
-#     omitzero         suggest replacing omitempty with omitzero for struct fields
+#     omitzero         suggest replacing omitempty with omitzero for struct fields  (skipped)
 #     plusbuild        remove obsolete //+build comments
 #     rangeint         replace 3-clause for loops with for-range over integers
 #     reflecttypefor   replace reflect.TypeOf(x) with TypeFor[T]()
+#     slicesbackward   replace backward loops over slices with slices.Backward  (skipped)
 #     slicescontains   replace loops with slices.Contains or slices.ContainsFunc
 #     slicessort       replace sort.Slice with slices.Sort for basic types
 #     stditerators     use iterators instead of Len/At-style APIs
@@ -38,7 +48,8 @@
 #     stringscutprefix replace HasPrefix/TrimPrefix with CutPrefix
 #     stringsseq       replace ranging over Split/Fields with SplitSeq/FieldsSeq
 #     testingcontext   replace context.WithCancel with t.Context in tests
-#     waitgroup        replace wg.Add(1)/go/wg.Done() with wg.Go
+#     unsafefuncs      replace unsafe pointer arithmetic with function calls
+#     waitgroupgo      replace wg.Add(1)/go/wg.Done() with wg.Go
 # Add -cover to build with Go code coverage (go_coverage build tag + go build -cover):
 #   1. Build: './build.sh -cover -tags enterprise'
 #      needs github.com/couchbase/gocoverage at ../../../../../gocoverage (-s clones and links it)
@@ -82,23 +93,27 @@ enterprise=0
 uflag=
 sflag=0
 fflag=1
-fixflag=0
+fixflag=0 # 0: no go fix, 1: go fix -diff (-fixdiff), 2: go fix (-fix)
+GOFIXSKIP=${GOFIXSKIP-"-omitzero=false -slicesbackward=false -embedlit=false"}
 vflag=0
 vulnflag=0
 coverflag=0
 tags=
+origargs="$*" # as typed, for the go fix hint
 while [ $# -gt 0 ]; do
   case $1 in
     -tags)
       shift
-      [[ "$1" == "enterprise" ]] && enterprise=1
-      tags="$1,udf_query"
+      [[ ",$1," == *,enterprise,* ]] && enterprise=1
+      tags="$1"
+      [[ ",$1," == *,udf_query,* ]] || tags="$1,udf_query"
       ;;
     -u) uflag=-u ;;
     -s) sflag=1 ;;
     -S) sflag=2 ;;
     -nofmt) fflag=0 ;;
-    -fix) fixflag=1 ;;
+    -fix) fixflag=2 ;;
+    -fixdiff) fixflag=1 ;;
     -vet) vflag=1 ;;
     -vuln) vulnflag=1 ;;
     -cover) coverflag=1 ;;
@@ -873,18 +888,40 @@ cd ../..
 
 if [[ ($fixflag != 0) ]]
 then
-  echo go fix $* $GOFIXFLAGS ./...
-  go fix $* $GOFIXFLAGS ./...
-  if [ $? -ne 0 ]
-  then
-    exit 1
+  if [[ $fixflag == 1 ]]; then
+    gofixdiff="-diff"
+  else
+    gofixdiff=
   fi
+  gofixdirs=.
   if [[ $enterprise == 1 ]]; then
-    (echo go fix $* $GOFIXFLAGS ../query-ee/...; cd ../query-ee; go fix $* $GOFIXFLAGS ./...)
-    if [ $? -ne 0 ]
-    then
+    gofixdirs=". ../query-ee"
+  fi
+  gofixpending=0
+  for d in $gofixdirs; do
+    echo "(cd $d; go fix $gofixdiff $* $GOFIXFLAGS $GOFIXSKIP ./...)  # can take minutes on a cold build cache"
+    out=$(cd $d && go fix $gofixdiff $* $GOFIXFLAGS $GOFIXSKIP ./... 2>&1)
+    rc=$?
+    # go fix -diff exits 1 when it has a diff to show; only a failure without one is an error
+    if [[ $rc -ne 0 && ( -z "$gofixdiff" || "$out" != *"+++ "* ) ]]; then
+      echo "$out"
       exit 1
     fi
+    if [[ -n "$gofixdiff" && "$out" == *"+++ "* ]]; then
+      # file names only; the full diff is go fix -diff's to show
+      echo "$out" | sed -n 's/^+++ \(.*\) (new)$/  \1/p'
+      gofixpending=1
+    elif [[ -n "$out" ]]; then
+      echo "$out"
+    fi
+  done
+  if [[ $gofixpending != 0 ]]; then
+    # the arguments as typed, with -fixdiff as -fix and without -u, so that the rewrites
+    # applied are the ones listed and not those of freshly updated dependencies
+    fixargs=" $origargs "
+    fixargs=${fixargs/ -fixdiff / -fix }
+    fixargs=${fixargs// -u / }
+    echo "go fix would rewrite the files above; run './build.sh${fixargs% }' to apply"
   fi
 fi
 
