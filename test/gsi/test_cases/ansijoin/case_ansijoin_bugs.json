@@ -700,5 +700,173 @@
                 "p": []
             }
         ]
+    },
+    {
+        "testcase": "MB-76115, part 1, lookup JOIN on META().id = an array, no document",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'Join' AND v.`as` = 'c' AND v.on_keys IS NOT NULL END"
+        },
+        "statements": "SELECT RAW c.customerId FROM purchase p JOIN customer c ON META(c).id = [p.customerId || \"_\" || p.test_id] WHERE p.purchaseId = \"purchase1016\"",
+        "results": []
+    },
+    {
+        "testcase": "MB-76115, part 2, lookup JOIN on META().id = a string",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'Join' AND v.`as` = 'c' AND v.on_keys IS NOT NULL END"
+        },
+        "statements": "SELECT RAW c.customerId FROM purchase p JOIN customer c ON META(c).id = p.customerId || \"_\" || p.test_id WHERE p.purchaseId = \"purchase1016\"",
+        "results": [
+            "customer139"
+        ]
+    },
+    {
+        "testcase": "MB-76115, part 3, lookup LEFT JOIN on an array = META().id",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'Join' AND v.`as` = 'c' AND v.on_keys IS NOT NULL END"
+        },
+        "statements": "SELECT p.purchaseId, c.customerId FROM purchase p LEFT JOIN customer c ON [p.customerId || \"_\" || p.test_id] = META(c).id WHERE p.purchaseId = \"purchase1016\"",
+        "results": [
+            {
+                "purchaseId": "purchase1016"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76115, part 4, lookup LEFT JOIN on META().id = an array with another ON term",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'Join' AND v.`as` = 'c' AND v.on_keys IS NOT NULL END"
+        },
+        "statements": "SELECT p.purchaseId, c.customerId FROM purchase p LEFT JOIN customer c ON META(c).id = [p.customerId || \"_\" || p.test_id] AND c.type = \"customer\" WHERE p.purchaseId = \"purchase1016\"",
+        "results": [
+            {
+                "purchaseId": "purchase1016"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76115, part 5, lookup NEST on META().id = an array, no row",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'Nest' AND v.`as` = 'c' AND v.on_keys IS NOT NULL END"
+        },
+        "statements": "SELECT p.purchaseId, c FROM purchase p NEST customer c ON META(c).id = [p.customerId || \"_\" || p.test_id] WHERE p.purchaseId = \"purchase1016\"",
+        "results": []
+    },
+    {
+        "testcase": "MB-76115, part 6, lookup JOIN on META().id IN a string, no document",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'Join' AND v.`as` = 'c' AND v.on_keys IS NOT NULL END"
+        },
+        "statements": "SELECT RAW c.customerId FROM purchase p JOIN customer c ON META(c).id IN p.customerId || \"_\" || p.test_id WHERE p.purchaseId = \"purchase1016\"",
+        "results": []
+    },
+    {
+        "testcase": "MB-76115, part 7, lookup JOIN on META().id IN an array with a duplicate, one row",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'Join' AND v.`as` = 'c' AND v.on_keys IS NOT NULL END"
+        },
+        "statements": "SELECT RAW c.customerId FROM purchase p JOIN customer c ON META(c).id IN [p.customerId || \"_\" || p.test_id, p.customerId || \"_\" || p.test_id] WHERE p.purchaseId = \"purchase1016\"",
+        "results": [
+            "customer139"
+        ]
+    },
+    {
+        "testcase": "MB-76115, part 8, lookup JOIN on META().id = an array, covered left side, no row",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`as` = 'p' AND v.`index` = 'purch_customerId_metaid' AND v.covers IS NOT MISSING END AND ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'Join' AND v.`as` = 'c' AND v.on_keys LIKE '%cover (%' END"
+        },
+        "statements": "SELECT RAW COUNT(*) FROM purchase p JOIN customer c ON META(c).id = [p.customerId || \"_\" || p.test_id] WHERE p.customerId || \"_\" || p.test_id = \"customer139_ansijoin\"",
+        "results": [
+            0
+        ]
+    },
+    {
+        "testcase": "MB-76115, part 9, lookup JOIN on META().id = a string, covered left side",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`as` = 'p' AND v.`index` = 'purch_customerId_metaid' AND v.covers IS NOT MISSING END AND ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'Join' AND v.`as` = 'c' AND v.on_keys LIKE '%cover (%' END"
+        },
+        "statements": "SELECT RAW COUNT(*) FROM purchase p JOIN customer c ON META(c).id = p.customerId || \"_\" || p.test_id WHERE p.customerId || \"_\" || p.test_id = \"customer139_ansijoin\"",
+        "results": [
+            17
+        ]
+    },
+    {
+        "testcase": "MB-76115, part 10, lookup JOIN on META().id IN an array with a duplicate, covered left side, one row each",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`as` = 'p' AND v.`index` = 'purch_customerId_metaid' AND v.covers IS NOT MISSING END AND ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'Join' AND v.`as` = 'c' AND v.on_keys LIKE '%cover (%' END"
+        },
+        "statements": "SELECT RAW COUNT(*) FROM purchase p JOIN customer c ON META(c).id IN [p.customerId || \"_\" || p.test_id, p.customerId || \"_\" || p.test_id] WHERE p.customerId || \"_\" || p.test_id = \"customer139_ansijoin\"",
+        "results": [
+            17
+        ]
     }
 ]
