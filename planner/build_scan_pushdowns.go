@@ -537,6 +537,15 @@ func (this *builder) useIndexOrder(entry *indexEntry, keys expression.Expression
 	i := 0
 	indexOrder := make(plan.IndexKeyOrders, 0, len(keys))
 	partSortTermCount := 0
+
+	// keys can have META().id after the index keys (see buildCoveringScan()). Index entries
+	// with equal index keys are in META().id order only within an index partition: the GSI
+	// client merges the partitions of an index on the index keys alone, so for a partitioned
+	// index META().id after the index keys is not in index order (MB-76119)
+	nKeys := len(keys)
+	if len(entry.partitionKeys) > 0 && nKeys > len(entry.keys) {
+		nKeys = len(entry.keys)
+	}
 outer:
 	for _, orderTerm := range this.order.Terms() {
 
@@ -556,7 +565,7 @@ outer:
 		}
 
 		// non-constant orderTerms are more than index keys
-		if i >= len(keys) {
+		if i >= nKeys {
 			// match with condition EQ terms
 			if equalConditionFilter(filters, orderTerm.Expression().String()) {
 				partSortTermCount++
@@ -592,7 +601,7 @@ outer:
 			} else if eq, _ := entry.spans.EquivalenceRangeAt(i); eq {
 				// orderTerm not yet matched, but can skip equivalence range key, don't add to indexOrder
 				i++
-				if i >= len(keys) {
+				if i >= nKeys {
 					return false, indexOrder, partSortTermCount
 				}
 			} else {

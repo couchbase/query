@@ -955,5 +955,101 @@
         "results": [
             "nlk15"
         ]
+    },
+    {
+        "testcase": "MB-76119, part 1, ORDER BY an index key and META().id through a partitioned index is sorted",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix12' END AND (ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` = 'Order' END)"
+        },
+        "statements": "SELECT RAW META(t).id FROM orders AS t USE INDEX (iorix12) WHERE t.test_id = \"partorder\" AND t.a > 0 ORDER BY t.a, META(t).id",
+        "ordered": true,
+        "results": [
+            "por00",
+            "por01",
+            "por02",
+            "por03",
+            "por04",
+            "por05",
+            "por06",
+            "por07",
+            "por08",
+            "por09",
+            "por10",
+            "por11"
+        ]
+    },
+    {
+        "testcase": "MB-76119, part 2, ORDER BY an index key and META().id with OFFSET and LIMIT through a partitioned index",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix12' END AND (ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` = 'Order' END)"
+        },
+        "statements": "SELECT RAW META(t).id FROM orders AS t USE INDEX (iorix12) WHERE t.test_id = \"partorder\" AND t.a > 0 ORDER BY t.a, META(t).id LIMIT 2 OFFSET 9",
+        "ordered": true,
+        "results": [
+            "por09",
+            "por10"
+        ]
+    },
+    {
+        "testcase": "MB-76119, part 3, ORDER BY a DESC index key and META().id through a partitioned index is sorted",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix14' END AND (ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` = 'Order' END)"
+        },
+        "statements": "SELECT RAW META(t).id FROM orders AS t USE INDEX (iorix14) WHERE t.test_id = \"partorder\" AND t.a > 0 ORDER BY t.a DESC, META(t).id",
+        "ordered": true,
+        "results": [
+            "por10",
+            "por11",
+            "por00",
+            "por01",
+            "por02",
+            "por03",
+            "por04",
+            "por05",
+            "por06",
+            "por07",
+            "por08",
+            "por09"
+        ]
+    },
+    {
+        "testcase": "MB-76119, part 4, ORDER BY an index key and META().id through an index that is not partitioned uses the index order",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix13' END AND NOT (ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` = 'Order' END)"
+        },
+        "statements": "SELECT RAW META(t).id FROM orders AS t USE INDEX (iorix13) WHERE t.test_id = \"partorder\" AND t.a > 0 ORDER BY t.a, META(t).id LIMIT 2 OFFSET 9",
+        "ordered": true,
+        "results": [
+            "por09",
+            "por10"
+        ]
     }
 ]
