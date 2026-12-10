@@ -41,6 +41,10 @@ func TestComposeSargSpanNotExact(t *testing.T) {
 func TestSargNullOrMissingBound(t *testing.T) {
 	a := expression.NewField(expression.NewIdentifier("t"), expression.NewFieldName("a", false))
 	zero := expression.NewConstant(0)
+	// constants that are not folded when the query is planned, but whose value is NULL
+	// (MB-76118): TRUNC("null") and TONUMBER("number")
+	truncTypeNull := expression.NewTrunc(expression.NewType(expression.NULL_EXPR))
+	toNumberTypeOne := expression.NewToNumber(expression.NewType(expression.NewConstant(1)))
 
 	empty := []struct {
 		name string
@@ -54,6 +58,10 @@ func TestSargNullOrMissingBound(t *testing.T) {
 		{"MISSING = a", expression.NewEq(expression.MISSING_EXPR, a)},
 		{"a >= NULL AND a <= 0", expression.NewAnd(expression.NewLE(expression.NULL_EXPR, a),
 			expression.NewLE(a, zero))},
+		{"a > TRUNC(TYPE(NULL))", expression.NewLT(truncTypeNull, a)},
+		{"a >= TRUNC(TYPE(NULL))", expression.NewLE(truncTypeNull, a)},
+		{"a = TRUNC(TYPE(NULL))", expression.NewEq(a, truncTypeNull)},
+		{"a > TONUMBER(TYPE(1))", expression.NewLT(toNumberTypeOne, a)},
 	}
 	for _, c := range empty {
 		t.Run(c.name, func(t *testing.T) {

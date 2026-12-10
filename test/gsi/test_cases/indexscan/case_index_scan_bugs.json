@@ -733,6 +733,91 @@
         ]
     },
     {
+        "testcase": "MB-76084, part 11, aggregate with greater than a constant that is NULL but not folded (MB-76118)",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`index` = 'inbix3' AND (v.`#operator` LIKE 'IndexCountScan%' OR (v.`#operator` LIKE 'IndexScan%' AND v.index_group_aggs IS NOT NULL)) END"
+        },
+        "statements": "SELECT RAW COUNT(*) FROM orders AS t USE INDEX (inbix3) WHERE t.test_id = \"nullbound\" AND t.n > TRUNC(TYPE(NULL))",
+        "results": [
+            0
+        ]
+    },
+    {
+        "testcase": "MB-76084, part 12, aggregate with greater than or equal to a constant that is NULL but not folded (MB-76118)",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`index` = 'inbix3' AND (v.`#operator` LIKE 'IndexCountScan%' OR (v.`#operator` LIKE 'IndexScan%' AND v.index_group_aggs IS NOT NULL)) END"
+        },
+        "statements": "SELECT RAW COUNT(*) FROM orders AS t USE INDEX (inbix3) WHERE t.test_id = \"nullbound\" AND t.n >= TRUNC(TYPE(NULL))",
+        "results": [
+            0
+        ]
+    },
+    {
+        "testcase": "MB-76084, part 13, aggregate with equal to a constant that is NULL but not folded (MB-76118)",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`index` = 'inbix3' AND (v.`#operator` LIKE 'IndexCountScan%' OR (v.`#operator` LIKE 'IndexScan%' AND v.index_group_aggs IS NOT NULL)) END"
+        },
+        "statements": "SELECT RAW COUNT(*) FROM orders AS t USE INDEX (inbix3) WHERE t.test_id = \"nullbound\" AND t.n = TRUNC(TYPE(NULL))",
+        "results": [
+            0
+        ]
+    },
+    {
+        "testcase": "MB-76084, part 14, aggregate with greater than TONUMBER(TYPE(1)), which is NULL (MB-76118)",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`index` = 'inbix3' AND (v.`#operator` LIKE 'IndexCountScan%' OR (v.`#operator` LIKE 'IndexScan%' AND v.index_group_aggs IS NOT NULL)) END"
+        },
+        "statements": "SELECT RAW COUNT(*) FROM orders AS t USE INDEX (inbix3) WHERE t.test_id = \"nullbound\" AND t.n > TONUMBER(TYPE(1))",
+        "results": [
+            0
+        ]
+    },
+    {
+        "testcase": "MB-76084, part 15, aggregate with BETWEEN a constant that is NULL but not folded and a constant (MB-76118)",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`index` = 'inbix3' AND (v.`#operator` LIKE 'IndexCountScan%' OR (v.`#operator` LIKE 'IndexScan%' AND v.index_group_aggs IS NOT NULL)) END"
+        },
+        "statements": "SELECT RAW COUNT(*) FROM orders AS t USE INDEX (inbix3) WHERE t.test_id = \"nullbound\" AND t.n BETWEEN TRUNC(TYPE(NULL)) AND 10",
+        "results": [
+            0
+        ]
+    },
+    {
         "testcase": "MB-76031, part 1, NOT LIKE with a prefix only on strings",
         "ignore": "index_id",
         "explain": {
