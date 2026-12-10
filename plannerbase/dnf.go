@@ -248,6 +248,21 @@ func (this *DNF) VisitNot(expr *expression.Not) (interface{}, error) {
 		return expression.TRUE_EXPR, nil
 	}
 
+	// MB-76031: a LIKE with a literal prefix is rewritten to a range of strings (or an
+	// equality) only where it is used as a condition (see visitLike), so the operand of the
+	// NOT, which is not, is still a LIKE, also when it comes from below an AND, OR or NOT.
+	// LIKE is not TRUE for a value that is not a string, and neither is NOT LIKE: where the
+	// NOT is used as a condition, keep the negated range to strings. (The AND is FALSE, not
+	// NULL, for a value that is not a string, which is the same as a condition.)
+	if like, ok := expr.Operand().(expression.LikeFunction); ok && this.cond && this.like {
+		if rng := likeRange(like); rng != nil {
+			and := expression.NewAnd(expression.NewNot(rng), expression.NewIsString(like.First()))
+			// the AND is in place of the NOT, so its operands are used as conditions
+			defer this.setCondChildren(true)()
+			return this.VisitAnd(and)
+		}
+	}
+
 	var exp expression.Expression = expr
 
 	switch operand := expr.Operand().(type) {
@@ -496,32 +511,50 @@ func (this *DNF) visitLike(expr expression.LikeFunction) (interface{}, error) {
 		return expr, err
 	}
 
+	// the range (or equality) is TRUE for the same values as the LIKE, but is FALSE, not
+	// NULL, for a value that is not a string: it is put in place of the LIKE only where the
+	// LIKE is used as a condition (MB-76031). Elsewhere, e.g. below NOT, IS NULL or in the
+	// SATISFIES of an ANY, the LIKE is kept, and gives the same index spans. (A SATISFIES is
+	// not mapped as a condition: on 7.6.x NOT LIKE in it would get exact spans to strings
+	// with the high bound [], which the indexer takes as no bound, MB-64717.)
+	rng := likeRange(expr)
+	if rng == nil || !this.cond {
+		return expr, nil
+	}
+	return rng, nil
+}
+
+/*
+The range of strings (or the equality) a LIKE with a literal prefix is TRUE for, or nil,
+with the LIKE marked as a default LIKE, when it has no literal prefix the range can be
+built from.
+*/
+func likeRange(expr expression.LikeFunction) expression.Expression {
 	re := expr.Regexp()
 	if re == nil {
 		expr.SetExprFlag(expression.EXPR_DEFAULT_LIKE)
-		return expr, nil
+		return nil
 	}
 
 	prefix, complete := re.LiteralPrefix()
 	if complete {
-		eq := expression.NewEq(expr.First(), expression.NewConstant(prefix))
-		return eq, nil
+		return expression.NewEq(expr.First(), expression.NewConstant(prefix))
 	}
 
 	if prefix == "" {
 		expr.SetExprFlag(expression.EXPR_DEFAULT_LIKE)
-		return expr, nil
+		return nil
 	}
 
 	last := len(prefix) - 1
 	if last < 0 || prefix[last] >= math.MaxUint8 {
 		expr.SetExprFlag(expression.EXPR_DEFAULT_LIKE)
-		return expr, nil
+		return nil
 	}
 
 	if re.NumSubexp() != 1 || re.String()[len(prefix):] != "(.*)" {
 		expr.SetExprFlag(expression.EXPR_DEFAULT_LIKE)
-		return expr, nil
+		return nil
 	}
 
 	// Now exactSpan = true, so we normalize to comparison
@@ -535,7 +568,7 @@ func (this *DNF) visitLike(expr expression.LikeFunction) (interface{}, error) {
 	lt.SetExprFlag(expression.EXPR_DERIVED_FROM_LIKE)
 	and := expression.NewAnd(ge, lt)
 	and.SetExprFlag(expression.EXPR_DERIVED_RANGE)
-	return and, nil
+	return and
 }
 
 // no need to do DNF transformation for CASE expressions

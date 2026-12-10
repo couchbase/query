@@ -336,3 +336,154 @@ func TestDNFConstantUnderValue(t *testing.T) {
 		})
 	}
 }
+
+// MB-76031: LIKE (or REGEXP_LIKE) with a literal prefix is rewritten to a range of strings,
+// or an equality, and is not TRUE for a value that is not a string; NOT LIKE is not either.
+// The rewritten NOT LIKE must be TRUE for the same values as NOT LIKE, after the filter
+// pass and after the DNF pass, and must not be left as NOT LIKE when it can be rewritten.
+func TestDNFNotLike(t *testing.T) {
+	str := func(s string) expression.Expression { return expression.NewConstant(s) }
+	vInB := func() expression.Bindings {
+		return expression.Bindings{expression.NewSimpleBinding("v", field("b"))}
+	}
+	notLikeV := func() expression.Expression {
+		return expression.NewNotLike(expression.NewIdentifier("v"), str("x%"), expression.DEFAULT_ESCAPE_EXPR)
+	}
+	like := func() expression.Expression {
+		return expression.NewLike(field("b"), str("x%"), expression.DEFAULT_ESCAPE_EXPR)
+	}
+
+	cases := []struct {
+		name      string
+		expr      func() expression.Expression
+		rewritten bool // no LIKE is left after the rewrite
+	}{
+		{"NOT LIKE prefix", func() expression.Expression {
+			return expression.NewNotLike(field("b"), str("x%"), expression.DEFAULT_ESCAPE_EXPR)
+		}, true},
+		{"NOT LIKE literal", func() expression.Expression {
+			return expression.NewNotLike(field("b"), str("x"), expression.DEFAULT_ESCAPE_EXPR)
+		}, true},
+		{"NOT LIKE empty string", func() expression.Expression {
+			return expression.NewNotLike(field("b"), str(""), expression.DEFAULT_ESCAPE_EXPR)
+		}, true},
+		{"NOT LIKE no prefix", func() expression.Expression {
+			return expression.NewNotLike(field("b"), str("%x"), expression.DEFAULT_ESCAPE_EXPR)
+		}, false},
+		{"NOT REGEXP_LIKE prefix", func() expression.Expression {
+			return expression.NewNot(expression.NewRegexpLike(field("b"), str("x.*")))
+		}, false},
+		// an operand of an AND or OR used as a condition is used as one too
+		{"NOT LIKE prefix in an AND", func() expression.Expression {
+			return expression.NewAnd(expression.NewNotLike(field("b"), str("x%"), expression.DEFAULT_ESCAPE_EXPR),
+				expression.NewNE(field("b"), str("w")))
+		}, true},
+		{"NOT LIKE prefix in an OR", func() expression.Expression {
+			return expression.NewOr(expression.NewNotLike(field("b"), str("x%"), expression.DEFAULT_ESCAPE_EXPR),
+				expression.NewEq(field("b"), num(1)))
+		}, true},
+		// a LIKE below the NOT through an OR, AND or NOT is rewritten too
+		{"NOT of LIKE prefix OR", func() expression.Expression {
+			return expression.NewNot(expression.NewOr(like(), expression.NewEq(field("b"), num(1))))
+		}, true},
+		{"NOT of LIKE prefix AND", func() expression.Expression {
+			return expression.NewNot(expression.NewAnd(like(), expression.NewNE(field("b"), str("xb"))))
+		}, true},
+		{"NOT NOT LIKE prefix", func() expression.Expression {
+			return expression.NewNot(expression.NewNot(like()))
+		}, true},
+		{"NOT NOT NOT LIKE prefix", func() expression.Expression {
+			return expression.NewNot(expression.NewNot(expression.NewNot(like())))
+		}, true},
+		{"NOT of NOT LIKE prefix OR", func() expression.Expression {
+			return expression.NewNot(expression.NewOr(expression.NewNot(like()), expression.NewEq(field("b"), num(1))))
+		}, true},
+		// a LIKE not used as a condition is kept, below NOT too
+		{"LIKE prefix IS NULL", func() expression.Expression {
+			return expression.NewIsNull(like())
+		}, false},
+		{"NOT LIKE prefix IS NULL", func() expression.Expression {
+			return expression.NewIsNull(expression.NewNotLike(field("b"), str("x%"), expression.DEFAULT_ESCAPE_EXPR))
+		}, false},
+		// the SATISFIES of ANY, EVERY or ANY AND EVERY is not mapped as a condition: a LIKE
+		// in it is kept
+		{"ANY NOT LIKE prefix", func() expression.Expression {
+			return expression.NewAny(vInB(), notLikeV())
+		}, false},
+		{"EVERY NOT LIKE prefix", func() expression.Expression {
+			return expression.NewEvery(vInB(), notLikeV())
+		}, false},
+		{"ANY AND EVERY NOT LIKE prefix", func() expression.Expression {
+			return expression.NewAnyEvery(vInB(), notLikeV())
+		}, false},
+		{"ANY NOT of LIKE prefix OR", func() expression.Expression {
+			return expression.NewAny(vInB(), expression.NewNot(expression.NewOr(
+				expression.NewLike(expression.NewIdentifier("v"), str("x%"), expression.DEFAULT_ESCAPE_EXPR),
+				expression.NewEq(expression.NewIdentifier("v"), num(5)))))
+		}, false},
+		{"NOT ANY LIKE prefix", func() expression.Expression {
+			return expression.NewNot(expression.NewAny(vInB(),
+				expression.NewLike(expression.NewIdentifier("v"), str("x%"), expression.DEFAULT_ESCAPE_EXPR)))
+		}, false},
+		{"ANY NOT LIKE prefix IS NULL", func() expression.Expression {
+			return expression.NewIsNull(expression.NewAny(vInB(), notLikeV()))
+		}, false},
+	}
+
+	values := []interface{}{nil, true, 0, 1, "", "x", "xa", "w", "y", []interface{}{}, []interface{}{"x"},
+		[]interface{}{1}, []interface{}{"w", 1}, []interface{}{"xa", "y"},
+		[]interface{}{"y", ""}, []interface{}{"xa"}, []interface{}{5}, []interface{}{nil}, []interface{}{"y", nil},
+		map[string]interface{}{}, map[string]interface{}{"x": 1}}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			filter, err := NewDNF(c.expr(), true, false).Map(c.expr())
+			if err != nil {
+				t.Fatalf("filter pass: %v", err)
+			}
+			dnf, err := NewDNF(filter.Copy(), true, true).Map(filter.Copy())
+			if err != nil {
+				t.Fatalf("DNF pass: %v", err)
+			}
+
+			for _, pass := range []struct {
+				name string
+				expr expression.Expression
+			}{{"filter", filter}, {"DNF", dnf}} {
+				if c.rewritten && hasLike(pass.expr) {
+					t.Errorf("%s pass: not rewritten: %s", pass.name, pass.expr)
+				}
+
+				items := []value.Value{value.NewValue(map[string]interface{}{"t": map[string]interface{}{}})}
+				for _, v := range values {
+					items = append(items, value.NewValue(map[string]interface{}{"t": map[string]interface{}{"b": v}}))
+				}
+				for _, item := range items {
+					want, err := c.expr().Evaluate(item, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					got, err := pass.expr.Evaluate(item, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got.Truth() != want.Truth() || (want.Truth() && got.Type() != want.Type()) {
+						t.Errorf("%s pass: %s on %v: got %v, want %v", pass.name, pass.expr, item, got, want)
+					}
+				}
+			}
+		})
+	}
+}
+
+func hasLike(expr expression.Expression) bool {
+	if _, ok := expr.(expression.LikeFunction); ok {
+		return true
+	}
+	for _, child := range expr.Children() {
+		if hasLike(child) {
+			return true
+		}
+	}
+	return false
+}
