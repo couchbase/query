@@ -193,8 +193,12 @@ func TestIndexScan(t *testing.T) {
 	runStmt(qc, "CREATE INDEX iorix9 ON orders (a) WHERE test_id = \"indexbugs\"")
 	runStmt(qc, "CREATE INDEX iorix10 ON orders (b) WHERE test_id = \"notlike\"")
 	runStmt(qc, "CREATE INDEX iorix11 ON orders (DISTINCT ARRAY v FOR v IN b END) WHERE test_id = \"notlike\"")
+	runStmt(qc, "CREATE INDEX iorix12 ON orders (a) PARTITION BY HASH(META().id) WHERE test_id = \"partorder\"")
+	runStmt(qc, "CREATE INDEX iorix13 ON orders (a) WHERE test_id = \"partorder\"")
+	runStmt(qc, "CREATE INDEX iorix14 ON orders (a DESC) PARTITION BY HASH(META().id) WHERE test_id = \"partorder\"")
 	runStmt(qc, "CREATE INDEX inbix1 ON orders (ALL ARRAY v FOR v IN c END) WHERE test_id = \"nullbound\"")
 	runStmt(qc, "CREATE INDEX inbix2 ON orders (DISTINCT ARRAY v FOR v IN c END) WHERE test_id = \"nullbound\"")
+	runStmt(qc, "CREATE INDEX inbix3 ON orders (n) WHERE test_id = \"nullbound\"")
 	runStmt(qc, "CREATE INDEX ishix1 ON shellTest (c1, c2)")
 	runStmt(qc, "CREATE INDEX ishix2 ON shellTest (c2, c1)")
 	runStmt(qc, "CREATE INDEX ishix3 ON shellTest(c5, c6, c7, c8, c9)")
@@ -219,8 +223,12 @@ func TestIndexScan(t *testing.T) {
 	runStmt(qc, "DROP INDEX orders.iorix9")
 	runStmt(qc, "DROP INDEX orders.iorix10")
 	runStmt(qc, "DROP INDEX orders.iorix11")
+	runStmt(qc, "DROP INDEX orders.iorix12")
+	runStmt(qc, "DROP INDEX orders.iorix13")
+	runStmt(qc, "DROP INDEX orders.iorix14")
 	runStmt(qc, "DROP INDEX orders.inbix1")
 	runStmt(qc, "DROP INDEX orders.inbix2")
+	runStmt(qc, "DROP INDEX orders.inbix3")
 	runStmt(qc, "DROP INDEX shellTest.ishix1")
 	runStmt(qc, "DROP INDEX shellTest.ishix2")
 	runStmt(qc, "DROP INDEX shellTest.ishix3")
@@ -244,7 +252,7 @@ func TestIndexScan(t *testing.T) {
 		t.Errorf("did not expect err %s", rr.Err.Error())
 	}
 	rr = runStmt(qc, "delete from orders where test_id IN [\"ua\", \"skipranges\", \"ordernulls\", \"parameters\", \"idxfltr\", "+
-		"\"indexbugs\", \"nullbound\", \"notlike\"]")
+		"\"indexbugs\", \"nullbound\", \"notlike\", \"partorder\"]")
 	if rr.Err != nil {
 		t.Errorf("did not expect err %s", rr.Err.Error())
 	}

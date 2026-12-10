@@ -41,6 +41,10 @@ func TestComposeSargSpanNotExact(t *testing.T) {
 func TestSargNullOrMissingBound(t *testing.T) {
 	a := expression.NewField(expression.NewIdentifier("t"), expression.NewFieldName("a", false))
 	zero := expression.NewConstant(0)
+	// constants that are not folded when the query is planned, but whose value is NULL
+	// (MB-76118): TRUNC("null") and TONUMBER("number")
+	truncTypeNull := expression.NewTrunc(expression.NewType(expression.NULL_EXPR))
+	toNumberTypeOne := expression.NewToNumber(expression.NewType(expression.NewConstant(1)))
 
 	empty := []struct {
 		name string
@@ -54,6 +58,10 @@ func TestSargNullOrMissingBound(t *testing.T) {
 		{"MISSING = a", expression.NewEq(expression.MISSING_EXPR, a)},
 		{"a >= NULL AND a <= 0", expression.NewAnd(expression.NewLE(expression.NULL_EXPR, a),
 			expression.NewLE(a, zero))},
+		{"a > TRUNC(TYPE(NULL))", expression.NewLT(truncTypeNull, a)},
+		{"a >= TRUNC(TYPE(NULL))", expression.NewLE(truncTypeNull, a)},
+		{"a = TRUNC(TYPE(NULL))", expression.NewEq(a, truncTypeNull)},
+		{"a > TONUMBER(TYPE(1))", expression.NewLT(toNumberTypeOne, a)},
 	}
 	for _, c := range empty {
 		t.Run(c.name, func(t *testing.T) {
@@ -79,5 +87,45 @@ func TestSargNullOrMissingBound(t *testing.T) {
 		if got == nil || got == _EMPTY_SPANS {
 			t.Errorf("%v: got %v, want a span", pred, got)
 		}
+	}
+}
+
+// MB-76036, MB-76095: NOT IN a subquery or a WITH variable can be TRUE for a NULL index key,
+// since NULL IN [] is FALSE and a subquery may return no rows. Such a NOT IN must not get the
+// span of IS VALUED, i.e. "k > null", which leaves out the NULL keys.
+func TestSargNotInMayBeEmpty(t *testing.T) {
+	cases := []struct {
+		pred   string
+		valued bool
+	}{
+		{"l.k NOT IN (SELECT RAW r.k FROM r)", false},
+		{"NOT (l.k IN (SELECT RAW r.k FROM r))", false},
+		{"l.k NOT IN (SELECT RAW r.k FROM r WHERE r.k = l.k)", false},
+		{"l.k NOT IN []", false},
+		{"l.k NOT IN $p", false},
+		{"l.k NOT IN [1, 2]", true}, // NULL NOT IN [1, 2] is NULL
+	}
+	for _, c := range cases {
+		t.Run(c.pred, func(t *testing.T) {
+			pred, key := parseWhereAndKey(t, c.pred)
+			got, _, err := sargFor(pred, nil, key, false, false, nil, nil, false, false, false, false, false, 0, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (got == _VALUED_SPANS) != c.valued {
+				t.Errorf("got %v, want valued spans %v", got, c.valued)
+			}
+		})
+	}
+
+	// a WITH variable, e.g. "WITH c AS (subquery) ... WHERE NOT l.k IN c"
+	_, key := parseWhereAndKey(t, "TRUE")
+	pred := expression.NewNot(expression.NewIn(key, expression.NewIdentifier("c")))
+	got, _, err := sargFor(pred, nil, key, false, false, nil, nil, false, false, false, false, false, 0, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == _VALUED_SPANS {
+		t.Errorf("%v: got valued spans", pred)
 	}
 }

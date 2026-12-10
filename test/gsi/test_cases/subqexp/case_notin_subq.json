@@ -1,0 +1,57 @@
+[
+    {
+        "testcase": "MB-76036 MB-76095, part 1, NOT IN a subquery with no rows includes NULL keys",
+        "statements": "SELECT RAW META(t).id FROM shellTest AS t WHERE t.test_id = \"notinsubq\" AND t.`from` NOT IN (SELECT RAW d.`from` FROM shellTest AS d WHERE d.test_id = \"notinsubq\" AND d.`from` = 5) ORDER BY META(t).id",
+        "results": [
+            "nis1",
+            "nis2",
+            "nis4"
+        ]
+    },
+    {
+        "testcase": "MB-76036 MB-76095, part 2, NOT IN a WITH variable with no rows includes NULL index keys",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`as` = 't' AND v.`index` = 'ix1' AND NOT (ANY s IN v.spans SATISFIES s.`range`[0].low = 'null' AND s.`range`[0].inclusion = 0 END) END"
+        },
+        "statements": "WITH c AS (SELECT RAW d.`from` FROM shellTest AS d WHERE d.test_id = \"notinsubq\" AND d.`from` = 5) SELECT RAW META(t).id FROM shellTest AS t WHERE t.test_id = \"notinsubq\" AND NOT t.`from` IN c ORDER BY META(t).id",
+        "results": [
+            "nis1",
+            "nis2",
+            "nis4"
+        ]
+    },
+    {
+        "testcase": "MB-76036 MB-76095, part 3, NOT IN an empty array parameter includes NULL index keys",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`as` = 't' AND v.`index` = 'ix1' AND NOT (ANY s IN v.spans SATISFIES s.`range`[0].low = 'null' AND s.`range`[0].inclusion = 0 END) END"
+        },
+        "statements": "SELECT RAW META(t).id FROM shellTest AS t WHERE t.test_id = \"notinsubq\" AND t.`from` NOT IN $p ORDER BY META(t).id",
+        "namedArgs": { "p": [] },
+        "results": [
+            "nis1",
+            "nis2",
+            "nis4"
+        ]
+    },
+    {
+        "testcase": "MB-76036 MB-76095, part 4, NOT IN a subquery with a row excludes NULL keys",
+        "statements": "SELECT RAW META(t).id FROM shellTest AS t WHERE t.test_id = \"notinsubq\" AND t.`from` NOT IN (SELECT RAW d.`from` FROM shellTest AS d WHERE d.test_id = \"notinsubq\" AND d.`from` = 2) ORDER BY META(t).id",
+        "results": [
+            "nis2"
+        ]
+    }
+]
