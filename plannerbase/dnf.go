@@ -248,6 +248,21 @@ func (this *DNF) VisitNot(expr *expression.Not) (any, error) {
 		return expression.TRUE_EXPR, nil
 	}
 
+	// MB-76031: a LIKE with a literal prefix is rewritten to a range of strings (or an
+	// equality) only where it is used as a condition (see visitLike), so the operand of the
+	// NOT, which is not, is still a LIKE, also when it comes from below an AND, OR or NOT.
+	// LIKE is not TRUE for a value that is not a string, and neither is NOT LIKE: where the
+	// NOT is used as a condition, keep the negated range to strings. (The AND is FALSE, not
+	// NULL, for a value that is not a string, which is the same as a condition.)
+	if like, ok := expr.Operand().(expression.LikeFunction); ok && this.cond && this.like {
+		if rng := likeRange(like); rng != nil {
+			and := expression.NewAnd(expression.NewNot(rng), expression.NewIsString(like.First()))
+			// the AND is in place of the NOT, so its operands are used as conditions
+			defer this.setCondChildren(true)()
+			return this.VisitAnd(and)
+		}
+	}
+
 	var exp expression.Expression = expr
 
 	switch operand := expr.Operand().(type) {
@@ -330,9 +345,43 @@ func (this *DNF) VisitNot(expr *expression.Not) (any, error) {
 }
 
 /*
+ANY, EVERY and ANY AND EVERY use their SATISFIES only for whether it is TRUE, so it is
+used directly as a condition, wherever the collection predicate is used (MB-76031: e.g.
+NOT LIKE in it is kept to strings, with the index spans of the range). The bindings are
+not conditions.
+*/
+func (this *DNF) VisitAny(expr *expression.Any) (any, error) {
+	return this.visitCollPred(expr)
+}
+
+func (this *DNF) VisitEvery(expr *expression.Every) (any, error) {
+	return this.visitCollPred(expr)
+}
+
+func (this *DNF) VisitAnyEvery(expr *expression.AnyEvery) (any, error) {
+	return this.visitCollPred(expr)
+}
+
+func (this *DNF) visitCollPred(expr expression.CollPredicate) (any, error) {
+	restore := this.setCondChildren(false)
+	err := expr.Bindings().MapExpressions(this)
+	restore()
+	if err != nil {
+		return nil, err
+	}
+
+	defer this.setCondChildren(true)()
+	satisfies, err := this.Map(expr.Satisfies())
+	if err != nil {
+		return nil, err
+	}
+	expr.SetSatisfies(satisfies)
+	return expr, nil
+}
+
+/*
 Don't transform subqueries
 */
-
 func (this *DNF) VisitSubquery(expr expression.Subquery) (any, error) {
 	return expr, nil
 }
@@ -506,32 +555,48 @@ func (this *DNF) visitLike(expr expression.LikeFunction) (any, error) {
 		return expr, err
 	}
 
+	// the range (or equality) is TRUE for the same values as the LIKE, but is FALSE, not
+	// NULL, for a value that is not a string: it is put in place of the LIKE only where the
+	// LIKE is used as a condition (MB-76031). Elsewhere, e.g. below NOT or IS NULL, the
+	// LIKE is kept, and gives the same index spans.
+	rng := likeRange(expr)
+	if rng == nil || !this.cond {
+		return expr, nil
+	}
+	return rng, nil
+}
+
+/*
+The range of strings (or the equality) a LIKE with a literal prefix is TRUE for, or nil,
+with the LIKE marked as a default LIKE, when it has no literal prefix the range can be
+built from.
+*/
+func likeRange(expr expression.LikeFunction) expression.Expression {
 	re := expr.Regexp()
 	if re == nil {
 		expr.SetExprFlag(expression.EXPR_DEFAULT_LIKE)
-		return expr, nil
+		return nil
 	}
 
 	prefix, complete := re.LiteralPrefix()
 	if complete {
-		eq := expression.NewEq(expr.First(), expression.NewConstant(prefix))
-		return eq, nil
+		return expression.NewEq(expr.First(), expression.NewConstant(prefix))
 	}
 
 	if prefix == "" {
 		expr.SetExprFlag(expression.EXPR_DEFAULT_LIKE)
-		return expr, nil
+		return nil
 	}
 
 	last := len(prefix) - 1
 	if last < 0 || prefix[last] >= math.MaxUint8 {
 		expr.SetExprFlag(expression.EXPR_DEFAULT_LIKE)
-		return expr, nil
+		return nil
 	}
 
 	if re.NumSubexp() != 1 || re.String()[len(prefix):] != "(.*)" {
 		expr.SetExprFlag(expression.EXPR_DEFAULT_LIKE)
-		return expr, nil
+		return nil
 	}
 
 	// Now exactSpan = true, so we normalize to comparison
@@ -545,7 +610,7 @@ func (this *DNF) visitLike(expr expression.LikeFunction) (any, error) {
 	lt.SetExprFlag(expression.EXPR_DERIVED_FROM_LIKE)
 	and := expression.NewAnd(ge, lt)
 	and.SetExprFlag(expression.EXPR_DERIVED_RANGE)
-	return and, nil
+	return and
 }
 
 // no need to do DNF transformation for CASE expressions
