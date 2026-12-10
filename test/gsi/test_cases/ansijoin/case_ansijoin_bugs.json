@@ -593,6 +593,112 @@
         "statements":"SELECT m.* FROM shellTest AS m JOIN [{\"peroid\":{\"endDateTime\":\"2019-10-31T05:37:00.059Z\",\"startDateTime\":\"2019-10-01T05:37:00.059Z\"}}] p USE NL ON DATE_DIFF_STR(m.peroid.startDateTime, p.peroid.startDateTime, 'millisecond') = 0",
         "results": [
         ]
+    },
+    {
+        "testcase": "MB-76112, part 1, LEFT JOIN with != NULL in ON",
+        "statements": "SELECT c.customerId, p.purchaseId FROM customer c LEFT JOIN purchase p ON c.customerId = p.customerId AND p.purchaseId != NULL WHERE c.lastName = \"Wyman\" ORDER BY c.customerId",
+        "ordered": true,
+        "results": [
+            {
+                "customerId": "customer112"
+            },
+            {
+                "customerId": "customer605"
+            },
+            {
+                "customerId": "customer729"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76112, part 2, COUNT of LEFT JOIN with != NULL in ON",
+        "statements": "SELECT RAW COUNT(*) FROM customer c LEFT JOIN purchase p ON c.customerId = p.customerId AND p.purchaseId != NULL WHERE c.lastName = \"Wyman\"",
+        "ordered": true,
+        "results": [
+            3
+        ]
+    },
+    {
+        "testcase": "MB-76112, part 3, LEFT JOIN with = MISSING in ON",
+        "statements": "SELECT c.customerId, p.purchaseId FROM customer c LEFT JOIN purchase p ON c.customerId = p.customerId AND p.purchaseId = MISSING WHERE c.lastName = \"Wyman\" ORDER BY c.customerId",
+        "ordered": true,
+        "results": [
+            {
+                "customerId": "customer112"
+            },
+            {
+                "customerId": "customer605"
+            },
+            {
+                "customerId": "customer729"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76112, part 4, LEFT JOIN with NOT LIKE NULL in ON",
+        "statements": "SELECT c.customerId, p.purchaseId FROM customer c LEFT JOIN purchase p ON c.customerId = p.customerId AND NOT (p.purchaseId LIKE NULL) WHERE c.lastName = \"Wyman\" ORDER BY c.customerId",
+        "ordered": true,
+        "results": [
+            {
+                "customerId": "customer112"
+            },
+            {
+                "customerId": "customer605"
+            },
+            {
+                "customerId": "customer729"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76112, part 5, LEFT JOIN with BETWEEN NULL AND a constant in ON",
+        "statements": "SELECT c.customerId, p.purchaseId FROM customer c LEFT JOIN purchase p ON c.customerId = p.customerId AND p.purchaseId BETWEEN NULL AND \"z\" WHERE c.lastName = \"Wyman\" ORDER BY c.customerId",
+        "ordered": true,
+        "results": [
+            {
+                "customerId": "customer112"
+            },
+            {
+                "customerId": "customer605"
+            },
+            {
+                "customerId": "customer729"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76112, part 6, hash LEFT JOIN with != NULL in ON",
+        "statements": "SELECT /*+ USE_HASH(p/BUILD) */ c.customerId, p.purchaseId FROM customer c LEFT JOIN purchase p ON c.customerId = p.customerId AND p.purchaseId != NULL WHERE c.lastName = \"Wyman\" ORDER BY c.customerId",
+        "ordered": true,
+        "results": [
+            {
+                "customerId": "customer112"
+            },
+            {
+                "customerId": "customer605"
+            },
+            {
+                "customerId": "customer729"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76112, part 7, LEFT NEST with != NULL in ON",
+        "statements": "SELECT c.customerId, p FROM customer c LEFT NEST purchase p ON c.customerId = p.customerId AND p.purchaseId != NULL WHERE c.lastName = \"Wyman\" ORDER BY c.customerId",
+        "ordered": true,
+        "results": [
+            {
+                "customerId": "customer112",
+                "p": []
+            },
+            {
+                "customerId": "customer605",
+                "p": []
+            },
+            {
+                "customerId": "customer729",
+                "p": []
+            }
+        ]
     }
 ]
-

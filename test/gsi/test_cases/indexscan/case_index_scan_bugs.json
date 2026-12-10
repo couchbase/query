@@ -700,5 +700,84 @@
                 "mx": 5
             }
         ]
+    },
+    {
+        "testcase": "MB-76084, part 1, BETWEEN with a NULL lower bound inside ANY on an array index",
+        "statements": "SELECT RAW META(t).id FROM orders AS t USE INDEX (inbix1) WHERE t.test_id = \"nullbound\" AND ANY v IN t.c SATISFIES v BETWEEN NULL AND 0 END ORDER BY META(t).id",
+        "results": []
+    },
+    {
+        "testcase": "MB-76084, part 2, aggregate with BETWEEN with a NULL lower bound inside ANY on an array index",
+        "statements": "SELECT RAW COUNT(*) FROM orders AS t USE INDEX (inbix1) WHERE t.test_id = \"nullbound\" AND ANY v IN t.c SATISFIES v BETWEEN NULL AND 0 END",
+        "results": [
+            0
+        ]
+    },
+    {
+        "testcase": "MB-76084, part 3, greater than NULL inside ANY on an array index",
+        "statements": "SELECT RAW META(t).id FROM orders AS t USE INDEX (inbix1) WHERE t.test_id = \"nullbound\" AND ANY v IN t.c SATISFIES v > NULL END ORDER BY META(t).id",
+        "results": []
+    },
+    {
+        "testcase": "MB-76084, part 4, BETWEEN with a MISSING lower bound, DISTINCT array index inside ANY on an array index",
+        "statements": "SELECT RAW META(t).id FROM orders AS t USE INDEX (inbix2) WHERE t.test_id = \"nullbound\" AND ANY v IN t.c SATISFIES v BETWEEN MISSING AND 0 END ORDER BY META(t).id",
+        "results": []
+    },
+    {
+        "testcase": "MB-76084, part 5, equal to NULL inside ANY on an array index",
+        "statements": "SELECT RAW META(t).id FROM orders AS t USE INDEX (inbix1) WHERE t.test_id = \"nullbound\" AND ANY v IN t.c SATISFIES v = NULL END ORDER BY META(t).id",
+        "results": []
+    },
+    {
+        "testcase": "MB-76084, part 6, greater than or equal to NULL inside ANY on an array index",
+        "statements": "SELECT RAW META(t).id FROM orders AS t USE INDEX (inbix1) WHERE t.test_id = \"nullbound\" AND ANY v IN t.c SATISFIES v >= NULL END ORDER BY META(t).id",
+        "results": []
+    },
+    {
+        "testcase": "MB-76084, part 7, comparisons with NULL in an AND inside ANY on an array index",
+        "statements": "SELECT RAW META(t).id FROM orders AS t USE INDEX (inbix1) WHERE t.test_id = \"nullbound\" AND ANY v IN t.c SATISFIES v >= NULL AND v <= 0 END ORDER BY META(t).id",
+        "results": []
+    },
+    {
+        "testcase": "MB-76084, part 8, aggregate with greater than NULL, DISTINCT array index inside ANY on an array index",
+        "statements": "SELECT RAW COUNT(*) FROM orders AS t USE INDEX (inbix2) WHERE t.test_id = \"nullbound\" AND ANY v IN t.c SATISFIES v > NULL END",
+        "results": [
+            0
+        ]
+    },
+    {
+        "testcase": "MB-76084, part 9, BETWEEN with constant bounds inside ANY on an array index",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'inbix1' END"
+        },
+        "statements": "SELECT RAW META(t).id FROM orders AS t USE INDEX (inbix1) WHERE t.test_id = \"nullbound\" AND ANY v IN t.c SATISFIES v BETWEEN -1 AND 1 END ORDER BY META(t).id",
+        "results": [
+            "inb001",
+            "inb002"
+        ]
+    },
+    {
+        "testcase": "MB-76084, part 10, IS NULL inside ANY on an array index",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'inbix1' END"
+        },
+        "statements": "SELECT RAW META(t).id FROM orders AS t USE INDEX (inbix1) WHERE t.test_id = \"nullbound\" AND ANY v IN t.c SATISFIES v IS NULL END ORDER BY META(t).id",
+        "results": [
+            "inb003"
+        ]
     }
 ]

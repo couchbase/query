@@ -39,6 +39,8 @@ func (this *sarg) VisitEq(pred *expression.Eq) (interface{}, error) {
 
 	if expr == nil {
 		return _VALUED_SPANS, nil
+	} else if nullOrMissingBound(expr) {
+		return _EMPTY_SPANS, nil
 	}
 
 	selec := this.getSelec(pred)
