@@ -348,6 +348,41 @@ func (this *DNF) VisitNot(expr *expression.Not) (interface{}, error) {
 Don't transform subqueries
 */
 
+/*
+ANY, EVERY and ANY AND EVERY use their SATISFIES only for whether it is TRUE, so it is
+used directly as a condition, wherever the collection predicate is used (MB-76031: e.g.
+NOT LIKE in it is kept to strings, with the index spans of the range). The bindings are
+not conditions.
+*/
+func (this *DNF) VisitAny(expr *expression.Any) (interface{}, error) {
+	return this.visitCollPred(expr)
+}
+
+func (this *DNF) VisitEvery(expr *expression.Every) (interface{}, error) {
+	return this.visitCollPred(expr)
+}
+
+func (this *DNF) VisitAnyEvery(expr *expression.AnyEvery) (interface{}, error) {
+	return this.visitCollPred(expr)
+}
+
+func (this *DNF) visitCollPred(expr expression.CollPredicate) (interface{}, error) {
+	restore := this.setCondChildren(false)
+	err := expr.Bindings().MapExpressions(this)
+	restore()
+	if err != nil {
+		return nil, err
+	}
+
+	defer this.setCondChildren(true)()
+	satisfies, err := this.Map(expr.Satisfies())
+	if err != nil {
+		return nil, err
+	}
+	expr.SetSatisfies(satisfies)
+	return expr, nil
+}
+
 func (this *DNF) VisitSubquery(expr expression.Subquery) (interface{}, error) {
 	return expr, nil
 }
@@ -523,10 +558,8 @@ func (this *DNF) visitLike(expr expression.LikeFunction) (interface{}, error) {
 
 	// the range (or equality) is TRUE for the same values as the LIKE, but is FALSE, not
 	// NULL, for a value that is not a string: it is put in place of the LIKE only where the
-	// LIKE is used as a condition (MB-76031). Elsewhere, e.g. below NOT, IS NULL or in the
-	// SATISFIES of an ANY, the LIKE is kept, and gives the same index spans. (A SATISFIES is
-	// not mapped as a condition: on 7.6.x NOT LIKE in it would get exact spans to strings
-	// with the high bound [], which the indexer takes as no bound, MB-64717.)
+	// LIKE is used as a condition (MB-76031). Elsewhere, e.g. below NOT or IS NULL, the
+	// LIKE is kept, and gives the same index spans.
 	rng := likeRange(expr)
 	if rng == nil || !this.cond {
 		return expr, nil

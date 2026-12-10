@@ -22,6 +22,7 @@ type CollPredicate interface {
 	Expression
 	Bindings() Bindings
 	Satisfies() Expression
+	SetSatisfies(satisfies Expression)
 	EquivalentCollPred(other Expression) bool
 }
 
@@ -187,6 +188,10 @@ func (this *collPredBase) Bindings() Bindings {
 
 func (this *collPredBase) Satisfies() Expression {
 	return this.satisfies
+}
+
+func (this *collPredBase) SetSatisfies(satisfies Expression) {
+	this.satisfies = satisfies
 }
 
 func (this *collPredBase) ArrayId() int {

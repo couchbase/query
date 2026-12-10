@@ -405,29 +405,28 @@ func TestDNFNotLike(t *testing.T) {
 		{"NOT LIKE prefix IS NULL", func() expression.Expression {
 			return expression.NewIsNull(expression.NewNotLike(field("b"), str("x%"), expression.DEFAULT_ESCAPE_EXPR))
 		}, false},
-		// the SATISFIES of ANY, EVERY or ANY AND EVERY is not mapped as a condition: a LIKE
-		// in it is kept
+		// the SATISFIES of ANY, EVERY or ANY AND EVERY is used as a condition
 		{"ANY NOT LIKE prefix", func() expression.Expression {
 			return expression.NewAny(vInB(), notLikeV())
-		}, false},
+		}, true},
 		{"EVERY NOT LIKE prefix", func() expression.Expression {
 			return expression.NewEvery(vInB(), notLikeV())
-		}, false},
+		}, true},
 		{"ANY AND EVERY NOT LIKE prefix", func() expression.Expression {
 			return expression.NewAnyEvery(vInB(), notLikeV())
-		}, false},
+		}, true},
 		{"ANY NOT of LIKE prefix OR", func() expression.Expression {
 			return expression.NewAny(vInB(), expression.NewNot(expression.NewOr(
 				expression.NewLike(expression.NewIdentifier("v"), str("x%"), expression.DEFAULT_ESCAPE_EXPR),
 				expression.NewEq(expression.NewIdentifier("v"), num(5)))))
-		}, false},
+		}, true},
 		{"NOT ANY LIKE prefix", func() expression.Expression {
 			return expression.NewNot(expression.NewAny(vInB(),
 				expression.NewLike(expression.NewIdentifier("v"), str("x%"), expression.DEFAULT_ESCAPE_EXPR)))
-		}, false},
+		}, true},
 		{"ANY NOT LIKE prefix IS NULL", func() expression.Expression {
 			return expression.NewIsNull(expression.NewAny(vInB(), notLikeV()))
-		}, false},
+		}, true},
 	}
 
 	values := []interface{}{nil, true, 0, 1, "", "x", "xa", "w", "y", []interface{}{}, []interface{}{"x"},
