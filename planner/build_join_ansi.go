@@ -900,6 +900,11 @@ func (this *builder) buildAnsiJoinScan(node *algebra.KeyspaceTerm, onclause, fil
 
 	var primaryJoinKeys expression.Expression
 
+	// A lookup join on primaryJoinKeys does not evaluate the primary join filter: it takes a
+	// string as one document key, and each string element of an array as a document key.
+	// For META().id = x, x is wrapped in an array, so that an array x gives no key (an array
+	// is never equal to a string); for META().id IN x, duplicates are removed from x, so that
+	// a document is joined once, and a string x gives no key.
 	if !node.IsCommaJoin() {
 		for _, fltr := range filters {
 			if fltr.IsOnclause() {
@@ -907,19 +912,19 @@ func (this *builder) buildAnsiJoinScan(node *algebra.KeyspaceTerm, onclause, fil
 					if eqFltr.First().EquivalentTo(id) {
 						node.SetPrimaryJoin()
 						fltr.SetPrimaryJoin()
-						primaryJoinKeys = eqFltr.Second().Copy()
+						primaryJoinKeys = expression.NewArrayConstruct(eqFltr.Second().Copy())
 						break
 					} else if eqFltr.Second().EquivalentTo(id) {
 						node.SetPrimaryJoin()
 						fltr.SetPrimaryJoin()
-						primaryJoinKeys = eqFltr.First().Copy()
+						primaryJoinKeys = expression.NewArrayConstruct(eqFltr.First().Copy())
 						break
 					}
 				} else if inFltr, ok := fltr.FltrExpr().(*expression.In); ok {
 					if inFltr.First().EquivalentTo(id) {
 						node.SetPrimaryJoin()
 						fltr.SetPrimaryJoin()
-						primaryJoinKeys = inFltr.Second().Copy()
+						primaryJoinKeys = expression.NewArrayDistinct(inFltr.Second().Copy())
 						break
 					}
 				}

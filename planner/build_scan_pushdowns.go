@@ -696,6 +696,14 @@ func (this *builder) useIndexOrder(entry *indexEntry, keys datastore.IndexKeys, 
 		keys = keys[:len(keys)-1]
 	}
 
+	// keys can have META().id after the index keys (see buildCoveringScan()). Index entries
+	// with equal index keys are in META().id order only within an index partition: the GSI
+	// client merges the partitions of an index on the index keys alone, so for a partitioned
+	// index META().id after the index keys is not in index order (MB-76119)
+	if len(entry.partitionKeys) > 0 && totalLen > (len(entry.keys)+includeLen) {
+		totalLen = len(entry.keys) + includeLen
+	}
+
 outer:
 	for _, orderTerm := range this.order.Terms() {
 
