@@ -635,5 +635,67 @@
         "results": [
             0
         ]
+    },
+    {
+        "testcase": "MB-76034, part 11, NOT BETWEEN with a NULL parameter as the low bound: the spans are not exact, so the aggregates are not pushed to the index (MB-76141)",
+        "queryParams": {
+            "query_context": "orders._default"
+        },
+        "ignore": "index_id",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'mixasc1' AND v.index_group_aggs IS MISSING END AND ANY f WITHIN p.plan.`~children` SATISFIES f.`#operator` = 'Filter' END"
+        },
+        "positionalArgs": [null, "B"],
+        "statements": "SELECT COUNT(*) AS n, COUNT(l.fname) AS c, MIN(l.fname) AS mn, MAX(l.fname) AS mx FROM lkm AS l USE INDEX (mixasc1) WHERE l.fname NOT BETWEEN $1 AND $2",
+        "results": [
+            {
+                "n": 0,
+                "c": 0,
+                "mn": null,
+                "mx": null
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76034, part 12, NOT BETWEEN with a NULL parameter as the low bound and a boolean high bound (MB-76141)",
+        "queryParams": {
+            "query_context": "orders._default"
+        },
+        "ignore": "index_id",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'mixasc1' AND v.index_group_aggs IS MISSING END AND ANY f WITHIN p.plan.`~children` SATISFIES f.`#operator` = 'Filter' END"
+        },
+        "positionalArgs": [null, true],
+        "statements": "SELECT RAW COUNT(*) FROM lkm AS l USE INDEX (mixasc1) WHERE l.fname NOT BETWEEN $1 AND $2",
+        "results": [
+            0
+        ]
+    },
+    {
+        "testcase": "MB-76034, part 13, NOT BETWEEN with valued parameters still counts the values below or above them (MB-76141)",
+        "queryParams": {
+            "query_context": "orders._default"
+        },
+        "ignore": "index_id",
+        "ordered": true,
+        "statements": "SELECT RAW COUNT(*) FROM lkm AS l USE INDEX (mixasc1) WHERE l.fname NOT BETWEEN $1 AND $2",
+        "positionalArgs": ["C", "M"],
+        "results": [
+            3
+        ]
     }
 ]
