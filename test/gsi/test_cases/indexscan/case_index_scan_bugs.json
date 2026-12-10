@@ -779,5 +779,191 @@
         "results": [
             "inb003"
         ]
+    },
+    {
+        "testcase": "MB-76031, part 1, NOT LIKE with a prefix only on strings",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix10' AND ARRAY_LENGTH(v.spans) > 0 AND EVERY s IN v.spans SATISFIES s.`range`[0].low LIKE '\"%' AND (s.`range`[0].high LIKE '\"%' OR s.`range`[0].high = '[]') END END"
+        },
+        "statements": "SELECT RAW META(t).id FROM orders AS t WHERE t.test_id = \"notlike\" AND (t.b NOT LIKE \"x%\") ORDER BY META(t).id",
+        "results": [
+            "nlk06",
+            "nlk07"
+        ]
+    },
+    {
+        "testcase": "MB-76031, part 2, NOT LIKE an empty string only on strings",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix10' AND ARRAY_LENGTH(v.spans) > 0 AND EVERY s IN v.spans SATISFIES s.`range`[0].low LIKE '\"%' AND (s.`range`[0].high LIKE '\"%' OR s.`range`[0].high = '[]') END END"
+        },
+        "statements": "SELECT RAW META(t).id FROM orders AS t WHERE t.test_id = \"notlike\" AND (t.b NOT LIKE \"\") ORDER BY META(t).id",
+        "results": [
+            "nlk05",
+            "nlk06",
+            "nlk10"
+        ]
+    },
+    {
+        "testcase": "MB-76031, part 3, NOT LIKE a literal only on strings",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix10' AND ARRAY_LENGTH(v.spans) > 0 AND EVERY s IN v.spans SATISFIES s.`range`[0].low LIKE '\"%' AND (s.`range`[0].high LIKE '\"%' OR s.`range`[0].high = '[]') END END"
+        },
+        "statements": "SELECT RAW META(t).id FROM orders AS t WHERE t.test_id = \"notlike\" AND (t.b NOT LIKE \"x\") ORDER BY META(t).id",
+        "results": [
+            "nlk06",
+            "nlk07",
+            "nlk10"
+        ]
+    },
+    {
+        "testcase": "MB-76031, part 4, NOT of LIKE with a prefix in an OR",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix10' AND ARRAY_LENGTH(v.spans) > 0 AND EVERY s IN v.spans SATISFIES (s.`range`[0].low LIKE '\"%' AND (s.`range`[0].high LIKE '\"%' OR s.`range`[0].high = '[]')) OR (s.`range`[0].low = '1' AND s.`range`[0].high = '1') END END"
+        },
+        "statements": "SELECT RAW META(t).id FROM orders AS t WHERE t.test_id = \"notlike\" AND (NOT (t.b LIKE \"x%\") OR t.b = 1) ORDER BY META(t).id",
+        "results": [
+            "nlk02",
+            "nlk06",
+            "nlk07"
+        ]
+    },
+    {
+        "testcase": "MB-76031, part 5, NOT LIKE with constant operands under NOT of an AND",
+        "statements": "SELECT RAW META(t).id FROM orders AS t WHERE t.test_id = \"notlike\" AND (NOT (TRUE AND (0 NOT LIKE 0))) AND TRUE ORDER BY META(t).id",
+        "results": []
+    },
+    {
+        "testcase": "MB-76031, part 6, NOT of an OR of LIKE with a prefix only on strings",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix10' AND ARRAY_LENGTH(v.spans) > 0 AND EVERY s IN v.spans SATISFIES s.`range`[0].low LIKE '\"%' AND (s.`range`[0].high LIKE '\"%' OR s.`range`[0].high = '[]') END END"
+        },
+        "statements": "SELECT RAW META(t).id FROM orders AS t WHERE t.test_id = \"notlike\" AND NOT (t.b LIKE \"x%\" OR t.b = 1) ORDER BY META(t).id",
+        "results": [
+            "nlk06",
+            "nlk07"
+        ]
+    },
+    {
+        "testcase": "MB-76031, part 7, NOT of NOT of NOT LIKE with a prefix only on strings",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix10' AND ARRAY_LENGTH(v.spans) > 0 AND EVERY s IN v.spans SATISFIES s.`range`[0].low LIKE '\"%' AND (s.`range`[0].high LIKE '\"%' OR s.`range`[0].high = '[]') END END"
+        },
+        "statements": "SELECT RAW META(t).id FROM orders AS t WHERE t.test_id = \"notlike\" AND NOT (NOT (t.b NOT LIKE \"x%\")) ORDER BY META(t).id",
+        "results": [
+            "nlk06",
+            "nlk07"
+        ]
+    },
+    {
+        "testcase": "MB-76031, part 8, NOT LIKE with a prefix in an ANY only on strings",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix11' AND ARRAY_LENGTH(v.spans) > 0 AND EVERY s IN v.spans SATISFIES s.`range`[0].low LIKE '\"%' AND (s.`range`[0].high LIKE '\"%' OR s.`range`[0].high = '[]') END END"
+        },
+        "statements": "SELECT RAW META(t).id FROM orders AS t WHERE t.test_id = \"notlike\" AND ANY v IN t.b SATISFIES v NOT LIKE \"x%\" END ORDER BY META(t).id",
+        "results": [
+            "nlk12",
+            "nlk15"
+        ]
+    },
+    {
+        "testcase": "MB-76031, part 9, NOT of an OR of LIKE with a prefix in an ANY only on strings",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix11' AND ARRAY_LENGTH(v.spans) > 0 AND EVERY s IN v.spans SATISFIES s.`range`[0].low LIKE '\"%' AND (s.`range`[0].high LIKE '\"%' OR s.`range`[0].high = '[]') END END"
+        },
+        "statements": "SELECT RAW META(t).id FROM orders AS t WHERE t.test_id = \"notlike\" AND ANY v IN t.b SATISFIES NOT (v LIKE \"x%\" OR v = 5) END ORDER BY META(t).id",
+        "results": [
+            "nlk12",
+            "nlk15"
+        ]
+    },
+    {
+        "testcase": "MB-76031, part 10, NOT LIKE with a prefix in an ANY AND EVERY only on strings",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix11' AND ARRAY_LENGTH(v.spans) > 0 AND EVERY s IN v.spans SATISFIES s.`range`[0].low LIKE '\"%' AND (s.`range`[0].high LIKE '\"%' OR s.`range`[0].high = '[]') END END"
+        },
+        "statements": "SELECT RAW META(t).id FROM orders AS t WHERE t.test_id = \"notlike\" AND ANY AND EVERY v IN t.b SATISFIES v NOT LIKE \"x%\" END ORDER BY META(t).id",
+        "results": [
+            "nlk15"
+        ]
+    },
+    {
+        "testcase": "MB-76031, part 11, COUNT pushed down to the index of NOT LIKE with a prefix only on strings",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`index` = 'iorix10' AND (v.`#operator` LIKE 'IndexCountScan%' OR (v.`#operator` LIKE 'IndexScan%' AND v.index_group_aggs IS NOT NULL)) END"
+        },
+        "statements": "SELECT RAW COUNT(*) FROM orders AS t WHERE t.test_id = \"notlike\" AND t.b NOT LIKE \"x%\"",
+        "results": [
+            2
+        ]
     }
 ]

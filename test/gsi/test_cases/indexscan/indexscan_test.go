@@ -191,6 +191,8 @@ func TestIndexScan(t *testing.T) {
 	runStmt(qc, "CREATE INDEX iorix7 ON orders (c11, c12, type) WHERE type IN [ \"doc1\", \"doc2\", \"doc3\" ]")
 	runStmt(qc, "CREATE INDEX iorix8 ON orders (d.x) WHERE test_id = \"indexbugs\"")
 	runStmt(qc, "CREATE INDEX iorix9 ON orders (a) WHERE test_id = \"indexbugs\"")
+	runStmt(qc, "CREATE INDEX iorix10 ON orders (b) WHERE test_id = \"notlike\"")
+	runStmt(qc, "CREATE INDEX iorix11 ON orders (DISTINCT ARRAY v FOR v IN b END) WHERE test_id = \"notlike\"")
 	runStmt(qc, "CREATE INDEX inbix1 ON orders (ALL ARRAY v FOR v IN c END) WHERE test_id = \"nullbound\"")
 	runStmt(qc, "CREATE INDEX inbix2 ON orders (DISTINCT ARRAY v FOR v IN c END) WHERE test_id = \"nullbound\"")
 	runStmt(qc, "CREATE INDEX ishix1 ON shellTest (c1, c2)")
@@ -215,6 +217,8 @@ func TestIndexScan(t *testing.T) {
 	runStmt(qc, "DROP INDEX orders.iorix7")
 	runStmt(qc, "DROP INDEX orders.iorix8")
 	runStmt(qc, "DROP INDEX orders.iorix9")
+	runStmt(qc, "DROP INDEX orders.iorix10")
+	runStmt(qc, "DROP INDEX orders.iorix11")
 	runStmt(qc, "DROP INDEX orders.inbix1")
 	runStmt(qc, "DROP INDEX orders.inbix2")
 	runStmt(qc, "DROP INDEX shellTest.ishix1")
@@ -240,7 +244,7 @@ func TestIndexScan(t *testing.T) {
 		t.Errorf("did not expect err %s", rr.Err.Error())
 	}
 	rr = runStmt(qc, "delete from orders where test_id IN [\"ua\", \"skipranges\", \"ordernulls\", \"parameters\", \"idxfltr\", "+
-		"\"indexbugs\", \"nullbound\"]")
+		"\"indexbugs\", \"nullbound\", \"notlike\"]")
 	if rr.Err != nil {
 		t.Errorf("did not expect err %s", rr.Err.Error())
 	}
