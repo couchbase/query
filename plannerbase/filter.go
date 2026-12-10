@@ -402,6 +402,81 @@ func (this *Filter) SetAdjSelec(adjSelec float64) {
 	this.adjSelec = adjSelec
 }
 
+/*
+Whether this ON-clause filter is part of the ON-clause given. SubsetOf() tells for most
+filters, but not for one that is never TRUE: e.g. r.x != NULL is NULL, and SubsetOf() takes
+only a constant to imply it. Nor does DNF of the whole ON-clause for a term derived from
+r.x BETWEEN NULL AND 0, as DNF folds that ON-clause to FALSE. Such a filter would be taken
+for one from the ON-clause of a later join, and applied after an outer join, where it drops
+every outer document without a match (MB-76112). So look at each term of the ON-clause too.
+*/
+func (this *Filter) inOnclause(onclause expression.Expression) (bool, error) {
+	if SubsetOf(onclause, this.fltrExpr) ||
+		(this.origExpr != nil && SubsetOf(onclause, this.origExpr)) {
+		return true, nil
+	}
+
+	terms := expression.Expressions{onclause}
+	if and, ok := onclause.(*expression.And); ok {
+		and, _ = expression.FlattenAndNoDedup(and)
+		terms = and.Operands()
+	}
+
+	for _, term := range terms {
+		if sameTerm(term, this.fltrExpr) ||
+			(this.origExpr != nil && sameTerm(term, this.origExpr)) {
+			return true, nil
+		}
+	}
+
+	if this.origExpr != nil || !IsDerivedExpr(this.fltrExpr) {
+		return false, nil
+	}
+
+	dnfExpr, err := dnfOnclause(onclause)
+	if err != nil {
+		return false, err
+	}
+	if SubsetOf(dnfExpr, this.fltrExpr) {
+		return true, nil
+	}
+
+	// DNF folds the whole ON-clause to a constant if a term is never TRUE: then look in
+	// the DNF of each term
+	if dnfExpr.Value() == nil || len(terms) < 2 {
+		return false, nil
+	}
+	for _, term := range terms {
+		dnfTerm, err := dnfOnclause(term)
+		if err != nil {
+			return false, err
+		}
+		if SubsetOf(dnfTerm, this.fltrExpr) {
+			return true, nil
+		}
+	}
+
+	return false, nil
+}
+
+func dnfOnclause(expr expression.Expression) (expression.Expression, error) {
+	dnfExpr := expr.Copy()
+	dnf := NewDNF(dnfExpr, true, false)
+	return dnf.Map(dnfExpr)
+}
+
+/*
+Whether a term of an ON-clause is the given expression. EquivalentTo() takes any two
+expressions with the same constant value to be equivalent, e.g. r.x != NULL and
+p.y = NULL as both are NULL: compare such expressions as written instead.
+*/
+func sameTerm(term, expr expression.Expression) bool {
+	if term.Value() != nil || expr.Value() != nil {
+		return term.String() == expr.String()
+	}
+	return term.EquivalentTo(expr)
+}
+
 func (this *Filter) IsPostjoinFilter(onclause expression.Expression, outer bool) bool {
 	if onclause == nil {
 		return true
@@ -409,24 +484,11 @@ func (this *Filter) IsPostjoinFilter(onclause expression.Expression, outer bool)
 	if this.IsOnclause() {
 		notPushable := this.NotPushable()
 		// part of current ON-clause?
-		if SubsetOf(onclause, this.fltrExpr) {
+		in, err := this.inOnclause(onclause)
+		if err != nil {
+			return false
+		} else if in {
 			return notPushable
-		}
-		if this.origExpr != nil {
-			if SubsetOf(onclause, this.origExpr) {
-				return notPushable
-			}
-		} else if IsDerivedExpr(this.fltrExpr) {
-			var err error
-			dnfExpr := onclause.Copy()
-			dnf := NewDNF(dnfExpr, true, false)
-			dnfExpr, err = dnf.Map(dnfExpr)
-			if err != nil {
-				return false
-			}
-			if SubsetOf(dnfExpr, this.fltrExpr) {
-				return notPushable
-			}
 		}
 
 		// Special handling of volatile function expression, which returns false for

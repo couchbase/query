@@ -201,6 +201,14 @@ func (this *builder) buildOrScanNoPushdowns(node *algebra.KeyspaceTerm, id expre
 	}
 
 	join := node.IsAnsiJoinOp()
+	// The predicate of a keyspace on the right of an outer join, or of one taking only its
+	// ON-clause, comes from its ON-clause: so must each arm of an OR in it. Join enumeration
+	// also plans such a keyspace on its own, i.e. not as a join operand (MB-76113).
+	onclause := join
+	if baseKeyspace, ok := this.baseKeyspaces[node.Alias()]; ok &&
+		(baseKeyspace.IsOuter() || baseKeyspace.OnclauseOnly()) {
+		onclause = true
+	}
 	hintErr := false
 	for i, op := range orTerms.Operands() {
 		if op != nil {
@@ -214,7 +222,7 @@ func (this *builder) buildOrScanNoPushdowns(node *algebra.KeyspaceTerm, id expre
 
 		var extraExpr expression.Expression
 		baseKeyspaces := base.CopyBaseKeyspaces(this.baseKeyspaces)
-		extraExpr, err = this.processPredicateBase(op, baseKeyspaces, join)
+		extraExpr, err = this.processPredicateBase(op, baseKeyspaces, onclause)
 		if err != nil {
 			return nil, 0, false, err
 		}
@@ -227,16 +235,16 @@ func (this *builder) buildOrScanNoPushdowns(node *algebra.KeyspaceTerm, id expre
 				}
 			}
 
-			err = CombineFilters(baseKeyspace, join)
+			err = CombineFilters(baseKeyspace, onclause)
 			if err != nil {
 				return nil, 0, false, err
 			}
 
 			if baseKeyspace.DnfPred() == nil {
-				if join || (extraExpr != nil && extraExpr.Value() == nil) {
+				if onclause || (extraExpr != nil && extraExpr.Value() == nil) {
 					// if an arm of OR does not reference the keyspace,
 					// which could happen if:
-					//   - in case of ANSI JOIN, an arm references other keyspaces
+					//   - in case of ANSI JOIN or an ON-clause, an arm references other keyspaces
 					//   - an arm only references named/positional parameters
 					// then OR index path is not feasible.
 					return nil, 0, false, nil
