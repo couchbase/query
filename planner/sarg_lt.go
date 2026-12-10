@@ -54,6 +54,6 @@ func (this *sarg) VisitLT(pred *expression.LT) (interface{}, error) {
 		return _EMPTY_SPANS, nil
 	}
 	range2.Inclusion = datastore.NEITHER
-	span := plan.NewSpan2(nil, plan.Ranges2{range2}, true)
+	span := plan.NewSpan2(nil, plan.Ranges2{range2}, !nestedCompareBound(expr))
 	return NewTermSpans(span), nil
 }

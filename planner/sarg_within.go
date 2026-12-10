@@ -62,7 +62,8 @@ func (this *sarg) VisitWithin(pred *expression.Within) (interface{}, error) {
 
 	spans := make(plan.Spans2, 0, len(array))
 	for _, val := range array {
-		if val == nil {
+		// NULL, MISSING, or an array or object that contains them, is never equal
+		if val == nil || nullOrMissingInValue(value.NewValue(val)) {
 			continue
 		}
 
@@ -75,6 +76,10 @@ func (this *sarg) VisitWithin(pred *expression.Within) (interface{}, error) {
 		range2 := plan.NewRange2(expr, expr, datastore.BOTH, selec, OPT_SELEC_NOT_AVAIL, 0)
 		span := plan.NewSpan2(nil, plan.Ranges2{range2}, true)
 		spans = append(spans, span)
+	}
+
+	if len(spans) == 0 {
+		return _EMPTY_SPANS, nil
 	}
 
 	return NewTermSpans(spans...), nil
