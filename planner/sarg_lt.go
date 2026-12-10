@@ -52,6 +52,8 @@ func (this *sarg) VisitLT(pred *expression.LT) (any, error) {
 
 	if expr == nil {
 		return _VALUED_SPANS, nil
+	} else if nullOrMissingBound(expr) {
+		return _EMPTY_SPANS, nil
 	}
 	range2.Inclusion = datastore.NEITHER
 	span := plan.NewSpan2(nil, plan.Ranges2{range2}, true)

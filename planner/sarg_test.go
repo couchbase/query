@@ -10,6 +10,9 @@ package planner
 
 import (
 	"testing"
+
+	"github.com/couchbase/query/algebra"
+	"github.com/couchbase/query/expression"
 )
 
 // MB-76160: when a predicate is not exact, e.g. a term folded to FALSE beside
@@ -27,6 +30,54 @@ func TestComposeSargSpanNotExact(t *testing.T) {
 		}
 		if !s.Exact() {
 			t.Errorf("%v: the static span was changed", s)
+		}
+	}
+}
+
+// MB-76084: a comparison with NULL or MISSING is never TRUE, so it gives an empty span,
+// not e.g. (NULL, ∞), which is the span of IS VALUED. DNF folds such a comparison only
+// where it is a condition by itself, not e.g. in the SATISFIES clause of an ANY, so the
+// sarg is applied here without DNF.
+func TestSargNullOrMissingBound(t *testing.T) {
+	a := expression.NewField(expression.NewIdentifier("t"), expression.NewFieldName("a", false))
+	zero := expression.NewConstant(0)
+
+	empty := []struct {
+		name string
+		pred expression.Expression
+	}{
+		{"a > NULL", expression.NewLT(expression.NULL_EXPR, a)},
+		{"a >= NULL", expression.NewLE(expression.NULL_EXPR, a)},
+		{"a < NULL", expression.NewLT(a, expression.NULL_EXPR)},
+		{"a <= MISSING", expression.NewLE(a, expression.MISSING_EXPR)},
+		{"a = NULL", expression.NewEq(a, expression.NULL_EXPR)},
+		{"MISSING = a", expression.NewEq(expression.MISSING_EXPR, a)},
+		{"a >= NULL AND a <= 0", expression.NewAnd(expression.NewLE(expression.NULL_EXPR, a),
+			expression.NewLE(a, zero))},
+	}
+	for _, c := range empty {
+		t.Run(c.name, func(t *testing.T) {
+			got, _, err := sargFor(c.pred, nil, a, false, false, nil, nil, false, false, false, false, "", false, 0, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != _EMPTY_SPANS {
+				t.Errorf("got %v, want empty spans", got)
+			}
+		})
+	}
+
+	// a bound that is not known when the plan is made is not taken for NULL or MISSING
+	for _, pred := range []expression.Expression{
+		expression.NewLT(zero, a),
+		expression.NewLT(algebra.NewNamedParameter("p"), a),
+	} {
+		got, _, err := sargFor(pred, nil, a, false, false, nil, nil, false, false, false, false, "", false, 0, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got == nil || got == _EMPTY_SPANS {
+			t.Errorf("%v: got %v, want a span", pred, got)
 		}
 	}
 }
