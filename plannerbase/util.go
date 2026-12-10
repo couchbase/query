@@ -68,8 +68,25 @@ func ReplaceParameters(pred expression.Expression, namedArgs map[string]value.Va
 }
 
 func IsDerivedExpr(expr expression.Expression) bool {
-	return expr != nil && expr.HasExprFlag(expression.EXPR_DERIVED_FROM_LIKE|expression.EXPR_DERIVED_RANGE1|
-		expression.EXPR_DERIVED_RANGE2|expression.EXPR_DERIVED_FROM_ISOBJECT)
+	return expr != nil && (expr.HasExprFlag(expression.EXPR_DERIVED_FROM_LIKE|expression.EXPR_DERIVED_RANGE1|
+		expression.EXPR_DERIVED_RANGE2|expression.EXPR_DERIVED_FROM_ISOBJECT) || hasDerivedFromNE(expr))
+}
+
+/*
+Whether expr has a comparison != or NOT IN is rewritten to and that is marked (see neRange()).
+It can be below an AND or OR, e.g. when the OR it is in is flattened into an enclosing OR, so
+the expression is not TRUE for the same values as the one it is derived from (MB-76149).
+*/
+func hasDerivedFromNE(expr expression.Expression) bool {
+	if expr.HasExprFlag(expression.EXPR_DERIVED_FROM_NE) {
+		return true
+	}
+	for _, child := range expr.Children() {
+		if child != nil && hasDerivedFromNE(child) {
+			return true
+		}
+	}
+	return false
 }
 
 func IgnoreFilter(fl *Filter) bool {
