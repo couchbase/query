@@ -36,6 +36,9 @@ func TestSubqexp(t *testing.T) {
 	runMatch("case_allow_primary_seqscan_for_corr_subq.json", false, false, qc, t)
 	runMatch("case_corr_exists.json", false, true, qc, t)
 
+	// NOT IN a subquery or WITH variable that may return no rows (MB-76036, MB-76095)
+	runMatch("case_notin_subq.json", false, true, qc, t)
+
 	runStmt(qc, "DROP INDEX shellTest.ix1")
 
 	rr := runStmt(qc, "delete from orders where test_id = \"subqexp\"")
@@ -43,6 +46,10 @@ func TestSubqexp(t *testing.T) {
 		t.Errorf("did not expect err %s", rr.Err.Error())
 	}
 	rr = runStmt(qc, "delete from shellTest where test_id = \"subqexp\"")
+	if rr.Err != nil {
+		t.Errorf("did not expect err %s", rr.Err.Error())
+	}
+	rr = runStmt(qc, "delete from shellTest where test_id = \"notinsubq\"")
 	if rr.Err != nil {
 		t.Errorf("did not expect err %s", rr.Err.Error())
 	}
