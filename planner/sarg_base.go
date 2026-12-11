@@ -70,6 +70,67 @@ func nullOrMissingBound(expr expression.Expression) bool {
 	return v != nil && v.Type() <= value.NULL
 }
 
+/*
+Comparing a value with an array (object) compares the elements (fields) when the value is an
+array (object) too, and is NULL when they compare as NULL before they differ, e.g.
+[null, 1] < [1, 1] and [1, null] != [1, 1]. The index collates NULL as the lowest value, so a
+range with such a bound covers values the comparison is not TRUE for, and is not exact
+(MB-76120), unless the bound is empty. A bound whose type is not known when the query is
+planned, e.g. a parameter of a prepared statement, a WITH variable or a field of another
+keyspace, is taken as not being an array or object, so that a range with such a bound can
+still be exact; when it is an array or object at run time, an aggregate pushed to the index
+can still count such values.
+*/
+func nestedCompareBound(expr expression.Expression) bool {
+	if v := expr.Value(); v != nil {
+		// an empty array or object has no elements to compare, e.g. the bounds [] and {}
+		// of IS ARRAY
+		switch a := v.Actual().(type) {
+		case []interface{}:
+			return len(a) > 0
+		case map[string]interface{}:
+			return len(a) > 0
+		}
+		return v.Type() == value.ARRAY || v.Type() == value.OBJECT
+	}
+	t := expr.Type()
+	return t == value.ARRAY || t == value.OBJECT
+}
+
+/*
+An array (object) equals a value only when all elements (fields) are equal, so it is never
+equal to anything when it contains NULL or MISSING at any depth: [1, null] = [1, null] is NULL.
+The index matches such a value exactly, so the point span of =, IN or WITHIN with such a
+constant must be left out (MB-76120). A value known only at run time, e.g. t.a = $p with
+$p = [1, null], or t.a IN $list, still gets an exact point span.
+*/
+func nullOrMissingInValue(v value.Value) bool {
+	if v == nil {
+		return false
+	}
+	switch v.Type() {
+	case value.MISSING, value.NULL:
+		return true
+	case value.ARRAY:
+		if a, ok := v.Actual().([]interface{}); ok {
+			for _, e := range a {
+				if nullOrMissingInValue(value.NewValue(e)) {
+					return true
+				}
+			}
+		}
+	case value.OBJECT:
+		if o, ok := v.Actual().(map[string]interface{}); ok {
+			for _, e := range o {
+				if nullOrMissingInValue(value.NewValue(e)) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func (this *sarg) getSarg(pred expression.Expression) expression.Expression {
 	if pred == nil {
 		return nil

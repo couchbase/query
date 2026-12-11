@@ -1,0 +1,304 @@
+[
+    {
+        "testcase": "MB-76149, part 1, NOT IN an array in an OR with a filter pushed to the index keeps an array with a NULL element",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix16' AND v.`filter` IS NOT MISSING AND NOT CONTAINS(IFMISSINGORNULL(v.`filter`, \"\"), \"<\") END"
+        },
+        "statements": "SELECT META(t).id, t.d FROM orders AS t USE INDEX (iorix16) WHERE t.test_id = \"notinflt\" AND ((t.b LIKE \"%z\") OR (t.b NOT IN [[\"b\"]])) ORDER BY META(t).id",
+        "results": [
+            {
+                "id": "nif1"
+            },
+            {
+                "id": "nif2"
+            },
+            {
+                "id": "nif3"
+            },
+            {
+                "id": "nif5"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76149, part 2, covered, NOT IN an array in an OR keeps an array with a NULL element",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix16' AND NOT CONTAINS(IFMISSINGORNULL(v.`filter`, \"\"), \"<\") END"
+        },
+        "statements": "SELECT RAW META(t).id FROM orders AS t USE INDEX (iorix16) WHERE t.test_id = \"notinflt\" AND ((t.b LIKE \"%z\") OR (t.b NOT IN [[\"b\"]])) ORDER BY META(t).id",
+        "results": [
+            "nif1",
+            "nif2",
+            "nif3",
+            "nif5"
+        ]
+    },
+    {
+        "testcase": "MB-76149, part 3, NOT IN two arrays in an OR keeps an array with a NULL element",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix16' AND v.`filter` IS NOT MISSING AND NOT CONTAINS(IFMISSINGORNULL(v.`filter`, \"\"), \"<\") END"
+        },
+        "statements": "SELECT META(t).id, t.d FROM orders AS t USE INDEX (iorix16) WHERE t.test_id = \"notinflt\" AND ((t.b LIKE \"%z\") OR (t.b NOT IN [[\"b\"], [\"c\"]])) ORDER BY META(t).id",
+        "results": [
+            {
+                "id": "nif1"
+            },
+            {
+                "id": "nif2"
+            },
+            {
+                "id": "nif3"
+            },
+            {
+                "id": "nif5"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76149, part 4, NOT IN two arrays and another term on the index key keeps an array with a NULL element",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix16' AND v.`filter` IS NOT MISSING AND NOT CONTAINS(IFMISSINGORNULL(v.`filter`, \"\"), \"<\") END"
+        },
+        "statements": "SELECT META(t).id, t.d FROM orders AS t USE INDEX (iorix16) WHERE t.test_id = \"notinflt\" AND t.b NOT IN [[\"b\"], [\"c\"]] AND ARRAY_LENGTH(t.b) = 1 ORDER BY META(t).id",
+        "results": [
+            {
+                "id": "nif1"
+            },
+            {
+                "id": "nif2"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76149, part 5, NOT IN an array alone keeps an array with a NULL element",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix16' AND NOT CONTAINS(IFMISSINGORNULL(v.`filter`, \"\"), \"<\") END"
+        },
+        "statements": "SELECT META(t).id, t.d FROM orders AS t USE INDEX (iorix16) WHERE t.test_id = \"notinflt\" AND t.b NOT IN [[\"b\"]] ORDER BY META(t).id",
+        "results": [
+            {
+                "id": "nif1"
+            },
+            {
+                "id": "nif2"
+            },
+            {
+                "id": "nif3"
+            },
+            {
+                "id": "nif5"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76149, part 6, parameters, LIKE OR NOT IN keeps an array with a NULL element",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "use_args": true,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix16' AND NOT CONTAINS(IFMISSINGORNULL(v.`filter`, \"\"), \"<\") END"
+        },
+        "positionalArgs": [
+            "",
+            [
+                "b"
+            ]
+        ],
+        "statements": "SELECT META(t).id, t.d FROM orders AS t USE INDEX (iorix16) WHERE t.test_id = \"notinflt\" AND ((t.b LIKE $1) OR (t.b NOT IN [$2])) ORDER BY META(t).id",
+        "results": [
+            {
+                "id": "nif1"
+            },
+            {
+                "id": "nif2"
+            },
+            {
+                "id": "nif3"
+            },
+            {
+                "id": "nif5"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76149, part 7, parameters, partitioned index, LIKE OR NOT IN keeps an array with a NULL element",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "use_args": true,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix17' AND NOT CONTAINS(IFMISSINGORNULL(v.`filter`, \"\"), \"<\") END"
+        },
+        "positionalArgs": [
+            "",
+            [
+                "b"
+            ]
+        ],
+        "statements": "SELECT META(t).id, t.d FROM orders AS t USE INDEX (iorix17) WHERE t.test_id = \"notinflt\" AND ((t.b LIKE $1) OR (t.b NOT IN [$2])) ORDER BY META(t).id",
+        "results": [
+            {
+                "id": "nif1"
+            },
+            {
+                "id": "nif2"
+            },
+            {
+                "id": "nif3"
+            },
+            {
+                "id": "nif5"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76149, part 8, IN an array in an OR",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix16' AND NOT CONTAINS(IFMISSINGORNULL(v.`filter`, \"\"), \"<\") END"
+        },
+        "statements": "SELECT META(t).id, t.d FROM orders AS t USE INDEX (iorix16) WHERE t.test_id = \"notinflt\" AND ((t.b LIKE \"%z\") OR (t.b IN [[\"b\"]])) ORDER BY META(t).id",
+        "results": [
+            {
+                "id": "nif4"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76149, part 9, not equal to an array of the same length in an OR does not keep an array with a NULL element",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix16' AND NOT CONTAINS(IFMISSINGORNULL(v.`filter`, \"\"), \"<\") END"
+        },
+        "statements": "SELECT META(t).id, t.d FROM orders AS t USE INDEX (iorix16) WHERE t.test_id = \"notinflt\" AND ((t.b LIKE \"%z\") OR (t.b != [\"b\"])) ORDER BY META(t).id",
+        "results": [
+            {
+                "id": "nif2"
+            },
+            {
+                "id": "nif3"
+            },
+            {
+                "id": "nif5"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76149, part 10, not equal to an array of another length in an OR keeps an array with a NULL element",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix16' AND NOT CONTAINS(IFMISSINGORNULL(v.`filter`, \"\"), \"<\") END"
+        },
+        "statements": "SELECT META(t).id, t.d FROM orders AS t USE INDEX (iorix16) WHERE t.test_id = \"notinflt\" AND ((t.b LIKE \"%z\") OR (t.b != [\"b\", \"c\"])) ORDER BY META(t).id",
+        "results": [
+            {
+                "id": "nif1"
+            },
+            {
+                "id": "nif2"
+            },
+            {
+                "id": "nif3"
+            },
+            {
+                "id": "nif4"
+            },
+            {
+                "id": "nif5"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76149, part 11, not equal to an array of another length alone keeps an array with a NULL element",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix16' AND NOT CONTAINS(IFMISSINGORNULL(v.`filter`, \"\"), \"<\") END"
+        },
+        "statements": "SELECT META(t).id, t.d FROM orders AS t USE INDEX (iorix16) WHERE t.test_id = \"notinflt\" AND t.b != [\"b\", \"c\"] ORDER BY META(t).id",
+        "results": [
+            {
+                "id": "nif1"
+            },
+            {
+                "id": "nif2"
+            },
+            {
+                "id": "nif3"
+            },
+            {
+                "id": "nif4"
+            },
+            {
+                "id": "nif5"
+            }
+        ]
+    }
+]

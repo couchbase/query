@@ -14,7 +14,6 @@ import (
 	"github.com/couchbase/query/plan"
 	base "github.com/couchbase/query/plannerbase"
 	"github.com/couchbase/query/util"
-	"github.com/couchbase/query/value"
 )
 
 func (this *sarg) VisitIn(pred *expression.In) (interface{}, error) {
@@ -156,8 +155,8 @@ func (this *sarg) VisitIn(pred *expression.In) (interface{}, error) {
 			return _VALUED_SPANS, nil
 		}
 
-		val := static.Value()
-		if val != nil && val.Type() <= value.NULL {
+		// NULL, MISSING, or an array or object that contains them, is never equal
+		if nullOrMissingInValue(static.Value()) {
 			continue
 		}
 

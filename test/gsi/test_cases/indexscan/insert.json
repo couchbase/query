@@ -365,5 +365,11 @@
  },
  {
   "statements":"INSERT INTO orders (KEY, VALUE) VALUES(\"por00\", {\"a\": 1, \"test_id\": \"partorder\"}), (\"por01\", {\"a\": 1, \"test_id\": \"partorder\"}), (\"por02\", {\"a\": 1, \"test_id\": \"partorder\"}), (\"por03\", {\"a\": 1, \"test_id\": \"partorder\"}), (\"por04\", {\"a\": 1, \"test_id\": \"partorder\"}), (\"por05\", {\"a\": 1, \"test_id\": \"partorder\"}), (\"por06\", {\"a\": 1, \"test_id\": \"partorder\"}), (\"por07\", {\"a\": 1, \"test_id\": \"partorder\"}), (\"por08\", {\"a\": 1, \"test_id\": \"partorder\"}), (\"por09\", {\"a\": 1, \"test_id\": \"partorder\"}), (\"por10\", {\"a\": 2, \"test_id\": \"partorder\"}), (\"por11\", {\"a\": 2, \"test_id\": \"partorder\"})"
+ },
+ {
+  "statements":"INSERT INTO orders (KEY, VALUE) VALUES(\"nec1\", {\"a\": [null, null], \"test_id\": \"nestcmp\"}), (\"nec2\", {\"a\": [1, 1], \"test_id\": \"nestcmp\"}), (\"nec3\", {\"a\": [2], \"test_id\": \"nestcmp\"}), (\"nec4\", {\"a\": [null, 1], \"test_id\": \"nestcmp\"}), (\"nec5\", {\"a\": [1, null], \"test_id\": \"nestcmp\"}), (\"nec6\", {\"a\": [null], \"test_id\": \"nestcmp\"})"
+ },
+ {
+  "statements":"INSERT INTO orders (KEY, VALUE) VALUES(\"nif1\", {\"a\": 1, \"b\": [null], \"test_id\": \"notinflt\"}), (\"nif2\", {\"a\": 2, \"b\": [\"a\"], \"test_id\": \"notinflt\"}), (\"nif3\", {\"a\": 3, \"b\": \"x\", \"test_id\": \"notinflt\"}), (\"nif4\", {\"a\": 4, \"b\": [\"b\"], \"test_id\": \"notinflt\"}), (\"nif5\", {\"a\": 5, \"b\": \"\", \"test_id\": \"notinflt\"})"
  }
 ] 
