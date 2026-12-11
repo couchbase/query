@@ -142,11 +142,11 @@ func TestSargNestedCompareBoundNotExact(t *testing.T) {
 // WITHIN leave out its point span.
 func TestSargNullInEqualityConstant(t *testing.T) {
 	a := expression.NewField(expression.NewIdentifier("t"), expression.NewFieldName("a", false))
-	oneNull := expression.NewConstant([]interface{}{1, nil})
-	objNull := expression.NewConstant(map[string]interface{}{"x": nil})
-	nested := expression.NewConstant([]interface{}{[]interface{}{1}, map[string]interface{}{"y": []interface{}{nil}}})
-	oneOne := expression.NewConstant([]interface{}{1, 1})
-	two := expression.NewConstant([]interface{}{2})
+	oneNull := expression.NewConstant([]any{1, nil})
+	objNull := expression.NewConstant(map[string]any{"x": nil})
+	nested := expression.NewConstant([]any{[]any{1}, map[string]any{"y": []any{nil}}})
+	oneOne := expression.NewConstant([]any{1, 1})
+	two := expression.NewConstant([]any{2})
 
 	cases := []struct {
 		name  string
@@ -160,7 +160,7 @@ func TestSargNullInEqualityConstant(t *testing.T) {
 		{"a IN [[1, null], {\"x\": null}]", expression.NewIn(a, expression.NewArrayConstruct(oneNull, objNull)), 0},
 		{"a IN [[1, null], [2]]", expression.NewIn(a, expression.NewArrayConstruct(oneNull, two)), 1},
 		{"a WITHIN [[null]]", expression.NewWithin(a,
-			expression.NewConstant([]interface{}{[]interface{}{nil}})), 0},
+			expression.NewConstant([]any{[]any{nil}})), 0},
 		{"a WITHIN [[1, null], [2]]", expression.NewWithin(a, expression.NewArrayConstruct(oneNull, two)), 3}, // 1, 2, [2]
 	}
 	for _, c := range cases {

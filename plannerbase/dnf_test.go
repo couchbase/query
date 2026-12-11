@@ -491,7 +491,7 @@ func hasLike(expr expression.Expression) bool {
 // original, also when its OR is flattened into an enclosing OR, or its AND is split into
 // separate filters. When it is not marked, it must be TRUE for the same values.
 func TestDNFNotEqualDerived(t *testing.T) {
-	arr := func(s ...interface{}) expression.Expression { return expression.NewConstant(s) }
+	arr := func(s ...any) expression.Expression { return expression.NewConstant(s) }
 	notIn := func(elems ...expression.Expression) expression.Expression {
 		return expression.NewNotIn(field("b"), expression.NewArrayConstruct(elems...))
 	}
@@ -499,7 +499,7 @@ func TestDNFNotEqualDerived(t *testing.T) {
 	likeNoPrefix := func() expression.Expression {
 		return expression.NewLike(field("b"), expression.NewConstant("%z"), expression.DEFAULT_ESCAPE_EXPR)
 	}
-	obj := expression.NewConstant(map[string]interface{}{"x": 1, "y": 2})
+	obj := expression.NewConstant(map[string]any{"x": 1, "y": 2})
 
 	cases := []struct {
 		name    string
@@ -538,14 +538,14 @@ func TestDNFNotEqualDerived(t *testing.T) {
 		}, false},
 	}
 
-	values := []interface{}{nil, true, 0, 5, "", "b", "x", []interface{}{}, []interface{}{nil},
-		[]interface{}{"a"}, []interface{}{"b"}, []interface{}{"b", "c"}, []interface{}{nil, "a"},
-		[]interface{}{1, 1}, []interface{}{nil, nil}, map[string]interface{}{},
-		map[string]interface{}{"x": nil, "y": 1}, map[string]interface{}{"x": 1, "y": 2}}
-	items := []value.Value{value.NewValue(map[string]interface{}{"t": map[string]interface{}{}})}
+	values := []any{nil, true, 0, 5, "", "b", "x", []any{}, []any{nil},
+		[]any{"a"}, []any{"b"}, []any{"b", "c"}, []any{nil, "a"},
+		[]any{1, 1}, []any{nil, nil}, map[string]any{},
+		map[string]any{"x": nil, "y": 1}, map[string]any{"x": 1, "y": 2}}
+	items := []value.Value{value.NewValue(map[string]any{"t": map[string]any{}})}
 	for _, v := range values {
-		for _, c := range []interface{}{"b", []interface{}{"b"}} {
-			items = append(items, value.NewValue(map[string]interface{}{"t": map[string]interface{}{"b": v, "c": c}}))
+		for _, c := range []any{"b", []any{"b"}} {
+			items = append(items, value.NewValue(map[string]any{"t": map[string]any{"b": v, "c": c}}))
 		}
 	}
 

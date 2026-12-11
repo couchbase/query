@@ -89,9 +89,9 @@ func nestedCompareBound(expr expression.Expression) bool {
 		// an empty array or object has no elements to compare, e.g. the bounds [] and {}
 		// of IS ARRAY
 		switch a := v.Actual().(type) {
-		case []interface{}:
+		case []any:
 			return len(a) > 0
-		case map[string]interface{}:
+		case map[string]any:
 			return len(a) > 0
 		}
 		return v.Type() == value.ARRAY || v.Type() == value.OBJECT
@@ -115,7 +115,7 @@ func nullOrMissingInValue(v value.Value) bool {
 	case value.MISSING, value.NULL:
 		return true
 	case value.ARRAY:
-		if a, ok := v.Actual().([]interface{}); ok {
+		if a, ok := v.Actual().([]any); ok {
 			for _, e := range a {
 				if nullOrMissingInValue(value.NewValue(e)) {
 					return true
@@ -123,7 +123,7 @@ func nullOrMissingInValue(v value.Value) bool {
 			}
 		}
 	case value.OBJECT:
-		if o, ok := v.Actual().(map[string]interface{}); ok {
+		if o, ok := v.Actual().(map[string]any); ok {
 			for _, e := range o {
 				if nullOrMissingInValue(value.NewValue(e)) {
 					return true
