@@ -399,12 +399,6 @@
           "#operator": "IndexAdvice",
           "adviseinfo": {
             "recommended_indexes": {
-              "covering_indexes": [
-                {
-                  "index_statement": "CREATE INDEX adv_c22_DISTINCT_a21_a22_type ON `shellTest`(`c22`,DISTINCT ARRAY [`x`, `y`] FOR `x` IN `a21`, `y` IN `a22` END,`type`)",
-                  "keyspace_alias": "shellTest"
-                }
-              ],
               "indexes": [
                 {
                   "index_statement": "CREATE INDEX adv_c22_DISTINCT_a21_a22 ON `shellTest`(`c22`,DISTINCT ARRAY [`x`, `y`] FOR `x` IN `a21`, `y` IN `a22` END)",

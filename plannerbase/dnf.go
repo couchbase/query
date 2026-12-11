@@ -330,9 +330,7 @@ func (this *DNF) VisitNot(expr *expression.Not) (any, error) {
 
 		return expr, nil
 	case *expression.Eq:
-		exp = expression.NewOr(expression.NewLT(operand.First(), operand.Second()),
-			expression.NewLT(operand.Second(), operand.First()))
-		exp.SetExprFlag(expression.EXPR_OR_FROM_NE)
+		exp = neRange(operand.First(), operand.Second())
 	case *expression.LT:
 		exp = expression.NewLE(operand.Second(), operand.First())
 	case *expression.LE:
@@ -440,6 +438,7 @@ func (this *DNF) visitNotIn(first expression.Expression, second *expression.Arra
 
 	// leave out duplicate elements (other than volatile ones): the != terms of a NOT IN are
 	// not compared with each other when added as filters (see BaseKeyspace.AddFilter())
+	// x NOT IN [s1, ..., sn] is rewritten to (x < s1 OR s1 < x) AND ..., see neRange()
 	seen := make(map[string]bool, len(second.Operands()))
 	neqs := make([]expression.Expression, 0, len(second.Operands()))
 	for _, s := range second.Operands() {
@@ -450,12 +449,44 @@ func (this *DNF) visitNotIn(first expression.Expression, second *expression.Arra
 			}
 			seen[k] = true
 		}
-		neq := expression.NewNE(first, s)
-		neqs = append(neqs, neq)
+		neqs = append(neqs, neRange(first, s))
 	}
 
 	and := expression.NewAnd(neqs...)
 	return this.VisitAnd(and)
+}
+
+/*
+x != y, and x NOT IN [y], is rewritten to x < y OR y < x, which gives index spans of x (and
+of y). It is not TRUE for the same values when x and y are both arrays or both objects: they
+are compared element by element (field by field), and x < y and y < x are NULL when a pair
+compares as NULL before they differ, while x != y is TRUE when they differ in length (in
+their fields) or in a later pair, e.g. [null] != [1, 1], and x NOT IN [y] is TRUE also when
+x != y is NULL: IN takes a comparison that is NULL as no match, e.g. [null] NOT IN [["b"]].
+
+Unless x or y is a constant that is not an array or object, the comparisons are marked, so that an
+expression with them is taken as derived (see IsDerivedExpr()): it still gives the spans, but
+is not used as a filter in place of the expression it is derived from, e.g. one pushed to the
+indexer (MB-76149). The comparisons are marked rather than the OR, which can be flattened into
+an enclosing OR.
+*/
+func neRange(x, y expression.Expression) expression.Expression {
+	lt1 := expression.NewLT(x, y)
+	lt2 := expression.NewLT(y, x)
+	if !notArrayOrObject(x) && !notArrayOrObject(y) {
+		lt1.SetExprFlag(expression.EXPR_DERIVED_FROM_NE)
+		lt2.SetExprFlag(expression.EXPR_DERIVED_FROM_NE)
+	}
+	or := expression.NewOr(lt1, lt2)
+	or.SetExprFlag(expression.EXPR_OR_FROM_NE)
+	return or
+}
+
+// tell whether expr is a constant that is not an array or object, e.g. a string or number. The
+// type a function reports is not relied on, as a marked comparison only costs index filtering.
+func notArrayOrObject(expr expression.Expression) bool {
+	v := expr.Value()
+	return v != nil && v.Type() != value.ARRAY && v.Type() != value.OBJECT
 }
 
 /*

@@ -47,6 +47,7 @@ const (
 	EXPR_NOW_VOLATILE     // for DATE functions that starts with NOW
 	EXPR_VECTOR_REDUNDANT // multiple ApproxVectorDistance functions specified
 	EXPR_PARAMS_REPLACED
+	EXPR_DERIVED_FROM_NE
 )
 
 /*

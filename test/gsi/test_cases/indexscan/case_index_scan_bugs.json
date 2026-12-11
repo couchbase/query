@@ -1146,5 +1146,132 @@
             "por09",
             "por10"
         ]
+    },
+    {
+        "testcase": "MB-76120, part 1, aggregates with not equal to an array do not count arrays that compare as NULL, and count [null] of another length",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix15' END AND ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` = 'Filter' END"
+        },
+        "statements": "SELECT COUNT(*) AS n, MIN(t.a) AS mn, MAX(t.a) AS mx FROM orders AS t USE INDEX (iorix15) WHERE t.test_id = \"nestcmp\" AND t.a != [1, 1]",
+        "results": [
+            {
+                "n": 2,
+                "mn": [
+                    null
+                ],
+                "mx": [
+                    2
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76120, part 2, COUNT with less than an array does not count arrays that compare as NULL",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix15' END AND ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` = 'Filter' END"
+        },
+        "statements": "SELECT RAW COUNT(*) FROM orders AS t USE INDEX (iorix15) WHERE t.test_id = \"nestcmp\" AND t.a < [1, 1]",
+        "results": [
+            0
+        ]
+    },
+    {
+        "testcase": "MB-76120, part 3, COUNT with greater than or equal to an array does not count arrays that compare as NULL",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix15' END AND ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` = 'Filter' END"
+        },
+        "statements": "SELECT RAW COUNT(*) FROM orders AS t USE INDEX (iorix15) WHERE t.test_id = \"nestcmp\" AND t.a >= [1, 1]",
+        "results": [
+            2
+        ]
+    },
+    {
+        "testcase": "MB-76120, part 4, COUNT with greater than a number is still pushed to the index",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`index` = 'iorix15' AND (v.`#operator` LIKE 'IndexCountScan%' OR (v.`#operator` LIKE 'IndexScan%' AND v.index_group_aggs IS NOT NULL)) END"
+        },
+        "statements": "SELECT RAW COUNT(*) FROM orders AS t USE INDEX (iorix15) WHERE t.test_id = \"nestcmp\" AND t.a > 0",
+        "results": [
+            6
+        ]
+    },
+    {
+        "testcase": "MB-76120, part 5, COUNT with equal to an array that contains NULL counts nothing",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix15' END"
+        },
+        "statements": "SELECT RAW COUNT(*) FROM orders AS t USE INDEX (iorix15) WHERE t.test_id = \"nestcmp\" AND t.a = [1, null]",
+        "results": [
+            0
+        ]
+    },
+    {
+        "testcase": "MB-76120, part 6, COUNT with IN a list with an array that contains NULL skips it",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`index` = 'iorix15' AND (v.`#operator` LIKE 'IndexCountScan%' OR (v.`#operator` LIKE 'IndexScan%' AND v.index_group_aggs IS NOT NULL)) END"
+        },
+        "statements": "SELECT RAW COUNT(*) FROM orders AS t USE INDEX (iorix15) WHERE t.test_id = \"nestcmp\" AND t.a IN [[1, null], [2]]",
+        "results": [
+            1
+        ]
+    },
+    {
+        "testcase": "MB-76120, part 7, COUNT with WITHIN an array that contains NULL skips it",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix15' END"
+        },
+        "statements": "SELECT RAW COUNT(*) FROM orders AS t USE INDEX (iorix15) WHERE t.test_id = \"nestcmp\" AND t.a WITHIN [[1, null], [2]]",
+        "results": [
+            1
+        ]
     }
 ]
