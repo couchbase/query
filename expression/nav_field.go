@@ -23,7 +23,6 @@ type Field struct {
 	BinaryFunctionBase
 	caseInsensitive bool
 	parenthesis     bool
-	cache           Expression
 }
 
 func NewField(first, second Expression) *Field {
@@ -58,35 +57,21 @@ func (this *Field) Evaluate(item value.Value, context Context) (value.Value, err
 	if err != nil {
 		return nil, err
 	}
+
+	if fn, ok := this.operands[1].(*FieldName); ok {
+		return this.getField(first, fn.name, true), nil
+	}
+
 	second, err := this.operands[1].Evaluate(item, context)
 	if err != nil {
 		return nil, err
 	}
 
-	// only walk if after []
-	walk := false
-	if se, ok := this.operands[0].(*Slice); ok {
-		walk = se.IsFromEmptyBrackets()
-	}
-
 	switch second.Type() {
 	case value.STRING:
-		// if the argument is a field name we must use it as is and not parse it
-		_, fieldName := this.operands[1].(*FieldName)
-		if fieldName {
-			return this.doEvaluate(context, first, second, walk)
-		}
-		exp := this.cache
-		static := this.operands[1].StaticNoVariable() != nil
-		// only consider cached value if operand is static
-		if exp == nil || !static {
-			exp = NewIdentifier(second.ToString())
-			exp.(*Identifier).SetCaseInsensitive(this.CaseInsensitive())
-			if static {
-				this.cache = exp
-			}
-		}
-		return exp.Evaluate(first, context)
+		// Computed name: try an exact match first, then (for d.[expr]i) a case-insensitive
+		// scan, the same rule as a literal name (d.`f`i).
+		return this.getField(first, second.ToString(), false), nil
 	case value.MISSING:
 		return value.MISSING_VALUE, nil
 	default:
@@ -98,6 +83,15 @@ func (this *Field) Evaluate(item value.Value, context Context) (value.Value, err
 	}
 }
 
+func (this *Field) getField(first value.Value, fname string, walk bool) value.Value {
+	if walk {
+		if se, ok := this.operands[0].(*Slice); ok && se.IsFromEmptyBrackets() && first.Type() == value.ARRAY {
+			return this.doArrayEvaluate(first, fname)
+		}
+	}
+	return this.doEvaluate(first, fname)
+}
+
 // needed as logic externally accessed directly
 // only evaluates literal field names
 func (this *Field) DoEvaluate(context Context, first, second value.Value) (value.Value, error) {
@@ -106,27 +100,10 @@ func (this *Field) DoEvaluate(context Context, first, second value.Value) (value
 	} else if first.Type() == value.NULL {
 		return value.NULL_VALUE, nil
 	}
-	return this.doEvaluate(context, first, second, false)
-}
 
-func (this *Field) doEvaluate(context Context, first, second value.Value, walk bool) (value.Value, error) {
-	if walk && first.Type() == value.ARRAY {
-		return this.doArrayEvaluate(context, first, second)
-	}
 	switch second.Type() {
 	case value.STRING:
-		s := second.ToString()
-		v, ok := first.Field(s)
-		if !ok && this.caseInsensitive {
-			s = strings.ToLower(s)
-			fields := first.Fields()
-			for f, val := range fields {
-				if s == strings.ToLower(f) {
-					return value.NewValue(val), nil
-				}
-			}
-		}
-		return v, nil
+		return this.doEvaluate(first, second.ToString()), nil
 	case value.MISSING:
 		return value.MISSING_VALUE, nil
 	default:
@@ -134,29 +111,46 @@ func (this *Field) doEvaluate(context Context, first, second value.Value, walk b
 	}
 }
 
-// for each element in the array, look for the field in question and return all results as an array
-// do NOT processes nested arrays recursively
-func (this *Field) doArrayEvaluate(context Context, first, second value.Value) (value.Value, error) {
-	rv := make([]any, 0, 16)
+func (this *Field) doEvaluate(first value.Value, fname string) value.Value {
+	v, ok := first.Field(fname)
+	if !ok && this.CaseInsensitive() {
+		name := strings.ToLower(fname)
+		fields := first.Fields()
+		for fn, fv := range fields {
+			if name == strings.ToLower(fn) {
+				return value.NewValue(fv)
+			}
+		}
+	}
+	return v
+}
+
+// for each element in the array, look for the field in question and return all results as an array;
+// elements that are themselves arrays are walked too, array results are flattened one level
+func (this *Field) doArrayEvaluate(first value.Value, fname string) value.Value {
 	fa, _ := first.Actual().([]any)
+	rv := make([]any, 0, 16)
 	for _, ff := range fa {
 		fv := value.NewValue(ff)
-		v, e := this.doEvaluate(context, fv, second, true)
-		if e != nil {
-			return nil, e
-		} else if v.Type() == value.ARRAY {
-			// flatten first level
-			for _, e := range v.Actual().([]any) {
-				rv = append(rv, e)
-			}
-		} else if v.Type() != value.MISSING {
+		var v value.Value
+		if fv.Type() == value.ARRAY {
+			v = this.doArrayEvaluate(fv, fname)
+		} else {
+			v = this.doEvaluate(fv, fname)
+		}
+		switch v.Type() {
+		case value.ARRAY:
+			va, _ := v.Actual().([]any)
+			rv = append(rv, va...)
+		case value.MISSING:
+		default:
 			rv = append(rv, v)
 		}
 	}
 	if len(rv) == 0 {
-		return value.MISSING_VALUE, nil
+		return value.MISSING_VALUE
 	}
-	return value.NewValue(rv), nil
+	return value.NewValue(rv)
 }
 
 func (this *Field) Alias() string {

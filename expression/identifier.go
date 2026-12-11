@@ -74,19 +74,15 @@ func (this *Identifier) Evaluate(item value.Value, context Context) (value.Value
 	if item == nil {
 		return nil, errors.NewNilEvaluateParamError("item")
 	}
-	var rv value.Value
-	if this.caseInsensitive {
+	rv, ok := item.Field(this.identifier)
+	if !ok && this.caseInsensitive {
+		// no exact match: scan for a name that differs only by case
 		fn := strings.ToLower(this.identifier)
-		names := item.Fields()
-		for n, _ := range names {
+		for n, v := range item.Fields() {
 			if strings.ToLower(n) == fn {
-				fn = n
-				break
+				return value.NewValue(v), nil
 			}
 		}
-		rv, _ = item.Field(fn)
-	} else {
-		rv, _ = item.Field(this.identifier)
 	}
 	return rv, nil
 }
