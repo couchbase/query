@@ -20,6 +20,12 @@ func runStmt(mockServer *gsi.MockServer, q string) *gsi.RunResult {
 	return gsi.RunStmt(mockServer, q)
 }
 
+// AI_COMPUTE and AI_RERANK need QUERY_EXTERNAL_ACCESS, which the bucket owners
+// that runStmt runs as do not have.
+func runAdminStmt(mockServer *gsi.MockServer, q string) *gsi.RunResult {
+	return gsi.RunAdminStmt(mockServer, q)
+}
+
 func runMatch(filename string, prepared, explain bool, qc *gsi.MockServer, t *testing.T) {
 	gsi.RunMatch(filename, prepared, explain, qc, t)
 }
