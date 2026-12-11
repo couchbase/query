@@ -51,6 +51,7 @@ var ConnPoolAvailWaitTime = time.Millisecond
 
 type connectionPool struct {
 	host        string
+	server      string     // the node as the bucket's server list names it (with TLS, host can be its TLS port instead)
 	addrLock    sync.Mutex // initialAddr is set by whichever connection is made first, maybe concurrently
 	initialAddr string
 	mkConn      func(host string, ah AuthHandler, tlsConfig *tls.Config, bucketName string) (*memcached.Client, string, error)

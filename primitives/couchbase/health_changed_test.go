@@ -147,6 +147,9 @@ func renewBucket(t *testing.T, handler http.HandlerFunc) *Bucket {
 		newConnectionPool(serverList[0], &basicAuth{}, false, 2, 0, nil, "default", false),
 		newConnectionPool(serverList[1], &basicAuth{}, false, 2, 0, nil, "default", false),
 	}
+	for i := range pools {
+		pools[i].server = serverList[i]
+	}
 	b.connPools = unsafe.Pointer(&pools)
 	t.Cleanup(func() {
 		for _, p := range b.getConnPools(false) {
