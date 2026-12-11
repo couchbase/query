@@ -486,3 +486,116 @@ func hasLike(expr expression.Expression) bool {
 	}
 	return false
 }
+
+// MB-76149: != and NOT IN of an array construct are rewritten to x < s OR s < x (AND ... for
+// each element s of NOT IN) for index spans. That is not TRUE for the same values when x and s
+// can both be arrays or both objects: [null] != [1, 1] and [null] NOT IN [["b"]] are TRUE, but
+// [null] < ["b"] and ["b"] < [null] are NULL. The rewritten expression must then be marked as
+// derived, so it is not used as a filter (e.g. one pushed to the indexer) in place of the
+// original, also when its OR is flattened into an enclosing OR, or its AND is split into
+// separate filters. When it is not marked, it must be TRUE for the same values.
+func TestDNFNotEqualDerived(t *testing.T) {
+	arr := func(s ...interface{}) expression.Expression { return expression.NewConstant(s) }
+	notIn := func(elems ...expression.Expression) expression.Expression {
+		return expression.NewNotIn(field("b"), expression.NewArrayConstruct(elems...))
+	}
+	ne := func(y expression.Expression) expression.Expression { return expression.NewNE(field("b"), y) }
+	likeNoPrefix := func() expression.Expression {
+		return expression.NewLike(field("b"), expression.NewConstant("%z"), expression.DEFAULT_ESCAPE_EXPR)
+	}
+	obj := expression.NewConstant(map[string]interface{}{"x": 1, "y": 2})
+
+	cases := []struct {
+		name    string
+		expr    func() expression.Expression
+		derived bool
+	}{
+		{"NOT IN array", func() expression.Expression { return notIn(arr("b")) }, true},
+		{"NOT IN two arrays", func() expression.Expression { return notIn(arr("b"), arr("c")) }, true},
+		{"NOT IN parameter", func() expression.Expression {
+			return notIn(algebra.NewPositionalParameter(1))
+		}, true},
+		{"NOT IN field", func() expression.Expression { return notIn(field("c")) }, true},
+		{"LIKE OR NOT IN array", func() expression.Expression {
+			return expression.NewOr(likeNoPrefix(), notIn(arr("b")))
+		}, true},
+		{"LIKE OR NOT IN two arrays", func() expression.Expression {
+			return expression.NewOr(likeNoPrefix(), notIn(arr("b"), arr("c")))
+		}, true},
+		{"NE array", func() expression.Expression { return ne(arr("b")) }, true},
+		{"NE array of two", func() expression.Expression { return ne(arr("b", "c")) }, true},
+		{"NE object", func() expression.Expression { return ne(obj) }, true},
+		{"NE parameter", func() expression.Expression { return ne(algebra.NewPositionalParameter(1)) }, true},
+		// the type a function reports is not relied on
+		{"NE LOWER()", func() expression.Expression { return ne(expression.NewLower(field("c"))) }, true},
+		{"LIKE OR NE array of two", func() expression.Expression {
+			return expression.NewOr(likeNoPrefix(), ne(arr("b", "c")))
+		}, true},
+		// a comparison with a constant that is not an array or object is not marked
+		{"NOT IN scalars", func() expression.Expression {
+			return notIn(num(5), expression.NewConstant("b"))
+		}, false},
+		{"NE number", func() expression.Expression { return ne(num(5)) }, false},
+		{"NE string", func() expression.Expression { return ne(expression.NewConstant("b")) }, false},
+		{"LIKE OR NE string", func() expression.Expression {
+			return expression.NewOr(likeNoPrefix(), ne(expression.NewConstant("b")))
+		}, false},
+	}
+
+	values := []interface{}{nil, true, 0, 5, "", "b", "x", []interface{}{}, []interface{}{nil},
+		[]interface{}{"a"}, []interface{}{"b"}, []interface{}{"b", "c"}, []interface{}{nil, "a"},
+		[]interface{}{1, 1}, []interface{}{nil, nil}, map[string]interface{}{},
+		map[string]interface{}{"x": nil, "y": 1}, map[string]interface{}{"x": 1, "y": 2}}
+	items := []value.Value{value.NewValue(map[string]interface{}{"t": map[string]interface{}{}})}
+	for _, v := range values {
+		for _, c := range []interface{}{"b", []interface{}{"b"}} {
+			items = append(items, value.NewValue(map[string]interface{}{"t": map[string]interface{}{"b": v, "c": c}}))
+		}
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			filter, err := NewDNF(c.expr(), true, false).Map(c.expr())
+			if err != nil {
+				t.Fatalf("filter pass: %v", err)
+			}
+			dnf, err := NewDNF(filter.Copy(), true, true).Map(filter.Copy())
+			if err != nil {
+				t.Fatalf("DNF pass: %v", err)
+			}
+
+			for _, pass := range []struct {
+				name string
+				expr expression.Expression
+			}{{"filter", filter}, {"DNF", dnf}, {"copy", dnf.Copy()}} {
+				terms := expression.Expressions{pass.expr}
+				if and, ok := pass.expr.(*expression.And); ok {
+					// an AND is split into separate filters
+					terms = and.Operands()
+				}
+				for _, term := range terms {
+					if got := IsDerivedExpr(term); got != c.derived {
+						t.Errorf("%s pass: IsDerivedExpr(%s) = %v, want %v", pass.name, term, got, c.derived)
+					}
+				}
+				if c.derived {
+					// e.g. a parameter, which is not evaluated here
+					continue
+				}
+				for _, item := range items {
+					want, err := c.expr().Evaluate(item, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					got, err := pass.expr.Evaluate(item, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got.Truth() != want.Truth() {
+						t.Errorf("%s pass: %s on %v: got %v, want %v", pass.name, pass.expr, item, got, want)
+					}
+				}
+			}
+		})
+	}
+}
