@@ -64,13 +64,22 @@ Comparing a value with an array (object) compares the elements (fields) when the
 array (object) too, and is NULL when they compare as NULL before they differ, e.g.
 [null, 1] < [1, 1] and [1, null] != [1, 1]. The index collates NULL as the lowest value, so a
 range with such a bound covers values the comparison is not TRUE for, and is not exact
-(MB-76120). A bound whose type is not known when the query is planned, e.g. a parameter of a
-prepared statement, a WITH variable or a field of another keyspace, is taken as not being an
-array or object, so that a range with such a bound can still be exact; when it is an array or
-object at run time, an aggregate pushed to the index can still count such values.
+(MB-76120), unless the bound is empty. A bound whose type is not known when the query is
+planned, e.g. a parameter of a prepared statement, a WITH variable or a field of another
+keyspace, is taken as not being an array or object, so that a range with such a bound can
+still be exact; when it is an array or object at run time, an aggregate pushed to the index
+can still count such values.
 */
 func nestedCompareBound(expr expression.Expression) bool {
 	if v := expr.Value(); v != nil {
+		// an empty array or object has no elements to compare, e.g. the bounds [] and {}
+		// of IS ARRAY
+		switch a := v.Actual().(type) {
+		case []interface{}:
+			return len(a) > 0
+		case map[string]interface{}:
+			return len(a) > 0
+		}
 		return v.Type() == value.ARRAY || v.Type() == value.OBJECT
 	}
 	t := expr.Type()

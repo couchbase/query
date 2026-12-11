@@ -113,6 +113,11 @@ func TestSargNestedCompareBoundNotExact(t *testing.T) {
 		{"a >= [1, 1] AND a <= [2]", expression.NewAnd(expression.NewLE(arr, a),
 			expression.NewLE(a, expression.NewArrayConstruct(expression.NewConstant(2)))), false},
 		{"a < 5", expression.NewLT(a, expression.NewConstant(5)), true},
+		// the span of IS ARRAY: an empty array or object has no elements to compare
+		{"a >= [] AND a < {}", expression.NewAnd(expression.NewLE(expression.EMPTY_ARRAY_EXPR, a),
+			expression.NewLT(a, expression.EMPTY_OBJECT_EXPR)), true},
+		{"a >= {}", expression.NewLE(expression.EMPTY_OBJECT_EXPR, a), true},
+		{"a < []", expression.NewLT(a, expression.EMPTY_ARRAY_EXPR), true}, // the upper bound of IS STRING
 		{"a >= \"x\"", expression.NewLE(expression.NewConstant("x"), a), true},
 		{"a > $p", expression.NewLT(param, a), true}, // the type of a parameter is not known
 	}
