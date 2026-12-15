@@ -31,6 +31,10 @@ type ScopeValue struct {
 	parent Value
 	refCnt int32
 	nested bool
+
+	// set (atomically) by Copy() of a nested scope: the copy shares the elements,
+	// so recycle() must not recycle them
+	contentShared int32
 }
 
 var scopePool util.LocklessPool
@@ -173,13 +177,13 @@ func (this *ScopeValue) unwrap() Value {
 func (this *ScopeValue) Copy() Value {
 	rv := newScopeValue(false)
 	if this.Value != nil {
-		switch v := this.Value.(type) {
-		case copiedObjectValue:
-			// already know not to recycle contents
-		case objectValue:
-			// replace with a copied object value so we know not to recycle the contents as they're now shared
-			this.Value = copiedObjectValue{objectValue: v}
-		default:
+		// the copy shares the elements: mark them as shared so that recycle() does not
+		// recycle them. An atomic flag rather than replacing this.Value (with a
+		// copiedObjectValue), so that concurrent Copy() of a shared scope (e.g. a parent)
+		// does not race; only nested scopes recycle their elements. Load first, so that
+		// a row copied repeatedly (UNNEST, joins) doesn't write the flag every time.
+		if this.nested && atomic.LoadInt32(&this.contentShared) == 0 {
+			atomic.StoreInt32(&this.contentShared, 1)
 		}
 		rv.Value = this.Value.Copy()
 	}
@@ -196,7 +200,9 @@ func (this *ScopeValue) CopyForUpdate() Value {
 	rv := newScopeValue(this.nested)
 	rv.Value = this.Value.CopyForUpdate()
 	if p := this.parent; p != nil {
-		rv.parent = p.Copy()
+		// share the parent, as Copy() does: nothing writes through a scope's parent, and a
+		// (shallow) copy of it would share its elements without holding references to them
+		rv.parent = p
 		p.Track()
 	}
 	rv.nested = this.nested
@@ -332,16 +338,21 @@ func (this *ScopeValue) recycle(lvl int32) {
 		var fields objectValue
 		switch v := this.Value.(type) {
 		case copiedObjectValue:
+			// no longer produced: Copy() returns a non-nested scope and marks its source
+			// with contentShared. Kept because without it fields would stay nil, and the
+			// scope would go back to the pool without its map.
 			fields = v.objectValue
 		case objectValue:
 			fields = v
 			// do this here to avoid calling recycle on values where it is a no-op
-			for _, v := range fields {
-				switch v := v.(type) {
-				case *ScopeValue:
-					v.recycle(-2)
-				case *annotatedValue:
-					v.recycle(-2)
+			if atomic.LoadInt32(&this.contentShared) == 0 {
+				for _, v := range fields {
+					switch v := v.(type) {
+					case *ScopeValue:
+						v.recycle(-2)
+					case *annotatedValue:
+						v.recycle(-2)
+					}
 				}
 			}
 		}
