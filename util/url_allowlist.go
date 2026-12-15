@@ -10,8 +10,13 @@ package util
 
 import (
 	"fmt"
+	"net"
+	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
+
+	"golang.org/x/net/idna"
 )
 
 // AllowlistKeys are the recognised keys in the allowlist map.
@@ -160,7 +165,8 @@ func checkAllowlist(inputURL *url.URL, urlStr string, allowlist map[string]any) 
 }
 
 // ParseAndValidateURL parses urlStr, verifies it uses http or https, has a
-// non-empty host, and normalises the path (see normalizeURLPath).
+// non-empty host, writes the host and port in canonical form (see
+// canonicalizeHost), and normalises the path (see normalizeURLPath).
 // It is the canonical entry point for turning a raw URL string into a
 // *url.URL ready for allowlist evaluation or credential endpoint use.
 // Send the returned URL, not urlStr, so that the URL checked is the URL sent.
@@ -175,19 +181,116 @@ func ParseAndValidateURL(urlStr string) (*url.URL, error) {
 	if u.Host == "" {
 		return nil, fmt.Errorf("missing host in URL %q", urlStr)
 	}
-	return normalizeURL(u)
+	return normalizeURL(u, true)
 }
 
-// normalizeURL returns a copy of u with its path cleaned by JoinPath() and
-// then normalised by normalizeURLPath. An empty path stays empty.
-func normalizeURL(u *url.URL) (*url.URL, error) {
+// canonicalizeHost writes the host and port of u in one form, so that every
+// way of writing the same host and port compares equal. This is the form the
+// allowed and disallowed lists are compared in, and the form the request is
+// sent in:
+//   - an IP literal is written in its RFC 5952 form, and an IPv4-mapped IPv6
+//     address as the IPv4 address (an IPv6 zone ID keeps its case)
+//   - a host name is mapped to ASCII as the HTTP client does before it
+//     connects, and lower-cased; in a "*.suffix" wildcard entry the suffix is
+//     written this way and the "*." is kept
+//   - the port is written as a number without leading zeros, and dropped when
+//     it is empty
+//
+// The default port for the scheme is kept: a pattern with a port matches only
+// that port, and a pattern without one matches any port, so the two must stay
+// apart. urlMatchesPattern compares ports with effectivePort instead.
+//
+// It returns an error for a URL without a host, for the unspecified address
+// (0.0.0.0 or ::, which reach the local machine on some systems and fail on
+// others), for a port that is not a number from 1 to 65535, and for a host name
+// that ends in a number but is not an IPv4 address in dotted-decimal form (such
+// as 127.1), since resolvers read those differently.
+func canonicalizeHost(u *url.URL) error {
+	host, port := u.Hostname(), u.Port()
+
+	if host == "" {
+		return fmt.Errorf("no host in URL")
+	}
+
+	// the host
+	if a, err := netip.ParseAddr(host); err == nil {
+		a = a.Unmap()
+		if a.IsUnspecified() {
+			return fmt.Errorf("invalid host %q", u.Hostname())
+		}
+		host = a.String()
+	} else if strings.Contains(host, ":") {
+		return fmt.Errorf("invalid host %q", u.Hostname())
+	} else {
+		wildcard := strings.HasPrefix(host, "*.")
+		if wildcard {
+			host = host[2:]
+		}
+		if a, err := idna.Lookup.ToASCII(host); err == nil {
+			host = a
+		}
+		host = strings.ToLower(host)
+		if endsInNumber(host) {
+			return fmt.Errorf("invalid host %q", u.Hostname())
+		}
+		if wildcard {
+			host = "*." + host
+		}
+	}
+
+	// the port
+	if port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 {
+			return fmt.Errorf("invalid port %q", port)
+		}
+		port = strconv.Itoa(n)
+	}
+
+	switch {
+	case port != "":
+		u.Host = net.JoinHostPort(host, port)
+	case strings.Contains(host, ":"):
+		u.Host = "[" + host + "]"
+	default:
+		u.Host = host
+	}
+	return nil
+}
+
+// endsInNumber reports whether the last label of host name h is a number,
+// decimal or hexadecimal with 0x, as in 127.1, 2130706433 or 0x7f.0.0.1. A
+// trailing dot is ignored, so 127.0.0.1. ends in a number too.
+func endsInNumber(h string) bool {
+	h = strings.TrimSuffix(h, ".")
+	last := h[strings.LastIndexByte(h, '.')+1:]
+	if strings.HasPrefix(last, "0x") {
+		return strings.Trim(last[2:], "0123456789abcdef") == ""
+	}
+	return last != "" && strings.Trim(last, "0123456789") == ""
+}
+
+// normalizeURL returns a copy of u with its host and port in canonical form
+// (see canonicalizeHost), and its path cleaned by JoinPath() and then
+// normalised by normalizeURLPath. An empty path stays empty.
+//
+// strict is true for a request URL, whose host or port canonicalizeHost
+// rejects is an error, and false for a list entry, which is then kept as
+// written: no request has such a host or port, so the entry never matches.
+func normalizeURL(u *url.URL, strict bool) (*url.URL, error) {
 	if u.EscapedPath() == "" {
 		n := *u
+		if err := canonicalizeHost(&n); err != nil && strict {
+			return nil, fmt.Errorf("invalid URL %q: %v", u.Redacted(), err)
+		}
 		return &n, nil
 	}
 	n := u.JoinPath()
+	if err := canonicalizeHost(n); err != nil && strict {
+		return nil, fmt.Errorf("invalid URL %q: %v", u.Redacted(), err)
+	}
 	if err := normalizeURLPath(n); err != nil {
-		return nil, fmt.Errorf("invalid URL %q: %v", u.String(), err)
+		return nil, fmt.Errorf("invalid URL %q: %v", u.Redacted(), err)
 	}
 	return n, nil
 }
@@ -333,13 +436,13 @@ func toURLPatterns(raw any) ([]*url.URL, error) {
 		if err != nil {
 			return nil, err
 		}
-		return normalizeURL(u)
+		return normalizeURL(u, false)
 	}
 	switch v := raw.(type) {
 	case []*url.URL:
 		out := make([]*url.URL, len(v))
 		for i, u := range v {
-			n, err := normalizeURL(u)
+			n, err := normalizeURL(u, false)
 			if err != nil {
 				return nil, fmt.Errorf("cannot normalise pattern[%d] %q: %v", i, u.String(), err)
 			}
@@ -347,7 +450,7 @@ func toURLPatterns(raw any) ([]*url.URL, error) {
 		}
 		return out, nil
 	case *url.URL:
-		n, err := normalizeURL(v)
+		n, err := normalizeURL(v, false)
 		if err != nil {
 			return nil, fmt.Errorf("cannot normalise pattern %q: %v", v.String(), err)
 		}
@@ -363,7 +466,7 @@ func toURLPatterns(raw any) ([]*url.URL, error) {
 		for i, item := range v {
 			switch iv := item.(type) {
 			case *url.URL:
-				n, err := normalizeURL(iv)
+				n, err := normalizeURL(iv, false)
 				if err != nil {
 					return nil, fmt.Errorf("cannot normalise pattern[%d] %q: %v", i, iv.String(), err)
 				}
@@ -405,11 +508,27 @@ func urlMatchesAny(inputURL *url.URL, patterns []*url.URL, decoded bool) bool {
 	return false
 }
 
+// effectivePort returns the port of u, or the default port for its scheme
+// when it has none, so that http://h/ and http://h:80/ are for the same port.
+func effectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	switch u.Scheme {
+	case "http":
+		return "80"
+	case "https":
+		return "443"
+	}
+	return ""
+}
+
 // urlMatchesPattern checks whether inputURL satisfies pattern p.
 //
 // Matching rules:
 //   - Scheme must be identical.
 //   - Host is matched with wildcardHostMatch (supports "*.suffix" prefix wildcard).
+//   - Port is only checked when p has one, and no port is the scheme's default.
 //   - User-info in p is only checked when non-empty.
 //   - Path: with decoded = false, the normalised paths are checked with
 //     PathPrefixMatch (use it to allow). With decoded = true, the fully decoded
@@ -423,11 +542,10 @@ func urlMatchesPattern(inputURL, p *url.URL, decoded bool) bool {
 		return false
 	}
 
-	// Port: if the pattern specifies a port the input must carry the same port.
-	if pPort := p.Port(); pPort != "" {
-		if inputURL.Port() != pPort {
-			return false
-		}
+	// Port: if the pattern specifies a port the input must be for the same
+	// port, where no port is the default for the scheme.
+	if p.Port() != "" && effectivePort(inputURL) != effectivePort(p) {
+		return false
 	}
 
 	// User-info: only enforced when the pattern carries credentials.
