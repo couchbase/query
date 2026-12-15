@@ -32,7 +32,7 @@ func (this *sarg) VisitEq(pred *expression.Eq) (any, error) {
 	} else if pred.Second().EquivalentTo(this.key) {
 		expr = this.getSarg(pred.First())
 	} else if pred.DependsOn(this.key) {
-		return getDependsSpans(pred)
+		return getDependsSpans(pred, this.key)
 	} else {
 		return nil, nil
 	}

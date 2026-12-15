@@ -1,6 +1,16 @@
 [
     {
         "testcase": "MB-76036 MB-76095, part 1, NOT IN a subquery with no rows includes NULL keys",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`as` = 't' AND v.`index` = 'ix1' AND ARRAY_LENGTH(v.spans) = 1 AND v.spans[0].`range`[0].low = 'null' AND v.spans[0].`range`[0].inclusion = 1 AND v.spans[0].`range`[0].high IS MISSING END"
+        },
         "statements": "SELECT RAW META(t).id FROM shellTest AS t WHERE t.test_id = \"notinsubq\" AND t.`from` NOT IN (SELECT RAW d.`from` FROM shellTest AS d WHERE d.test_id = \"notinsubq\" AND d.`from` = 5) ORDER BY META(t).id",
         "results": [
             "nis1",
@@ -18,7 +28,7 @@
                     "present": true
                 }
             ],
-            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`as` = 't' AND v.`index` = 'ix1' AND NOT (ANY s IN v.spans SATISFIES s.`range`[0].low = 'null' AND s.`range`[0].inclusion = 0 END) END"
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`as` = 't' AND v.`index` = 'ix1' AND ARRAY_LENGTH(v.spans) = 1 AND v.spans[0].`range`[0].low = 'null' AND v.spans[0].`range`[0].inclusion = 1 AND v.spans[0].`range`[0].high IS MISSING END"
         },
         "statements": "WITH c AS (SELECT RAW d.`from` FROM shellTest AS d WHERE d.test_id = \"notinsubq\" AND d.`from` = 5) SELECT RAW META(t).id FROM shellTest AS t WHERE t.test_id = \"notinsubq\" AND NOT t.`from` IN c ORDER BY META(t).id",
         "results": [
@@ -37,7 +47,7 @@
                     "present": true
                 }
             ],
-            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`as` = 't' AND v.`index` = 'ix1' AND NOT (ANY s IN v.spans SATISFIES s.`range`[0].low = 'null' AND s.`range`[0].inclusion = 0 END) END"
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`as` = 't' AND v.`index` = 'ix1' AND ARRAY_LENGTH(v.spans) = 1 AND v.spans[0].`range`[0].low = 'null' AND v.spans[0].`range`[0].inclusion = 1 AND v.spans[0].`range`[0].high IS MISSING END"
         },
         "statements": "SELECT RAW META(t).id FROM shellTest AS t WHERE t.test_id = \"notinsubq\" AND t.`from` NOT IN $p ORDER BY META(t).id",
         "namedArgs": { "p": [] },
@@ -49,7 +59,51 @@
     },
     {
         "testcase": "MB-76036 MB-76095, part 4, NOT IN a subquery with a row excludes NULL keys",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`as` = 't' AND v.`index` = 'ix1' AND ARRAY_LENGTH(v.spans) = 1 AND v.spans[0].`range`[0].low = 'null' AND v.spans[0].`range`[0].inclusion = 1 AND v.spans[0].`range`[0].high IS MISSING END"
+        },
         "statements": "SELECT RAW META(t).id FROM shellTest AS t WHERE t.test_id = \"notinsubq\" AND t.`from` NOT IN (SELECT RAW d.`from` FROM shellTest AS d WHERE d.test_id = \"notinsubq\" AND d.`from` = 2) ORDER BY META(t).id",
+        "results": [
+            "nis2"
+        ]
+    },
+    {
+        "testcase": "MB-76095 follow-up, part 5, IN a subquery with the index key inside an expression uses the index",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`as` = 't' AND v.`index` = 'ix1' AND ARRAY_LENGTH(v.spans) = 1 AND v.spans[0].`range`[0].low = 'null' AND v.spans[0].`range`[0].inclusion = 1 AND v.spans[0].`range`[0].high IS MISSING END"
+        },
+        "statements": "SELECT RAW META(t).id FROM shellTest AS t WHERE t.test_id = \"notinsubq\" AND t.`from` + 1 IN (SELECT RAW d.`from` FROM shellTest AS d WHERE d.test_id = \"notinsubq\" AND d.`from` = 2) ORDER BY META(t).id",
+        "results": [
+            "nis2"
+        ]
+    },
+    {
+        "testcase": "MB-76095 follow-up, part 6, comparison with a subquery with the index key inside an expression uses the index",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`as` = 't' AND v.`index` = 'ix1' AND ARRAY_LENGTH(v.spans) = 1 AND v.spans[0].`range`[0].low = 'null' AND v.spans[0].`range`[0].inclusion = 0 AND v.spans[0].`range`[0].high IS MISSING END"
+        },
+        "statements": "SELECT RAW META(t).id FROM shellTest AS t WHERE t.test_id = \"notinsubq\" AND t.`from` + 1 = (SELECT RAW d.`from` FROM shellTest AS d WHERE d.test_id = \"notinsubq\" AND d.`from` = 2)[0] ORDER BY META(t).id",
         "results": [
             "nis2"
         ]

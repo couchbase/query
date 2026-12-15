@@ -28,15 +28,12 @@ func (this *sarg) VisitIsNull(pred *expression.IsNull) (any, error) {
 	}
 
 	var spans SargSpans
-	if pred.Operand().PropagatesMissing() {
+	if _, propMissing := keyPropagates(pred.Operand(), this.key); propMissing {
 		spans = _FULL_SPANS
 	}
 
-	if spans != nil && pred.Operand().DependsOn(this.key) {
-		return spans, nil
-	}
-
-	return nil, nil
+	// keyPropagates() is false unless it depends on the key
+	return spans, nil
 }
 
 func (this *sarg) VisitIsNotNull(pred *expression.IsNotNull) (any, error) {
@@ -54,15 +51,12 @@ func (this *sarg) VisitIsNotNull(pred *expression.IsNotNull) (any, error) {
 	}
 
 	var spans SargSpans
-	if pred.Operand().PropagatesNull() {
+	if propNull, propMissing := keyPropagates(pred.Operand(), this.key); propNull {
 		spans = _VALUED_SPANS
-	} else if pred.Operand().PropagatesMissing() {
+	} else if propMissing {
 		spans = _FULL_SPANS
 	}
 
-	if spans != nil && pred.Operand().DependsOn(this.key) {
-		return spans, nil
-	}
-
-	return nil, nil
+	// keyPropagates() is false unless it depends on the key
+	return spans, nil
 }

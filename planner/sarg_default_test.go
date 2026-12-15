@@ -25,6 +25,10 @@ func TestGetDependsSpans(t *testing.T) {
 		{"l.k < (l.x IS NOT NULL)", _FULL_SPANS}, // propagates MISSING only
 		{"l.k = (l.x IS VALUED)", nil},           // propagates neither
 		{"l.k = IFMISSINGORNULL(l.x, 1)", nil},   // propagates neither
+		// a subquery not depending on the key does not prevent it (keyPropagates())
+		{"l.k = l.x + ARRAY_LENGTH((SELECT RAW r.k FROM r))", _VALUED_SPANS},
+		// a correlated subquery is not MISSING or NULL for a MISSING or NULL key (MB-76095)
+		{"l.k = ARRAY_LENGTH((SELECT RAW r.k FROM r WHERE r.k = l.x))", nil},
 	}
 
 	key := parseWhere(t, "l.x")
@@ -35,7 +39,7 @@ func TestGetDependsSpans(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sargable(%s): %v", c.pred, err)
 		}
-		spans, err := getDependsSpans(pred)
+		spans, err := getDependsSpans(pred, key)
 		if err != nil {
 			t.Fatalf("getDependsSpans(%s): %v", c.pred, err)
 		}

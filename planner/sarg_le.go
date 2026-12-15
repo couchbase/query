@@ -47,7 +47,7 @@ func (this *sarg) VisitLE(pred *expression.LE) (any, error) {
 			range2.SetFlag(plan.RANGE_DERIVED_FROM_LIKE)
 		}
 	} else if pred.DependsOn(this.key) {
-		return getDependsSpans(pred)
+		return getDependsSpans(pred, this.key)
 	} else {
 		return nil, nil
 	}

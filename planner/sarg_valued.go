@@ -28,17 +28,14 @@ func (this *sarg) VisitIsValued(pred *expression.IsValued) (any, error) {
 	}
 
 	var spans SargSpans
-	if pred.Operand().PropagatesNull() {
+	if propNull, propMissing := keyPropagates(pred.Operand(), this.key); propNull {
 		spans = _VALUED_SPANS
-	} else if pred.Operand().PropagatesMissing() {
+	} else if propMissing {
 		spans = _FULL_SPANS
 	}
 
-	if spans != nil && pred.Operand().DependsOn(this.key) {
-		return spans, nil
-	}
-
-	return nil, nil
+	// keyPropagates() is false unless it depends on the key
+	return spans, nil
 }
 
 func (this *sarg) VisitIsNotValued(pred *expression.IsNotValued) (any, error) {
@@ -62,16 +59,15 @@ func (this *sarg) VisitIsNotValued(pred *expression.IsNotValued) (any, error) {
 		return s, nil
 	}
 
+	// no spans today: IS NOT VALUED propagates neither NULL nor MISSING; kept in step with
+	// sargable through keyPropagates()
 	var spans SargSpans
-	if pred.PropagatesNull() {
+	if propNull, propMissing := keyPropagates(pred, this.key); propNull {
 		spans = _VALUED_SPANS
-	} else if pred.PropagatesMissing() {
+	} else if propMissing {
 		spans = _FULL_SPANS
 	}
 
-	if spans != nil && pred.DependsOn(this.key) {
-		return spans, nil
-	}
-
-	return nil, nil
+	// keyPropagates() is false unless it depends on the key
+	return spans, nil
 }

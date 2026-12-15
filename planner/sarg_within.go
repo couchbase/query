@@ -30,7 +30,7 @@ func (this *sarg) VisitWithin(pred *expression.Within) (any, error) {
 
 	if !pred.First().EquivalentTo(this.key) {
 		if pred.DependsOn(this.key) {
-			return getDependsSpans(pred)
+			return getDependsSpans(pred, this.key)
 		} else {
 			return nil, nil
 		}

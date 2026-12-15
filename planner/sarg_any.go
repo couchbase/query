@@ -24,10 +24,12 @@ func (this *sarg) VisitAny(pred *expression.Any) (any, error) {
 		return nil, nil
 	}
 
+	// no spans today: a collection predicate propagates neither NULL nor MISSING; kept in step with
+	// sargable through keyPropagates()
 	var spans SargSpans
-	if pred.PropagatesNull() {
+	if propNull, propMissing := keyPropagates(pred, this.key); propNull {
 		spans = _VALUED_SPANS
-	} else if pred.PropagatesMissing() {
+	} else if propMissing {
 		spans = _FULL_SPANS
 	}
 

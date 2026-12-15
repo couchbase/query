@@ -378,6 +378,13 @@ func (this *sargable) visitDefault(pred expression.Expression) (bool, error) {
 }
 
 func (this *sargable) defaultSargable(pred expression.Expression) bool {
-	return this.vectorType == "" && (base.SubsetOf(pred, this.key) ||
-		((pred.PropagatesMissing() || pred.PropagatesNull()) && pred.DependsOn(this.key)))
+	if this.vectorType != "" {
+		return false
+	}
+	if base.SubsetOf(pred, this.key) {
+		return true
+	}
+	// see keyPropagates(); sarg.visitDefault() and getDependsSpans() use the same check
+	propNull, propMissing := keyPropagates(pred, this.key)
+	return propNull || propMissing
 }

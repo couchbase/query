@@ -205,6 +205,10 @@ func TestSargNotInMayBeEmpty(t *testing.T) {
 			if (got == _VALUED_SPANS) != c.valued {
 				t.Errorf("got %v, want valued spans %v", got, c.valued)
 			}
+			// the key can't be MISSING (IN is MISSING for a MISSING first operand)
+			if !c.valued && got != _FULL_SPANS {
+				t.Errorf("got %v, want full spans (IS NOT MISSING)", got)
+			}
 		})
 	}
 
@@ -215,7 +219,57 @@ func TestSargNotInMayBeEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got == _VALUED_SPANS {
-		t.Errorf("%v: got valued spans", pred)
+	if got != _FULL_SPANS {
+		t.Errorf("%v: got %v, want full spans (IS NOT MISSING)", pred, got)
+	}
+}
+
+// Since MB-76095 a subquery does not propagate NULL or MISSING, so a predicate with a
+// subquery operand was not sargable for an index key used only inside an expression, e.g.
+// "l.k + 1 IN (subquery)". keyPropagates() ignores the operands that don't depend on the
+// key, but keeps a subquery that does (a correlated one) and the operators' own rules.
+func TestSargKeyPropagates(t *testing.T) {
+	cases := []struct {
+		pred  string
+		spans SargSpans
+	}{
+		// the key is MISSING or NULL only through operands that propagate both
+		{"l.k + 1 IN (SELECT RAW r.k FROM r)", _FULL_SPANS},
+		{"l.k + 1 = (SELECT RAW r.k FROM r)[0]", _VALUED_SPANS},
+		{"(SELECT RAW r.k FROM r)[0] = l.k + 1", _VALUED_SPANS},
+		{"l.k + 1 < (SELECT RAW r.k FROM r)[0]", _VALUED_SPANS},
+		{"l.k + ARRAY_LENGTH((SELECT RAW r.k FROM r)) = 3", _VALUED_SPANS},
+		{"(l.k + ARRAY_LENGTH((SELECT RAW r.k FROM r))) IS NOT NULL", _VALUED_SPANS},
+		// NULL IN (subquery) is FALSE when it returns no rows (MB-76036)
+		{"NOT (l.k + 1 IN (SELECT RAW r.k FROM r))", _FULL_SPANS},
+		{"l.k NOT IN (SELECT RAW r.k FROM r)", _FULL_SPANS},
+		// the key reaches the predicate only through a correlated subquery (MB-76095)
+		{"ARRAY_LENGTH((SELECT RAW r.k FROM r WHERE r.k = l.k)) = 0", nil},
+		{"5 IN (SELECT RAW r.k FROM r WHERE r.k = l.k)", nil},
+		// an operator that does not propagate on the path from the key
+		{"IFMISSING(l.k, 0) IN (SELECT RAW r.k FROM r)", nil},
+		{"(l.k IS VALUED) = (SELECT RAW r.k FROM r)[0]", nil},
+		// IS NULL is MISSING for a MISSING key, but TRUE for a NULL one
+		{"(l.k IS NULL) = (SELECT RAW r.k FROM r)[0]", _FULL_SPANS},
+		// a correlated subquery that depends on the key does not prevent the first operand
+		{"l.k + 1 IN (SELECT RAW r.k FROM r WHERE r.k = l.k)", _FULL_SPANS},
+		// nor does it make the expression propagate on its own
+		{"ARRAY_LENGTH((SELECT RAW r.k FROM r WHERE r.k = l.k)) + l.k IS VALUED", _VALUED_SPANS},
+		{"IFMISSING(l.k, 0) + ARRAY_LENGTH((SELECT RAW r.k FROM r WHERE r.k = l.k)) = 1", nil},
+		// SEARCH() doesn't depend on the key (its DependsOn() is false), though it propagates
+		{"SEARCH(l.k, \"x\") + ARRAY_LENGTH((SELECT RAW r.k FROM r WHERE r.k = l.k)) = 1", nil},
+		{"SEARCH(l.k, \"x\") = (l.k > 0)", _VALUED_SPANS},
+	}
+	for _, c := range cases {
+		t.Run(c.pred, func(t *testing.T) {
+			pred, key := parseWhereAndKey(t, c.pred)
+			got, _, err := sargFor(pred, nil, key, false, false, nil, nil, false, false, false, false, "", false, 0, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != c.spans {
+				t.Errorf("got %v, want %v", got, c.spans)
+			}
+		})
 	}
 }

@@ -28,7 +28,7 @@ func (this *sarg) VisitIn(pred *expression.In) (any, error) {
 
 	if !pred.First().EquivalentTo(this.key) {
 		if pred.DependsOn(this.key) {
-			return getDependsSpans(pred)
+			return getDependsSpans(pred, this.key)
 		} else {
 			return nil, nil
 		}
