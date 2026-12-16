@@ -402,7 +402,7 @@ func (this *systemRemoteHttp) GetRemoteDoc(node string, key string, endpoint str
 
 	cp := this.getCommParams()
 	if key != "" {
-		loc = endpoint + "/" + key
+		loc = endpoint + "/" + url.PathEscape(key)
 	} else {
 		loc = endpoint
 	}
@@ -459,8 +459,10 @@ func (this *systemRemoteHttp) DoRemoteOps(nodes []string, endpoint string, comma
 		return
 	}
 
+	// escape the key: names can hold characters such as '%' that are not valid in a URL path,
+	// the remote node's router matches on the unescaped path
 	if key != "" {
-		endpoint = endpoint + "/" + key
+		endpoint = endpoint + "/" + url.PathEscape(key)
 	}
 
 	cp := this.getCommParams()
@@ -590,7 +592,11 @@ func (this *systemRemoteHttp) doRemoteEndpointOp(fullEndpoint string, command st
 		reader = strings.NewReader(data)
 	}
 
-	request, _ := http.NewRequest(command, fullEndpoint, reader)
+	// an invalid URL fails the operation, rather than leave a nil request
+	request, err := http.NewRequest(command, fullEndpoint, reader)
+	if err != nil {
+		return nil, errors.NewSystemRemoteWarning(err, op, "")
+	}
 	request.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("User-Agent", couchbase.USER_AGENT)
 
