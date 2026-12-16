@@ -608,7 +608,7 @@ func GetAutoPreparePlan(name, text, namespace string, context *planner.PrepareCo
 
 	// this should never happen
 	if text != prep.Text() {
-		logging.Infof("Auto Prepare found mismatching name and statement %v %v", name, text)
+		logging.Infof("Auto Prepare found mismatching name and statement %v <ud>%v</ud>", name, text)
 		return nil, nil
 	}
 	if prep.IndexApiVersion() != context.IndexApiVersion() || prep.FeatureControls() != context.FeatureControls() ||
@@ -672,7 +672,7 @@ func AddAutoPreparePlan(stmt algebra.Statement, prepared *plan.Prepared, planSta
 	prepareds.add(prepared, false, true, func(ce *CacheEntry) bool {
 		added = ce.Prepared.Text() == prepared.Text()
 		if !added {
-			logging.Errorf("%s found mismatching name and statement %v %v %v", featureName,
+			logging.Errorf("%s found mismatching name and statement %v <ud>%v</ud> <ud>%v</ud>", featureName,
 				fullName, prepared.Text(), ce.Prepared.Text())
 		}
 		return added
