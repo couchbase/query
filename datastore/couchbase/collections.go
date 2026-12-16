@@ -565,6 +565,14 @@ func refreshScopesAndCollections(mani *cb.Manifest, bucket *keyspace) (map[strin
 		}
 
 		oldScope := oldScopes[s.Name]
+
+		// MB-76326: a scope that was dropped and recreated with the same name since the last
+		// refresh has a new UID: clear the old one, and treat this one as new
+		if oldScope != nil && oldScope.Uid() != scope.uid {
+			clearRecreatedScope(bucket, oldScope)
+			oldScope = nil
+		}
+
 		var copiedIndexers map[string]bool
 		if oldScope != nil {
 			copiedIndexers = make(map[string]bool, len(oldScope.keyspaces))
@@ -690,6 +698,45 @@ func refreshScopesAndCollections(mani *cb.Manifest, bucket *keyspace) (map[strin
 	}
 
 	return scopes, defaultCollection
+}
+
+// A scope dropped and recreated with the same name between two manifest refreshes is seen here
+// only as a change of UID (MB-76326). The old scope's entries can be told apart from the new
+// one's only where they are keyed by scope UID: CBO stats, UDFs and sequences in the bucket's
+// _system collection. Before migration completes (e.g. in a mixed-version cluster), CBO stats in
+// N1QL_SYSTEM_BUCKET and UDFs in metakv are keyed by scope name only, and the new scope may
+// already have its own there, created on another node: clean up as for a dropped scope only once
+// both have migrated. Otherwise just clear this node's caches and release the old collections'
+// indexers; entries left in _system are removed by CleanupSystemCollection, which also matches the
+// scope UID, when the bucket is next loaded. isMigratingCBOStats() and IsMigratingUDF() don't
+// block, unlike UseSystemStorage().
+func clearRecreatedScope(bucket *keyspace, s *scope) {
+	if !isMigratingCBOStats() && !functionsStorage.IsMigratingUDF() {
+		clearOldScope(bucket, s, false, true)
+		return
+	}
+
+	// MB-43070 only have one stat cleaner
+	if atomic.AddInt32(&s.cleaning, 1) != 1 {
+		return
+	}
+	names := make([]string, 0, len(s.keyspaces))
+	for _, val := range s.keyspaces {
+		if val != nil {
+			names = append(names, val.QualifiedName())
+			val.Release(false)
+		}
+	}
+	functions.ClearScopeEntries(bucket.namespace.name, bucket.name, s.Name())
+	s.DropAllSequences(true)
+
+	// DropDictCacheEntry() can wait for CBO stats migration: as in DropDictionaryEntry(), don't
+	// wait with the bucket locked (MB-43070)
+	go func() {
+		for _, name := range names {
+			DropDictCacheEntry(name, false)
+		}
+	}()
 }
 
 func dropDictCacheEntries(bucket *keyspace) {
