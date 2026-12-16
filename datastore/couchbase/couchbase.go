@@ -2570,7 +2570,7 @@ func doFetch(k string, fullName string, v *gomemcached.MCResponse, context datas
 		var ok bool
 		raw, xattrVal, ok = cb.ExtractXattrs(raw)
 		if !ok {
-			logging.Warnf("[%s] Invalid XATTRs", k)
+			logging.Warnf("[<ud>%s</ud>] Invalid XATTRs", k)
 		}
 	}
 	if len(projection) == 0 {

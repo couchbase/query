@@ -957,7 +957,7 @@ processing:
 									var ok bool
 									doc, xattrVal, ok = ExtractXattrs(doc)
 									if !ok {
-										logging.Warnf("Sequential scan coordinator: [%v,%08x] Invalid XATTRs for key: %v",
+										logging.Warnf("Sequential scan coordinator: [%v,%08x] Invalid XATTRs for key: <ud>%v</ud>",
 											this.requestId, this.scanNum, key)
 									}
 								}

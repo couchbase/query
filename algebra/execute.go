@@ -9,6 +9,7 @@
 package algebra
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/couchbase/query/auth"
@@ -102,6 +103,42 @@ Returns nil.
 */
 func (this *Execute) MapExpressions(mapper expression.Mapper) error {
 	return nil
+}
+
+/*
+Maps the values of the USING expression. Only for the sanitizer, which
+builds the output of SANITIZE_STATEMENT and the sanitized statement of
+redacted system keyspaces: planning and semantic checks never map USING.
+The grammar only allows an object or array construct after USING, so
+the top level construct is kept and only its values are mapped.
+*/
+func (this *Execute) MapUsing(mapper expression.Mapper) (err error) {
+	switch using := this.using.(type) {
+	case *expression.ObjectConstruct:
+		// map the values in name order, so that parameters are numbered the same each time
+		mapping := using.Mapping()
+		names := make(expression.Expressions, 0, len(mapping))
+		for name := range mapping {
+			names = append(names, name)
+		}
+		sort.Slice(names, func(i, j int) bool { return names[i].String() < names[j].String() })
+		mapped := make(map[expression.Expression]expression.Expression, len(mapping))
+		for _, name := range names {
+			v, err := mapper.Map(mapping[name])
+			if err != nil {
+				return err
+			}
+			mapped[name] = v
+		}
+		this.using = expression.NewObjectConstruct(mapped)
+	case *expression.ArrayConstruct:
+		err = using.MapChildren(mapper)
+		using.ResetValue()
+	case nil:
+	default:
+		this.using, err = mapper.Map(this.using)
+	}
+	return
 }
 
 /*

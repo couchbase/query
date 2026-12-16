@@ -138,8 +138,41 @@
         "results": [
             {
                 "$1": {
-                    "parametersMap": null,
-                    "statement": "EXECUTE `p1` USING {\"param1\": \"value1\", \"param2\": 100}"
+                    "parametersMap": {
+                        "$_n1": "value1",
+                        "$_n2": 100
+                    },
+                    "statement": "EXECUTE `p1` USING {\"param1\": $_n1, \"param2\": $_n2}"
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "execute positional literals",
+        "statements": "SELECT sanitize(\"EXECUTE p1 USING [\\\"value1\\\", 100]\")",
+        "results": [
+            {
+                "$1": {
+                    "parametersMap": {
+                        "$_n1": "value1",
+                        "$_n2": 100
+                    },
+                    "statement": "EXECUTE `p1` USING [$_n1, $_n2]"
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "execute positional",
+        "statements": "SELECT sanitize(\"EXECUTE p1 USING [$x, \\\"value1\\\", 100]\")",
+        "results": [
+            {
+                "$1": {
+                    "parametersMap": {
+                        "$_n1": "value1",
+                        "$_n2": 100
+                    },
+                    "statement": "EXECUTE `p1` USING [$x, $_n1, $_n2]"
                 }
             }
         ]
