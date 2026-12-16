@@ -585,7 +585,7 @@
 	},
 	"n1ql_ffdc_high_cpu_usage": {
 		"type": "counter",
-		"added": "8.6.0",
+		"added": "8.5.1",
 		"help": "The total number of ffdc captures triggered due to high CPU usage of the whole query service process: per-core CPU usage at or above 75%, or more than 30 points above its 2-hour average, for 3 minutes. It does not detect a single long-running request"
 	},
 	"n1ql_ffdc_total": {
