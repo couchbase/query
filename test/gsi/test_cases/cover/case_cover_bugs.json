@@ -30,6 +30,26 @@
         "statements":"SELECT f.* FROM ( SELECT item.n, \"\" AS v FROM shellTest AS o UNNEST o.items AS item WHERE item.n = \"\" AND o.type = \"ll\" AND item.type = \"al\" ) AS f JOIN shellTest AS c ON f.n = c.n AND f.v = c.v AND c.type = \"rr\" AND c.l = \"l\"",
         "results": [
     ]
+    },
+    {
+        "testcase": "MB-76331: no ANY filter covers when the intersect spans are under union spans",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan SATISFIES v.`#operator` = 'UnionScan' AND ANY u WITHIN v SATISFIES u.`#operator` = 'IntersectScan' END END AND EVERY s IN (ARRAY v FOR v WITHIN p.plan WHEN v.`#operator` = 'IndexScan3' END) SATISFIES s.`index` = 'ixCover24' AND ARRAY_LENGTH(s.covers) > 0 AND s.filter_covers IS MISSING END"
+        },
+        "statements":"SELECT META(t).id AS id, t.c FROM shellTest AS t USE INDEX (ixCover24) WHERE ((ANY v IN t.c SATISFIES v = 3 END) AND (ANY v IN t.c SATISFIES v = 0 END)) OR (ANY v IN t.c SATISFIES v = 0 END)",
+        "results": [
+        {
+            "id": "mb76331_2",
+            "c": [0, 5]
+        }
+    ]
     }
 ]
 

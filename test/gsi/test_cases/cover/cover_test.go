@@ -85,12 +85,18 @@ func TestCover(t *testing.T) {
 	runStmt(qc, "CREATE INDEX ixCover20 on shellTest(ALL ARRAY item.n FOR item IN items WHEN item.type = \"al\" END) "+
 		"WHERE type = \"ll\"")
 	runStmt(qc, "CREATE INDEX ixCover21 on shellTest(l , n, v) WHERE type = \"rr\"")
+	runStmt(qc, "CREATE INDEX ixCover24 on shellTest(DISTINCT ARRAY v FOR v IN c END, c)")
+	// MB-76331
+	runStmt(qc, "UPSERT INTO shellTest (KEY, VALUE) VALUES (\"mb76331_1\", {\"c\": [3]}), "+
+		"(\"mb76331_2\", {\"c\": [0, 5]})")
 
 	runMatch("case_cover_bugs.json", false, true, qc, t)
 
+	runStmt(qc, "DELETE FROM shellTest USE KEYS [\"mb76331_1\", \"mb76331_2\"]")
 	runStmt(qc, "DROP INDEX shellTest.ixCover16")
 	runStmt(qc, "DROP INDEX shellTest.ixCover20")
 	runStmt(qc, "DROP INDEX shellTest.ixCover21")
+	runStmt(qc, "DROP INDEX shellTest.ixCover24")
 
 	runStmt(qc, "CREATE INDEX ixCover17 on shellTest(ALL ARRAY v FOR v IN a2 END)")
 	runStmt(qc, "CREATE INDEX ixCover18 on shellTest(ALL ARRAY v FOR v IN self END)")
