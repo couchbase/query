@@ -1136,9 +1136,31 @@ func implicitIndexKeysProj(keys datastore.IndexKeys,
 	return
 }
 
+/*
+An intersect scan stops when its first child ends and also sends the keys that child found
+(MB-22321), so a key from it needn't satisfy every ANY the spans came from: no filter cover
+built from the spans can take an ANY as TRUE. This holds for intersect spans under union
+spans too, e.g.
+(ANY v IN c SATISFIES v = 3 END AND ANY v IN c SATISFIES v = 0 END) OR
+(ANY v IN c SATISFIES v = 0 END) (MB-76331).
+*/
+func hasIntersectSpans(spans SargSpans) bool {
+	switch spans := spans.(type) {
+	case *IntersectSpans:
+		return true
+	case *UnionSpans:
+		for _, s := range spans.spans {
+			if hasIntersectSpans(s) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func implicitAnyCover(entry *indexEntry, flatten bool, featControl uint64) bool {
-	_, ok := entry.spans.(*IntersectSpans)
-	if ok || entry.arrayKey == nil || !hasSargableArrayKey(entry) || hasUnknownsInSargableArrayKey(entry) {
+	if entry.arrayKey == nil || hasIntersectSpans(entry.spans) || !hasSargableArrayKey(entry) ||
+		hasUnknownsInSargableArrayKey(entry) {
 		return false
 	}
 	enabled := !flatten || (util.IsFeatureEnabled(featControl, util.N1QL_IMPLICIT_ARRAY_COVER) &&
