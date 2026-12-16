@@ -2446,22 +2446,22 @@ func getSubDocXattrFetchResults(k string, fullName string, v *gomemcached.MCResp
 		// Get flags and expiration from the $document virtual xattrs
 		x, ok := xVal["$document"]
 		if !ok {
-			logging.Warnf("[%s] Invalid XATTRs: $document not found", k)
+			logging.Warnf("[<ud>%s</ud>] Invalid XATTRs: $document not found", k)
 		} else {
 			docMeta, ok := x.(map[string]interface{})
 			if !ok {
-				logging.Warnf("[%s] Invalid XATTR $document: %T (%v)", k, x, x)
+				logging.Warnf("[<ud>%s</ud>] Invalid XATTR $document: %T (%v)", k, x, x)
 			} else {
 				// Convert unmarshalled int64 values to uint32
 				v := value.NewValue(docMeta["flags"])
 				if v.Type() != value.NUMBER {
-					logging.Warnf("[%s] Invalid XATTR $document.flags: %v (%v)", k, v.Type(), v.String())
+					logging.Warnf("[<ud>%s</ud>] Invalid XATTR $document.flags: %v (%v)", k, v.Type(), v.String())
 				} else {
 					flags = uint32(value.AsNumberValue(v).Int64())
 				}
 				v = value.NewValue(docMeta["exptime"])
 				if v.Type() != value.NUMBER {
-					logging.Warnf("[%s] Invalid XATTR $document.exptime: %v (%v)", k, v.Type(), v.String())
+					logging.Warnf("[<ud>%s</ud>] Invalid XATTR $document.exptime: %v (%v)", k, v.Type(), v.String())
 				} else {
 					exptime = uint32(value.AsNumberValue(v).Int64())
 				}
@@ -2470,11 +2470,11 @@ func getSubDocXattrFetchResults(k string, fullName string, v *gomemcached.MCResp
 	} else if subPaths[0] == "$document.exptime" {
 		x, ok := xVal["$document.exptime"]
 		if !ok {
-			logging.Warnf("[%s] Invalid XATTRs: $document.exptime not found", k)
+			logging.Warnf("[<ud>%s</ud>] Invalid XATTRs: $document.exptime not found", k)
 		} else {
 			v := value.NewValue(x)
 			if v.Type() != value.NUMBER {
-				logging.Warnf("[%s] Invalid XATTR $document.exptime: %v (%v)", k, v.Type(), v.String())
+				logging.Warnf("[<ud>%s</ud>] Invalid XATTR $document.exptime: %v (%v)", k, v.Type(), v.String())
 			} else {
 				exptime = uint32(value.AsNumberValue(v).Int64())
 			}
@@ -2833,13 +2833,13 @@ func (b *keyspace) singleMutationOp(kv value.Pair, op MutateOp, qualifiedName st
 
 		cas, flags, _, err = getMeta(key, kv.Value, true)
 		if err != nil { // Don't perform the update if the meta values are not found
-			logging.Debugf("Failed to get meta value to perform %s on key <ud>%s<ud> for Keyspace <ud>%s</ud>. Error %s",
+			logging.Debugf("Failed to get meta value to perform %s on key <ud>%s</ud> for Keyspace <ud>%s</ud>. Error %s",
 				MutateOpNames[op], key, qualifiedName, err)
 			if retry == errors.NONE {
 				retry = errors.TRUE
 			}
 		} else if err = setPreserveExpiry(present, context, clientContext...); err != nil {
-			logging.Debugf("Failed to preserve the expiration to perform %s on key <ud>%s<ud> for Keyspace <ud>%s</ud>. Error %s",
+			logging.Debugf("Failed to preserve the expiration to perform %s on key <ud>%s</ud> for Keyspace <ud>%s</ud>. Error %s",
 				MutateOpNames[op], key, qualifiedName, err)
 			if retry == errors.NONE {
 				retry = errors.TRUE
@@ -2861,7 +2861,7 @@ func (b *keyspace) singleMutationOp(kv value.Pair, op MutateOp, qualifiedName st
 
 	case MOP_UPSERT:
 		if err = setPreserveExpiry(present, context, clientContext...); err != nil {
-			logging.Debugf("Failed to preserve the expiration to perform %s on key <ud>%s<ud> for Keyspace <ud>%s</ud>. Error %s",
+			logging.Debugf("Failed to preserve the expiration to perform %s on key <ud>%s</ud> for Keyspace <ud>%s</ud>. Error %s",
 				MutateOpNames[op], key, qualifiedName, err)
 			if retry == errors.NONE {
 				retry = errors.TRUE
@@ -2888,7 +2888,7 @@ func (b *keyspace) singleMutationOp(kv value.Pair, op MutateOp, qualifiedName st
 		msg := fmt.Sprintf("Failed to perform %s on key %s", MutateOpNames[op], key)
 		if op == MOP_DELETE {
 			if !isNotFoundError(err) {
-				logging.Debugf("Failed to perform %s on key <ud>%s<ud> for Keyspace <ud>%s</ud>. Error %s",
+				logging.Debugf("Failed to perform %s on key <ud>%s</ud> for Keyspace <ud>%s</ud>. Error %s",
 					MutateOpNames[op], key, qualifiedName, err)
 				retry, err = processIfMCError(retry, err, key, qualifiedName)
 				keyError = errors.NewCbDeleteFailedError(err, key, msg)
@@ -2899,11 +2899,11 @@ func (b *keyspace) singleMutationOp(kv value.Pair, op MutateOp, qualifiedName st
 				retry = errors.FALSE
 			}
 			if casMismatch {
-				logging.Debugf("Failed to perform %s on key <ud>%s<ud> for Keyspace <ud>%s</ud>."+
+				logging.Debugf("Failed to perform %s on key <ud>%s</ud> for Keyspace <ud>%s</ud>."+
 					" CAS mismatch due to concurrent modifications. Error %s",
 					MutateOpNames[op], key, qualifiedName, err)
 			} else {
-				logging.Debugf("Failed to perform %s on key <ud>%s<ud> for Keyspace <ud>%s</ud>."+
+				logging.Debugf("Failed to perform %s on key <ud>%s</ud> for Keyspace <ud>%s</ud>."+
 					" Concurrent modifications. Error %s",
 					MutateOpNames[op], key, qualifiedName, err)
 			}
@@ -2916,7 +2916,7 @@ func (b *keyspace) singleMutationOp(kv value.Pair, op MutateOp, qualifiedName st
 			keyError = errors.NewCbDMLError(err, msg, casMismatch, retry, key, qualifiedName)
 		} else {
 			// err contains key, redact
-			logging.Debugf("Failed to perform %s on key <ud>%s<ud> for Keyspace <ud>%s</ud>. Error %s",
+			logging.Debugf("Failed to perform %s on key <ud>%s</ud> for Keyspace <ud>%s</ud>. Error %s",
 				MutateOpNames[op], key, qualifiedName, err)
 			retry, err = processIfMCError(retry, err, key, qualifiedName)
 			keyError = errors.NewCbDMLError(err, msg, casMismatch, retry, key, qualifiedName)

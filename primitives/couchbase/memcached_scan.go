@@ -279,13 +279,13 @@ func (this *SeqScanRange) String() string {
 	} else {
 		b.WriteString("{+start:")
 	}
-	b.WriteString(fmt.Sprintf("%v", this.s))
+	b.WriteString(fmt.Sprintf("<ud>%v</ud>", this.s))
 	if this.exle {
 		b.WriteString(",-end:")
 	} else {
 		b.WriteString(",+end:")
 	}
-	b.WriteString(fmt.Sprintf("%v", this.e))
+	b.WriteString(fmt.Sprintf("<ud>%v</ud>", this.e))
 	b.WriteString("}")
 	return b.String()
 }
@@ -1410,7 +1410,7 @@ func (this *vbRangeScanHeap) Remove(vbscan *vbRangeScan) {
 
 func (this *vbRangeScan) validateSingleKey(conn *memcached.Client) bool {
 	key, _ := this.startFrom()
-	logging.Debugf("%s %v \"%v\"", this, key, util.ByteToString(key), this.scan.log)
+	logging.Debugf("%s <ud>%v \"%v\"</ud>", this, key, util.ByteToString(key), this.scan.log)
 	ok, err := conn.ValidateKey(this.vbucket(), util.ByteToString(key), &memcached.ClientContext{CollId: this.scan.collId})
 	if err != nil {
 		this.reportError(qerrors.NewSSError(qerrors.E_SS_VALIDATE, err))
@@ -1426,7 +1426,7 @@ func (this *vbRangeScan) validateSingleKey(conn *memcached.Client) bool {
 	} else {
 		if !this.addKey(key) {
 			// add key will have reported the error
-			logging.Debugf("%s validateSingleKey: failed to add key (%s) to scan results", this, key, this.scan.log)
+			logging.Debugf("%s validateSingleKey: failed to add key (<ud>%s</ud>) to scan results", this, key, this.scan.log)
 		}
 	}
 	if this.state != _VBS_CANCELLED {
@@ -1487,7 +1487,7 @@ func (this *vbRangeScan) runScan(conn *memcached.Client, node string) bool {
 		} else {
 			start, exclStart = this.startFrom()
 			end, exclEnd := this.endWith()
-			logging.Debugf("%s creating scan from: %v (excl:%v)", this, start, exclStart, this.scan.log)
+			logging.Debugf("%s creating scan from: <ud>%v</ud> (excl:%v)", this, start, exclStart, this.scan.log)
 			if cc != nil {
 				response, err = conn.CreateRangeScan(this.vbucket(), this.scan.collId, start, exclStart, end, exclEnd, false, cc)
 			} else {

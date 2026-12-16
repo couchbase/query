@@ -123,7 +123,7 @@ func (this *IntermediateGroup) processItem(item value.AnnotatedValue, context *C
 		if pv == nil {
 			// Log an error and explicitly panic
 			// If we attempt to recover from this situation here we'll probably be producing inaccurate results - better to halt
-			logging.Severef("Aggregate '%s' not found for IntermediateGroup in aggregates (%v) for group key '%v'",
+			logging.Severef("Aggregate '%s' not found for IntermediateGroup in aggregates (<ud>%v</ud>) for group key '<ud>%v</ud>'",
 				a, cumulative, gk)
 			panic("Aggregate not found")
 		}

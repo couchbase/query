@@ -1435,7 +1435,7 @@ func (this *opContext) EvaluateSubquery(query *algebra.Select, parent value.Valu
 		collect = opc
 		ok = sequence.reopen(this.Context)
 		if !ok {
-			logging.Warna(func() string { return fmt.Sprintf("Failed to reopen: %v", query.String()) })
+			logging.Warna(func() string { return fmt.Sprintf("Failed to reopen: <ud>%v</ud>", query.String()) })
 
 			// Since the tree cannot be re-opened - clean up the resources associated with it.
 			// Do not use ANY references to the cleaned up sequence, collect operators after this Done() call
@@ -1792,7 +1792,7 @@ func (this *Context) assert(test bool, what string) bool {
 	plan, _ := json.Marshal(this.prepared.Operator)
 	logging.Severef("assert failure: %v ", what)
 	logging.Severef("request text:<ud>%v</ud> ", this.prepared.Text())
-	logging.Severef(" request plan: %s ", plan)
+	logging.Severef(" request plan: <ud>%s</ud> ", plan)
 	logging.Severef("stack: %v", s)
 	this.Abort(errors.NewExecutionInternalError(what))
 	return false
