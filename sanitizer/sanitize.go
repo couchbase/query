@@ -70,6 +70,13 @@ func ReplaceConstantsWithNamedParams(stmt algebra.Statement, withParamMap bool) 
 		return nil, nil, err
 	}
 
+	if execute, ok := stmt.(*algebra.Execute); ok {
+		err = execute.MapUsing(mapper)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+
 	return stmt, mapper.parametersMap, nil
 }
 

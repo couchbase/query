@@ -125,7 +125,7 @@ func (this *InitialGroup) processItem(item value.AnnotatedValue, context *Contex
 		if pv == nil {
 			// Log an error and explicitly panic
 			// If we attempt to recover from this situation here we'll probably be producing inaccurate results - better to halt
-			logging.Severef("Aggregate '%s' not found for InitialGroup in aggregates (%v) for group key '%v'", a, aggregates, gk)
+			logging.Severef("Aggregate '%s' not found for InitialGroup in aggregates (<ud>%v</ud>) for group key '<ud>%v</ud>'", a, aggregates, gk)
 			panic("Aggregate not found")
 		}
 		v, e := agg.CumulateInitial(item, pv, &this.operatorCtx)
