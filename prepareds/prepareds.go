@@ -686,7 +686,7 @@ func AddAutoPreparePlan(stmt algebra.Statement, prepared *plan.Prepared, planSta
 		if err != nil {
 			// MB-75464: the statement runs with this plan, but the plan is not kept in the cache: the next
 			// execution plans the statement again and retries the save
-			logging.Errorf("Plan Stability (AD_HOC) encounters error while trying to persist plan (%v) for statement %v, error %v",
+			logging.Errorf("Plan Stability (AD_HOC) encounters error while trying to persist plan (%v) for statement <ud>%v</ud>, error %v",
 				fullName, prepared.Text(), err)
 			removeUnsaved(prepared)
 			return false, nil
