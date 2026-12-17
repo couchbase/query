@@ -448,15 +448,18 @@ func (this *systemRemoteHttp) GetRemoteDoc(node string, key string, endpoint str
 }
 
 // perform operation on key on the specified nodes for the specified endpoint
+// returns the nodes the operation succeeded on
 func (this *systemRemoteHttp) DoRemoteOps(nodes []string, endpoint string, command string, key string, data string,
-	warnFn func(warn errors.Error, node string), creds distributed.Creds, authToken string) {
+	warnFn func(warn errors.Error, node string), creds distributed.Creds, authToken string) []string {
+
+	var done []string
 
 	// now that the local node name can change, use a consistent one across the scan
 	whoAmI := this.WhoAmI()
 
 	// not part of a cluster, no node to operate against
 	if len(whoAmI) == 0 {
-		return
+		return nil
 	}
 
 	// escape the key: names can hold characters such as '%' that are not valid in a URL path,
@@ -474,7 +477,7 @@ func (this *systemRemoteHttp) DoRemoteOps(nodes []string, endpoint string, comma
 			if warnFn != nil {
 				warnFn(errors.NewSystemRemoteWarning(err, "scan", endpoint), "")
 			}
-			return
+			return nil
 		}
 
 		for c, _ := range clusters {
@@ -509,7 +512,9 @@ func (this *systemRemoteHttp) DoRemoteOps(nodes []string, endpoint string, comma
 					continue
 				}
 				_, opErr := this.doRemoteOp(queryNode, endpoint, command, data, command, creds, authToken, cp)
-				if warnFn != nil && opErr != nil {
+				if opErr == nil {
+					done = append(done, node)
+				} else if warnFn != nil {
 					warnFn(opErr, node)
 				}
 
@@ -533,11 +538,14 @@ func (this *systemRemoteHttp) DoRemoteOps(nodes []string, endpoint string, comma
 			}
 
 			_, opErr := this.doRemoteOp(queryNode, endpoint, command, data, command, creds, authToken, cp)
-			if warnFn != nil && opErr != nil {
+			if opErr == nil {
+				done = append(done, node)
+			} else if warnFn != nil {
 				warnFn(opErr, node)
 			}
 		}
 	}
+	return done
 }
 
 // helper for the REST op

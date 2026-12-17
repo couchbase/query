@@ -52,6 +52,15 @@ func hasChatAccess(item value.Value, users []string) bool {
 	return false
 }
 
+// hasChatUsers reports whether item is a chat document, with the users hasChatAccess checks
+func hasChatUsers(item value.Value) bool {
+	if item == nil {
+		return false
+	}
+	_, ok := item.Field("users")
+	return ok
+}
+
 func (b *naturalchatsKeyspace) Count(context datastore.QueryContext) (int64, errors.Error) {
 	// only local active chats + paused chats
 	var count int64
@@ -148,7 +157,9 @@ func (b *naturalchatsKeyspace) Fetch(keys []string, keysMap map[string]value.Ann
 		}
 
 		node, localkey := distributed.RemoteAccess().SplitKey(key)
-		if node == whoamI {
+
+		// a key without a node is local, as in system:active_requests
+		if node == "" || node == whoamI {
 			rv := natural.GetConversation(localkey)
 			if rv == nil {
 				continue // no such chat, possibly removed
@@ -164,6 +175,9 @@ func (b *naturalchatsKeyspace) Fetch(keys []string, keysMap map[string]value.Ann
 
 			keysMap[key] = item
 		} else {
+			// GetRemoteDoc escapes the key: the remote node runs as the internal user, so a crafted key that
+			// ended the path (e.g. with '#' or '?') could drop or override the impersonated user and skip the
+			// ownership check
 			distributed.RemoteAccess().GetRemoteDoc(node, localkey, "natural_chats", "GET",
 				func(doc map[string]interface{}) {
 					if doc != nil {
@@ -249,36 +263,47 @@ func (b *naturalchatsKeyspace) Delete(deletes value.Pairs, context datastore.Que
 			continue
 		}
 		node, localKey := distributed.RemoteAccess().SplitKey(name)
-		if node == whoAmI {
-			c := natural.GetConversation(localKey)
-			if c != nil {
-				if ce, ok := c.(*natural.ChatEntry); ok {
-					if err = ce.CheckUser(users); err == nil {
-						ce.Lock()
-						if ce.Removed || ce.Paused {
-							// already removed, possibly by another routine.
-							ce.Unlock()
-							continue
-						}
-						natural.DeleteConversation(localKey)
-						ce.Removed = true
-						ce.Unlock()
-						deletedCount++
-					}
-				}
-			} else {
-				err = errors.NewNaturalLanguageRequestError(errors.E_NL_NO_SUCH_CHAT, localKey)
-			}
-		} else {
+
+		// a key without a node is local, as in system:active_requests
+		local := node == "" || node == whoAmI
+		if !local {
 			// remote entry
-			distributed.RemoteAccess().GetRemoteDoc(node, localKey, "natural_chats", "DELETE", nil,
+			// a chat the remote node did not delete (another user's, or no longer there) is not counted.
+			// If the node has become the local node since the deletes started, the chat is deleted here
+			var done bool
+			done, local = remoteMutation(node, "natural_chats", "DELETE", localKey, "", creds,
 				func(warn errors.Error) {
-					if !warn.HasCause(errors.W_SYSTEM_REMOTE_NODE_NOT_FOUND) {
+					// as for a local chat, one that expired or was paused after the scan is skipped silently
+					if !warn.HasCause(errors.W_SYSTEM_REMOTE_NODE_NOT_FOUND) &&
+						!warn.HasCause(errors.E_NL_NO_SUCH_CHAT) {
 						context.Warning(warn)
 					}
-				},
-				creds, "", nil)
-			deletedCount++
+				})
+			if done {
+				deletedCount++
+			} else if !local {
+				continue
+			}
+		}
+
+		// local entry
+		if local {
+			var removed bool
+			removed, err = natural.RemoveChat(localKey, users)
+
+			// a chat that expired or was paused after the scan is no longer in the cache: nothing to delete
+			// (a paused chat is deleted through its disk key, if it was scanned)
+			if err != nil && err.HasCause(errors.E_NL_NO_SUCH_CHAT) {
+				err = nil
+				continue
+			}
+			if err == nil {
+				if !removed {
+					// already removed or paused, possibly by another routine
+					continue
+				}
+				deletedCount++
+			}
 		}
 
 		if err != nil {
@@ -301,7 +326,7 @@ func (b *naturalchatsKeyspace) Delete(deletes value.Pairs, context datastore.Que
 	var derrs errors.Errors
 	if len(diskPairs) > 0 {
 		store := context.Datastore()
-		nilValueKeys := []string{}
+		fetchKeys := []string{}
 		allowedpairs := []value.Pair{}
 		if store == nil {
 			errs = []errors.Error{errors.NewNoDatastoreError()}
@@ -322,9 +347,11 @@ func (b *naturalchatsKeyspace) Delete(deletes value.Pairs, context datastore.Que
 			}
 
 			for _, pair := range diskPairs {
-				if pair.Value == nil {
-					// nil value could be from dummy fetch (USE KEYS clause), try fetching again
-					nilValueKeys = append(nilValueKeys, pair.Name)
+				if len(users) > 0 && !hasChatUsers(pair.Value) {
+					// not the chat document: a DELETE ... USE KEYS that needs nothing from the document doesn't
+					// fetch it (dummy fetch), and has an empty document without the users to check, so fetch it.
+					// An unrestricted user has access to any chat and needs no document
+					fetchKeys = append(fetchKeys, pair.Name)
 				} else if hasChatAccess(pair.Value, users) {
 					allowedpairs = append(allowedpairs, pair)
 				} else {
@@ -333,10 +360,13 @@ func (b *naturalchatsKeyspace) Delete(deletes value.Pairs, context datastore.Que
 				}
 			}
 
-			if len(nilValueKeys) > 0 {
-				fetchMap := make(map[string]value.AnnotatedValue, len(nilValueKeys))
-				errs = queryMetadata.Fetch(nilValueKeys, fetchMap, datastore.NULL_QUERY_CONTEXT, nil, nil, false)
-				for _, key := range nilValueKeys {
+			if len(fetchKeys) > 0 {
+				fetchMap := make(map[string]value.AnnotatedValue, len(fetchKeys))
+
+				// keep the E_NL_CHAT_WRONG_USER errors of the chats checked above
+				errs = append(errs, queryMetadata.Fetch(fetchKeys, fetchMap, datastore.NULL_QUERY_CONTEXT, nil, nil,
+					false)...)
+				for _, key := range fetchKeys {
 					if val, ok := fetchMap[key]; ok {
 						b, err := natural.GetChatDataFromObjectValue(val)
 						if err != nil {
@@ -357,8 +387,8 @@ func (b *naturalchatsKeyspace) Delete(deletes value.Pairs, context datastore.Que
 			}
 			if len(allowedpairs) > 0 {
 				dCount, diskdeletes, derrs = queryMetadata.Delete(allowedpairs, context, preserveMutations)
+				deletedCount += dCount
 				if preserveMutations {
-					deletedCount += dCount
 					deleted = append(deleted, diskdeletes...)
 				}
 				if len(derrs) > 0 {
@@ -409,21 +439,41 @@ func (b *naturalchatsKeyspace) Update(updates value.Pairs, context datastore.Que
 		} else {
 			node, localKey := distributed.RemoteAccess().SplitKey(name)
 
-			if node == whoAmI {
-				err = natural.ProcessAlterChat(localKey, users, timeout)
-			} else {
+			// a key without a node is local, as in system:active_requests
+			local := node == "" || node == whoAmI
+			if !local {
 				data := map[string]interface{}{
 					"inactivityTimeout": t.Actual(),
 				}
 				dt, derr := json.Marshal(data)
-				if derr == nil {
-					distributed.RemoteAccess().DoRemoteOps([]string{node}, "natural_chats", "PATCH", localKey, string(dt),
-						func(warn errors.Error, queryNode string) {
+				if derr != nil {
+					err = errors.NewSystemDatastoreError(derr, "")
+				} else {
+					// a chat the remote node did not update is not counted. If the node has become the local
+					// node since the updates started, the chat is updated here
+					var done bool
+					done, local = remoteMutation(node, "natural_chats", "PATCH", localKey, string(dt), creds,
+						func(warn errors.Error) {
+							// as for a local chat, one that expired or was paused after the scan is skipped silently
 							if !warn.HasCause(errors.W_SYSTEM_REMOTE_NODE_NOT_FOUND) &&
-								!warn.HasICause(errors.W_SYSTEM_REMOTE_NODE_NOT_FOUND) {
+								!warn.HasICause(errors.W_SYSTEM_REMOTE_NODE_NOT_FOUND) &&
+								!warn.HasCause(errors.E_NL_NO_SUCH_CHAT) {
 								context.Warning(warn)
 							}
-						}, creds, "")
+						})
+					if !done && !local {
+						continue
+					}
+				}
+			}
+
+			// local entry
+			if local {
+				err = natural.ProcessAlterChat(localKey, users, timeout)
+
+				// a chat that expired or was paused after the scan is no longer in the cache: nothing to update
+				if err != nil && err.HasCause(errors.E_NL_NO_SUCH_CHAT) {
+					continue
 				}
 			}
 		}

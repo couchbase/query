@@ -175,11 +175,13 @@ func (ce *ChatEntry) CheckUser(datastorecreds []string) errors.Error {
 	return nil
 }
 
+// AlterTimeout fails a chat that has been removed or paused (moved to disk) since it was looked up with
+// E_NL_NO_SUCH_CHAT, as if the lookup had not found it, rather than report a change it did not make
 func (ce *ChatEntry) AlterTimeout(datastorecreds []string, timeout time.Duration) errors.Error {
 	ce.Lock()
 	defer ce.Unlock()
 	if ce.Removed || ce.Paused {
-		return nil
+		return errors.NewNaturalLanguageRequestError(errors.E_NL_NO_SUCH_CHAT, ce.Id)
 	}
 	if err := ce.CheckUser(datastorecreds); err != nil {
 		return err
@@ -239,6 +241,27 @@ func GetConversation(id string) interface{} {
 
 func DeleteConversation(id string) {
 	naturalchatHistory.Delete(id, nil)
+}
+
+// RemoveChat deletes an in-memory chat on behalf of datastorecreds (nil for admin access), and reports
+// whether this call removed it: a chat that has already been removed or paused (moved to disk), possibly by
+// another routine, is not removed again
+func RemoveChat(chatId string, datastorecreds []string) (bool, errors.Error) {
+	ce, ok := GetConversation(chatId).(*ChatEntry)
+	if !ok || ce == nil {
+		return false, errors.NewNaturalLanguageRequestError(errors.E_NL_NO_SUCH_CHAT, chatId)
+	}
+	if err := ce.CheckUser(datastorecreds); err != nil {
+		return false, err
+	}
+	ce.Lock()
+	defer ce.Unlock()
+	if ce.Removed || ce.Paused {
+		return false, nil
+	}
+	DeleteConversation(chatId)
+	ce.Removed = true
+	return true, nil
 }
 
 func ForEachConversation(nonBlocking func(chatId string, entry *ChatEntry) bool, blocking func() bool) {

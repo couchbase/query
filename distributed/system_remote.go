@@ -28,6 +28,7 @@ type SystemRemoteAccess interface {
 		warnFn func(warn errors.Error), creds Creds, authToken string)
 
 	// collect a document for a keyspace from a remote node
+	// key is the key as the user gave it: it is escaped here, so callers must not escape it
 	// docFn processes the document
 	// warnFn issues warnings
 	GetRemoteDoc(node string, key string, endpoint string, command string,
@@ -35,11 +36,15 @@ type SystemRemoteAccess interface {
 		warnFn func(warn errors.Error), creds Creds, authToken string, formData map[string]interface{})
 
 	// Perform an operation on a key on all nodes in the argument
+	// key is the key as the user gave it: it is escaped here, so callers must not escape it
 	// data is sent to each remote node
 	// warnFn is called with the warning and the name of the node it applies to
 	// (empty if the warning is not specific to a node), e.g. to allow retries
+	// returns the nodes the operation succeeded on: a node that is skipped without a warning
+	// (the local node, or every node if this node is not part of a cluster) is not included,
+	// so callers must not infer success from the absence of warnings
 	DoRemoteOps(nodes []string, endpoint string, command string, key string,
-		data string, warnFn func(warn errors.Error, node string), creds Creds, authToken string)
+		data string, warnFn func(warn errors.Error, node string), creds Creds, authToken string) []string
 
 	// local node name, if known
 	WhoAmI() string

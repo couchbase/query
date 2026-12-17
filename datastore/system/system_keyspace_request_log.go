@@ -172,7 +172,6 @@ func (b *requestLogKeyspace) Fetch(keys []string, keysMap map[string]value.Annot
 func (b *requestLogKeyspace) Delete(deletes value.Pairs, context datastore.QueryContext, preserveMutations bool) (
 	int, value.Pairs, errors.Errors) {
 
-	var err errors.Error
 	var creds distributed.Creds
 
 	userName := credsFromContext(context)
@@ -184,51 +183,56 @@ func (b *requestLogKeyspace) Delete(deletes value.Pairs, context datastore.Query
 
 	// now that the node name can change in flight, use a consistent one across deletes
 	whoAmI := distributed.RemoteAccess().WhoAmI()
-	for i, pair := range deletes {
+
+	// only the entries deleted count as mutations
+	count := 0
+	var deleted value.Pairs
+	for _, pair := range deletes {
 		name := pair.Name
 		node, localKey := distributed.RemoteAccess().SplitKey(name)
 		nodeName := decodeNodeName(node)
 
 		// remote entry
-		if len(nodeName) != 0 && nodeName != whoAmI {
+		local := len(nodeName) == 0 || nodeName == whoAmI
+		if !local {
+			var done bool
 
-			distributed.RemoteAccess().GetRemoteDoc(nodeName, localKey,
-				"completed_requests", "DELETE", nil,
+			// the remote node answers "not found" for an entry that has been evicted or isn't the user's:
+			// skip it silently, as for a local entry
+			done, local = remoteMutation(nodeName, "completed_requests", "DELETE", localKey, "", creds,
 				func(warn errors.Error) {
-					if !warn.HasCause(errors.W_SYSTEM_REMOTE_NODE_NOT_FOUND) {
+					if !warn.HasCause(errors.W_SYSTEM_REMOTE_NODE_NOT_FOUND) &&
+						!warn.HasCause(errors.E_SYSTEM_STMT_NOT_FOUND) {
 						context.Warning(warn)
 					}
-				},
-				creds, "", nil)
+				})
+			if !done && !local {
+				continue
+			}
+		}
 
-			// local entry
-		} else {
-			err = server.RequestDelete(localKey, func(request *server.RequestLogEntry) bool {
+		// local entry
+		if local {
+			err := server.RequestDelete(localKey, func(request *server.RequestLogEntry) bool {
 				return userName == "" || checkCompleted(request, userName)
 			})
-		}
 
-		if err != nil {
-			errs := errors.Errors{err}
-			if preserveMutations {
-				// save memory allocations by making a new slice only on errors
-				deleted := make([]value.Pair, i)
-				if i > 0 {
-					copy(deleted, deletes[0:i-1])
+			// an entry evicted after the scan is already gone: nothing to delete
+			if err != nil {
+				if err.HasCause(errors.E_SYSTEM_STMT_NOT_FOUND) {
+					continue
 				}
-				return i, deleted, errs
-			} else {
-				return i, nil, errs
+				return mutationResult(count, deleted, preserveMutations, errors.Errors{err})
 			}
+		}
 
+		count++
+		if preserveMutations {
+			deleted = append(deleted, pair)
 		}
 	}
 
-	if preserveMutations {
-		return len(deletes), deletes, nil
-	} else {
-		return len(deletes), nil, nil
-	}
+	return mutationResult(count, deleted, preserveMutations, nil)
 }
 
 func newRequestsKeyspace(p *namespace) (*requestLogKeyspace, errors.Error) {

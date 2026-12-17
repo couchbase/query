@@ -146,34 +146,53 @@ func (b *dictionaryCacheKeyspace) Delete(deletes value.Pairs, context datastore.
 
 	// now that the node name can change in flight, use a consistent one across deletes
 	whoAmI := distributed.RemoteAccess().WhoAmI()
+
+	// a remote entry counts as a mutation only if the remote node confirmed the delete
+	count := 0
+	var deleted value.Pairs
 	for _, pair := range deletes {
 		name := pair.Name
 		node, localKey := distributed.RemoteAccess().SplitKey(name)
 		nodeName := decodeNodeName(node)
 
 		// remote entry
-		if len(nodeName) != 0 && nodeName != whoAmI {
+		local := len(nodeName) == 0 || nodeName == whoAmI
+		if !local {
+			var done bool
 
-			distributed.RemoteAccess().GetRemoteDoc(nodeName, localKey,
-				b.name, "DELETE", nil,
+			done, local = remoteMutation(nodeName, b.name, "DELETE", localKey, "", distributed.NO_CREDS,
 				func(warn errors.Error) {
 					if !warn.HasCause(errors.W_SYSTEM_REMOTE_NODE_NOT_FOUND) {
 						context.Warning(warn)
 					}
-				},
-				distributed.NO_CREDS, "", nil)
+				})
+			if !done && !local {
+				continue
+			}
+		}
 
-		} else {
-			// local entry
+		// local entry
+		if local {
+
+			// DropDictCacheEntry doesn't report whether it found the entry: look it up first, so that an entry
+			// evicted since the scan isn't counted (one evicted between the lookup and the drop still is)
+			found := false
+			dictionary.DictCacheEntryDo(localKey, func(any) {
+				found = true
+			})
+			if !found {
+				continue
+			}
 			dictionary.DropDictCacheEntry(localKey, false)
+		}
+
+		count++
+		if preserveMutations {
+			deleted = append(deleted, pair)
 		}
 	}
 
-	if preserveMutations {
-		return len(deletes), deletes, nil
-	} else {
-		return len(deletes), nil, nil
-	}
+	return mutationResult(count, deleted, preserveMutations, nil)
 }
 
 func newDictionaryCacheKeyspace(p *namespace, name string) (*dictionaryCacheKeyspace, errors.Error) {

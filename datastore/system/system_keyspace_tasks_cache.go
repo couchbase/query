@@ -148,42 +148,53 @@ func (b *tasksCacheKeyspace) Delete(deletes value.Pairs, context datastore.Query
 
 	// now that the node name can change in flight, use a consistent one across deletes
 	whoAmI := distributed.RemoteAccess().WhoAmI()
+
+	// a remote entry counts as a mutation only if the remote node confirmed the delete
+	count := 0
+	var deleted value.Pairs
 	for _, pair := range deletes {
 		name := pair.Name
 		node, localKey := distributed.RemoteAccess().SplitKey(name)
 		nodeName := decodeNodeName(node)
 
 		// remote entry
-		if len(nodeName) != 0 && nodeName != whoAmI {
+		local := len(nodeName) == 0 || nodeName == whoAmI
+		if !local {
+			var done bool
 
-			distributed.RemoteAccess().GetRemoteDoc(nodeName, localKey,
-				"tasks_cache", "DELETE", nil,
+			// the remote node answers "not found" for a task that has gone since the scan: skip it silently,
+			// as for a local task
+			done, local = remoteMutation(nodeName, "tasks_cache", "DELETE", localKey, "", distributed.NO_CREDS,
 				func(warn errors.Error) {
-					if !warn.HasCause(errors.W_SYSTEM_REMOTE_NODE_NOT_FOUND) {
+					if !warn.HasCause(errors.W_SYSTEM_REMOTE_NODE_NOT_FOUND) &&
+						!warn.HasCause(errors.E_TASK_NOT_FOUND) {
 						context.Warning(warn)
 					}
-				},
-				distributed.NO_CREDS, "", nil)
-
-		} else {
-			// local entry
-			err := scheduler.DeleteTask(localKey)
-			if err != nil {
-				errs := errors.Errors{err}
-				if preserveMutations {
-					return len(deletes), deletes, errs
-				} else {
-					return len(deletes), nil, errs
-				}
+				})
+			if !done && !local {
+				continue
 			}
+		}
+
+		// local entry
+		if local {
+			// a task that has completed and been evicted, or been deleted, since the scan is already gone:
+			// nothing to delete
+			if err := scheduler.DeleteTask(localKey); err != nil {
+				if err.HasCause(errors.E_TASK_NOT_FOUND) {
+					continue
+				}
+				return mutationResult(count, deleted, preserveMutations, errors.Errors{err})
+			}
+		}
+
+		count++
+		if preserveMutations {
+			deleted = append(deleted, pair)
 		}
 	}
 
-	if preserveMutations {
-		return len(deletes), deletes, nil
-	} else {
-		return len(deletes), nil, nil
-	}
+	return mutationResult(count, deleted, preserveMutations, nil)
 }
 
 func newTasksCacheKeyspace(p *namespace) (*tasksCacheKeyspace, errors.Error) {

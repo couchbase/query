@@ -232,7 +232,15 @@ func mutationHelper(op aus.MutateOp, pairs value.Pairs, context datastore.QueryC
 		mCount, mPairs, mErrs := aus.MutateAusSettings(op, v, context, preserveMutations)
 		mutationCount += mCount
 		if preserveMutations {
-			mutatedPairs = append(mutatedPairs, mPairs...)
+			if op == aus.MOP_DELETE || op == aus.MOP_UPDATE {
+				// the pairs returned are named by their KV key: DELETE and UPDATE ... RETURNING, and USE KEYS
+				// VALIDATE, match the mutated pairs to the statement's own by name
+				if mCount > 0 {
+					mutatedPairs = append(mutatedPairs, v)
+				}
+			} else {
+				mutatedPairs = append(mutatedPairs, mPairs...)
+			}
 		}
 
 		if len(mErrs) > 0 {
