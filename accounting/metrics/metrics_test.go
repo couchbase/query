@@ -6,6 +6,7 @@ import (
 	"log"
 	"sync"
 	"testing"
+	"time"
 )
 
 const FANOUT = 128
@@ -57,7 +58,9 @@ func Example() {
 
 	// Threadsafe registration
 	t := GetOrRegisterTimer("db.get.latency", nil)
-	t.Time(func() {})
+	// the timed function must take measurable time: the monotonic clock may not tick
+	// during an empty function (e.g. ~41.7ns resolution on Apple Silicon), recording 0
+	t.Time(func() { time.Sleep(time.Microsecond) })
 	t.Update(1)
 
 	fmt.Println(c.Count())
