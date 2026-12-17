@@ -217,12 +217,18 @@ func (this *SendUpdate) flushBatch(context *Context) bool {
 
 	this.switchPhase(_SERVTIME)
 
-	uCount, pairs, errs := this.keyspace.Update(pairs, &this.operatorCtx, preserveMutations)
+	uCount, upairs, errs := this.keyspace.Update(pairs, &this.operatorCtx, preserveMutations)
 
 	// Update mutation count with number of updated docs
 	context.AddMutationCount(uint64(uCount))
 
 	this.switchPhase(_EXECTIME)
+
+	// the pairs the keyspace updated
+	var updated map[string]int
+	if preserveMutations {
+		updated = mutatedNames(upairs)
+	}
 
 	mutationOk := true
 	if len(errs) > 0 {
@@ -232,19 +238,21 @@ func (this *SendUpdate) flushBatch(context *Context) bool {
 		}
 	}
 
+	discard := func(item value.AnnotatedValue) {
+		// item not used past this point
+		if context.UseRequestQuota() {
+			context.ReleaseValueSize(item.Size())
+		}
+		item.Recycle()
+	}
+
 	if !fastDiscard {
-		for _, item := range this.batch {
-			if !this.sendItem(item) {
-				return false
-			}
+		if !sendMutated(this.batch, pairs, updated, this.sendItem, discard) {
+			return false
 		}
 	} else {
 		for _, item := range this.batch {
-			// item not used past this point
-			if context.UseRequestQuota() {
-				context.ReleaseValueSize(item.Size())
-			}
-			item.Recycle()
+			discard(item)
 		}
 	}
 

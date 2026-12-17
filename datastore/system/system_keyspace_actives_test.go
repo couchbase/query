@@ -9,6 +9,7 @@
 package system
 
 import (
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -107,10 +108,14 @@ func (this testActives) ForEach(nonBlocking func(string, server.Request) bool, b
 
 // twoNodes is a two node cluster, "local" and "remote", that records the keys sent to the remote node, whose
 // remote node cancels any request but "missing"; or, if standalone, a node that isn't part of a cluster yet
+// DoRemoteOps skips the remote node without a warning for "skipped", as it does a node that has just become
+// the local node, and for "became-local" the local node takes the remote node's name, as if renamed since
+// the DELETE started
 type twoNodes struct {
 	distributed.SystemRemoteAccess
 	keys       []string
 	standalone bool
+	renamed    bool
 }
 
 // newTwoNodes makes the local node part of a twoNodes cluster until the test ends
@@ -125,6 +130,9 @@ func newTwoNodes(t *testing.T) *twoNodes {
 func (this *twoNodes) WhoAmI() string {
 	if this.standalone {
 		return ""
+	}
+	if this.renamed {
+		return "remote"
 	}
 	return "local"
 }
@@ -143,14 +151,25 @@ func (this *twoNodes) GetRemoteDoc(node string, key string, endpoint string, com
 }
 
 func (this *twoNodes) DoRemoteOps(nodes []string, endpoint string, command string, key string, data string,
-	warnFn func(errors.Error, string), creds distributed.Creds, authToken string) {
+	warnFn func(errors.Error, string), creds distributed.Creds, authToken string) []string {
 	if this.standalone {
-		return
+		return nil
 	}
 	this.keys = append(this.keys, key)
-	if key == "missing" {
+	switch key {
+	case "missing":
 		warnFn(errors.NewSystemStmtNotFoundError(nil, key), nodes[0])
+		return nil
+	case "skipped":
+		return nil
+	case "became-local":
+		this.renamed = true
+		return nil
+	case "unreachable":
+		warnFn(errors.NewSystemRemoteWarning(io.ErrUnexpectedEOF, "DELETE", "active_requests"), nodes[0])
+		return nil
 	}
+	return nodes
 }
 
 // newTestKeyspace sets up a mock datastore that authorizes users as mock.AuthStore does, and returns its system
@@ -318,7 +337,102 @@ func TestActiveRequestsCancelAudit(t *testing.T) {
 		[]audit.CancelledRequest{{RequestId: "alice-id", Node: "local"}, {RequestId: "r1", Node: "remote"}})
 	check("admin", []string{"bob-id"}, []audit.CancelledRequest{{RequestId: "bob-id", Node: "local"}})
 
+	// MB-75655: a remote node DoRemoteOps skips without a warning cancels nothing, and audits nothing
+	check("alice", []string{"[remote]skipped"}, nil)
+
+	// the remote node has become the local node since the DELETE started: the request is cancelled here
+	actives["became-local"] = &testRequest{creds: auth.NewCredentials("alice", "pw")}
+	check("alice", []string{"[remote]became-local"}, []audit.CancelledRequest{{RequestId: "became-local", Node: "remote"}})
+	if _, ok := actives["became-local"]; ok {
+		t.Errorf("became-local: the request is still active")
+	}
+	cluster.renamed = false
+
 	// not part of a cluster: a key naming a node cancels nothing, and audits nothing
 	cluster.standalone = true
 	check("alice", []string{"[remote]r2"}, nil)
+}
+
+// MB-75491: a DELETE on system:active_requests counts and returns only the requests it cancelled
+// MB-75653: the DELETE doesn't cancel its own request, wherever its key falls in the scan
+func TestActiveRequestsDeleteCount(t *testing.T) {
+	cluster := newTwoNodes(t)
+
+	actives := testActives{}
+	for _, id := range []string{"delete-request", "alice-id", "alice-id2", "alice-id3"} {
+		actives[id] = &testRequest{creds: auth.NewCredentials("alice", "pw")}
+	}
+	actives["bob-id"] = &testRequest{creds: auth.NewCredentials("bob", "pw")}
+	ks := newTestKeyspace(t, KEYSPACE_NAME_ACTIVE, actives)
+
+	prevAudit := auditRequestCancel
+	auditRequestCancel = func(f *audit.RequestCancelFields) {}
+	defer func() { auditRequestCancel = prevAudit }()
+
+	names := func(pairs value.Pairs) []string {
+		var rv []string
+		for _, p := range pairs {
+			rv = append(rv, p.Name)
+		}
+		return rv
+	}
+
+	// the statement's own request comes first: it is skipped, and the rest are still cancelled
+	// bob's request isn't alice's, "gone" has finished, and the remote node fails "missing" and skips "skipped"
+	deletes := value.Pairs{{Name: "delete-request"}, {Name: "alice-id"}, {Name: "bob-id"}, {Name: "gone"},
+		{Name: "[remote]r#1"}, {Name: "[remote]missing"}, {Name: "[remote]skipped"}, {Name: "alice-id2"}}
+	expected := []string{"alice-id", "[remote]r#1", "alice-id2"}
+	n, pairs, errs := ks.Delete(deletes, newUserContext("alice"), true)
+	if errs != nil || n != len(expected) || !slices.Equal(names(pairs), expected) {
+		t.Errorf("delete: %v %v %v, expected %v %v", n, names(pairs), errs, len(expected), expected)
+	}
+	if _, ok := actives["delete-request"]; !ok {
+		t.Errorf("the DELETE cancelled its own request")
+	}
+	if _, ok := actives["alice-id2"]; ok {
+		t.Errorf("a request after the DELETE's own was not cancelled")
+	}
+
+	// the request id is sent as it is: DoRemoteOps escapes it, so that it can't end the path
+	if !slices.Equal(cluster.keys, []string{"r#1", "missing", "skipped"}) {
+		t.Errorf("keys sent to the remote node: %v", cluster.keys)
+	}
+
+	// without preserveMutations the count is the same, and no pairs are returned
+	n, pairs, errs = ks.Delete(value.Pairs{{Name: "alice-id3"}, {Name: "gone"}}, newUserContext("alice"), false)
+	if errs != nil || n != 1 || pairs != nil {
+		t.Errorf("delete without preserveMutations: %v %v %v, expected 1 and no pairs", n, names(pairs), errs)
+	}
+}
+
+// warningContext records the warnings raised
+type warningContext struct {
+	*userContext
+	warns []errors.Error
+}
+
+func (this *warningContext) Warning(warn errors.Error) {
+	this.warns = append(this.warns, warn)
+}
+
+// a remote request that has finished or isn't the user's is skipped without a warning, as a local one is;
+// other remote failures are still reported
+func TestActiveRequestsRemoteNotFoundSilent(t *testing.T) {
+	newTwoNodes(t)
+	ks := newTestKeyspace(t, KEYSPACE_NAME_ACTIVE, testActives{})
+
+	prevAudit := auditRequestCancel
+	auditRequestCancel = func(f *audit.RequestCancelFields) {}
+	defer func() { auditRequestCancel = prevAudit }()
+
+	for key, warned := range map[string]bool{"[remote]missing": false, "[remote]unreachable": true} {
+		context := &warningContext{userContext: newUserContext("alice")}
+		n, _, errs := ks.Delete(value.Pairs{{Name: key}}, context, false)
+		if errs != nil || n != 0 {
+			t.Errorf("%v: %v %v, expected nothing cancelled", key, n, errs)
+		}
+		if (len(context.warns) != 0) != warned {
+			t.Errorf("%v: warnings %v, expected a warning %v", key, context.warns, warned)
+		}
+	}
 }

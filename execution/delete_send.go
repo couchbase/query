@@ -178,16 +178,15 @@ func (this *SendDelete) flushBatch(context *Context) bool {
 
 	this.switchPhase(_EXECTIME)
 
+	// the pairs the keyspace deleted
+	var deleted map[string]int
+	if preserveMutations {
+		deleted = mutatedNames(dpairs)
+	}
+
 	if this.mk.validate {
 		for _, k := range pairs {
-			deleted := false
-			for _, k2 := range dpairs {
-				if k.Name == k2.Name {
-					deleted = true
-					break
-				}
-			}
-			if !deleted {
+			if deleted[k.Name] == 0 {
 				this.mk.add(k.Name)
 			}
 		}
@@ -201,23 +200,55 @@ func (this *SendDelete) flushBatch(context *Context) bool {
 		}
 	}
 
+	discard := func(item value.AnnotatedValue) {
+		// item not used past this point
+		if context.UseRequestQuota() {
+			context.ReleaseValueSize(item.Size())
+		}
+		item.Recycle()
+	}
+
 	if !fastDiscard {
-		for _, item := range this.batch {
-			if !this.sendItem(item) {
-				return false
-			}
+		if !sendMutated(this.batch, pairs, deleted, this.sendItem, discard) {
+			return false
 		}
 	} else {
 		for _, item := range this.batch {
-			// item not used past this point
-			if context.UseRequestQuota() {
-				context.ReleaseValueSize(item.Size())
-			}
-			item.Recycle()
+			discard(item)
 		}
 	}
 
 	return mutationOk
+}
+
+// count the pairs a keyspace reports as mutated, by name: it may return them in any order
+// used by SendDelete and SendUpdate
+func mutatedNames(mpairs value.Pairs) map[string]int {
+	mutated := make(map[string]int, len(mpairs))
+	for _, mp := range mpairs {
+		mutated[mp.Name]++
+	}
+	return mutated
+}
+
+// RETURNING only returns the documents the statement mutated, e.g. not one another statement deleted since
+// the scan: send the items whose pair the keyspace mutated, in order, and discard the others
+// batch[i] is the item for pairs[i]; mutated is consumed
+func sendMutated(batch []value.AnnotatedValue, pairs value.Pairs, mutated map[string]int,
+	send func(value.AnnotatedValue) bool, discard func(value.AnnotatedValue)) bool {
+
+	for i, item := range batch {
+		name := pairs[i].Name
+		if n := mutated[name]; n > 0 {
+			mutated[name] = n - 1
+			if !send(item) {
+				return false
+			}
+		} else {
+			discard(item)
+		}
+	}
+	return true
 }
 
 func (this *SendDelete) readonly() bool {

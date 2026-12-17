@@ -13,6 +13,7 @@ import (
 
 	"github.com/couchbase/query/auth"
 	"github.com/couchbase/query/datastore"
+	"github.com/couchbase/query/distributed"
 	"github.com/couchbase/query/errors"
 	"github.com/couchbase/query/tenant"
 	"github.com/couchbase/query/value"
@@ -464,4 +465,31 @@ func decodeNodeName(node string) string {
 		return tenant.DecodeNodeName(node)
 	}
 	return ""
+}
+
+// remoteMutation sends a DELETE or PATCH for key to the remote node nodeName, and reports whether the node
+// confirmed it: a mutation that failed (warned through warnFn), or was not sent, is not done.
+// DoRemoteOps skips the local node without a warning: if nodeName has become the local node after the caller
+// read the local node name, local is true and the caller processes the key locally instead
+func remoteMutation(nodeName, endpoint, command, key, data string, creds distributed.Creds,
+	warnFn func(warn errors.Error)) (done bool, local bool) {
+
+	nodes := distributed.RemoteAccess().DoRemoteOps([]string{nodeName}, endpoint, command, key, data,
+		func(warn errors.Error, node string) {
+			warnFn(warn)
+		}, creds, "")
+	if len(nodes) > 0 {
+		return true, false
+	}
+	return false, nodeName == distributed.RemoteAccess().WhoAmI()
+}
+
+// the result of a mutation: count pairs succeeded, mutated holds them if preserveMutations
+func mutationResult(count int, mutated value.Pairs, preserveMutations bool, errs errors.Errors) (
+	int, value.Pairs, errors.Errors) {
+
+	if preserveMutations {
+		return count, mutated, errs
+	}
+	return count, nil, errs
 }

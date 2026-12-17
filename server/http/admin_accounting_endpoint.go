@@ -729,12 +729,20 @@ func doPrepared(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Request
 		if err != nil {
 			return nil, err
 		}
+		found := false
 		prepareds.PreparedDo(name, func(entry *prepareds.CacheEntry) {
 			userName, tenantName, err1 := endpoint.getImpersonateBucket(req)
 			if err1 == nil && (userName == "" || entry.Prepared.Tenant() == tenantName) {
 				entry.Prepared.SetPreparedTime(time.Time{})
+				found = true
 			}
 		})
+
+		// as for DELETE, fail for an entry that is not there (or not the user's), so that the node that sent
+		// the PATCH doesn't count it as updated
+		if !found {
+			return nil, errors.NewNoSuchPreparedError(name)
+		}
 		return true, nil
 	} else {
 		return nil, errors.NewServiceErrorHttpMethod(req.Method)
@@ -3985,28 +3993,22 @@ func doNaturalChats(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Req
 		if err1 != nil {
 			return nil, err1
 		}
-		c := natural.GetConversation(chatId)
-		if c != nil {
-			if ce, ok := c.(*natural.ChatEntry); ok && ce != nil {
-				if impersonate != "" {
-					err := ce.CheckUser([]string{impersonate})
-					if err != nil {
-						return nil, err
-					}
-				}
-				ce.Lock()
-				if ce.Removed || ce.Paused {
-					ce.Unlock()
-					return true, nil
-				}
-				natural.DeleteConversation(chatId)
-				ce.Removed = true
-				ce.Unlock()
-				return true, nil
-			}
-		} else {
+		// "" impersonate indicates an admin request
+		var users []string
+		if impersonate != "" {
+			users = []string{impersonate}
+		}
+		removed, err := natural.RemoveChat(chatId, users)
+		if err != nil {
+			return nil, err
+		}
+
+		// a chat already removed or paused, possibly by another routine, is no longer there: fail the
+		// DELETE so that the node that sent it doesn't count it as deleted
+		if !removed {
 			return nil, errors.NewNaturalLanguageRequestError(errors.E_NL_NO_SUCH_CHAT, chatId)
 		}
+		return true, nil
 	} else if req.Method == "PATCH" {
 		b, err := io.ReadAll(req.Body)
 		defer req.Body.Close()

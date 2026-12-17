@@ -1731,3 +1731,79 @@ func TestCapellaGetTemperatureForModel(t *testing.T) {
 		}
 	}
 }
+
+// RemoveChat reports whether it removed the chat: a chat already removed or paused isn't removed again, so that
+// a DELETE on system:natural_chats, local or remote, only counts the chats it deleted
+func TestRemoveChat(t *testing.T) {
+	add := func(id string, removed, paused bool) *ChatEntry {
+		ce := &ChatEntry{Id: id, users: []string{"local:alice"}, Removed: removed, Paused: paused}
+		AddConversation(ce, id)
+		t.Cleanup(func() { DeleteConversation(id) })
+		return ce
+	}
+
+	for _, c := range []struct {
+		name    string
+		removed bool
+		paused  bool
+		creds   []string
+		missing bool
+		deleted bool
+		errCode errors.ErrorCode
+	}{
+		{"owner", false, false, []string{"local:alice"}, false, true, 0},
+		{"admin", false, false, nil, false, true, 0},
+		{"other user", false, false, []string{"local:bob"}, false, false, errors.E_NL_CHAT_WRONG_USER},
+		{"removed", true, false, []string{"local:alice"}, false, false, 0},
+		{"paused", false, true, nil, false, false, 0},
+		{"missing", false, false, nil, true, false, errors.E_NL_NO_SUCH_CHAT},
+	} {
+		id := "remove-chat-" + c.name
+		var ce *ChatEntry
+		if !c.missing {
+			ce = add(id, c.removed, c.paused)
+		}
+
+		deleted, err := RemoveChat(id, c.creds)
+		if deleted != c.deleted {
+			t.Errorf("%v: deleted %v, expected %v", c.name, deleted, c.deleted)
+		}
+		if (err == nil) != (c.errCode == 0) || (err != nil && err.Code() != c.errCode) {
+			t.Errorf("%v: error %v, expected code %v", c.name, err, c.errCode)
+		}
+		if ce != nil {
+			stillThere := GetConversation(id) != nil
+			if c.deleted && (stillThere || !ce.Removed) {
+				t.Errorf("%v: chat not removed", c.name)
+			}
+			if !c.deleted && !stillThere {
+				t.Errorf("%v: chat removed", c.name)
+			}
+		}
+	}
+}
+
+// AlterTimeout fails a chat removed or paused since its lookup with E_NL_NO_SUCH_CHAT, so that an UPDATE on
+// system:natural_chats skips it rather than count a change it did not make
+func TestAlterTimeoutRemovedOrPaused(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		removed bool
+		paused  bool
+		errCode errors.ErrorCode
+	}{
+		{"live", false, false, 0},
+		{"removed", true, false, errors.E_NL_NO_SUCH_CHAT},
+		{"paused", false, true, errors.E_NL_NO_SUCH_CHAT},
+	} {
+		ce := &ChatEntry{Id: "alter-timeout-" + c.name, Removed: c.removed, Paused: c.paused}
+		err := ce.AlterTimeout(nil, time.Hour)
+		if (err == nil) != (c.errCode == 0) || (err != nil && err.Code() != c.errCode) {
+			t.Errorf("%v: error %v, expected code %v", c.name, err, c.errCode)
+		}
+		if c.errCode == 0 && ce.inactivityTimeout != time.Hour {
+			t.Errorf("%v: timeout %v, expected 1h", c.name, ce.inactivityTimeout)
+		}
+		ce.stopInactivityTimer()
+	}
+}

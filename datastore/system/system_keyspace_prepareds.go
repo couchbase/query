@@ -303,7 +303,6 @@ func formatPrepared(entry *prepareds.CacheEntry, key string, node string, contex
 func (b *preparedsKeyspace) Delete(deletes value.Pairs, context datastore.QueryContext, preserveMutations bool) (
 	int, value.Pairs, errors.Errors) {
 
-	var err errors.Error
 	var creds distributed.Creds
 	var tenantName string
 
@@ -317,49 +316,56 @@ func (b *preparedsKeyspace) Delete(deletes value.Pairs, context datastore.QueryC
 
 	// now that the node name can change in flight, use a consistent one across deletes
 	whoAmI := distributed.RemoteAccess().WhoAmI()
-	for i, pair := range deletes {
+
+	// only the entries deleted count as mutations
+	count := 0
+	var deleted value.Pairs
+	for _, pair := range deletes {
 		name := pair.Name
 		node, localKey := distributed.RemoteAccess().SplitKey(name)
 		nodeName := decodeNodeName(node)
 
 		// remote entry
-		if len(nodeName) != 0 && nodeName != whoAmI {
+		local := len(nodeName) == 0 || nodeName == whoAmI
+		if !local {
+			var done bool
 
-			distributed.RemoteAccess().GetRemoteDoc(nodeName, localKey,
-				"prepareds", "DELETE", nil,
+			// the remote node answers "no such prepared" for an entry that has gone or isn't the user's:
+			// skip it silently, as for a local entry
+			done, local = remoteMutation(nodeName, "prepareds", "DELETE", localKey, "", creds,
 				func(warn errors.Error) {
-					if !warn.HasCause(errors.W_SYSTEM_REMOTE_NODE_NOT_FOUND) {
+					if !warn.HasCause(errors.W_SYSTEM_REMOTE_NODE_NOT_FOUND) &&
+						!warn.HasCause(errors.E_NO_SUCH_PREPARED) {
 						context.Warning(warn)
 					}
-				},
-				creds, "", nil)
-
-			// local entry
-		} else {
-			err = prepareds.DeletePreparedFunc(localKey, func(entry *prepareds.CacheEntry) bool {
-				return userName == "" || checkCacheEntry(entry, tenantName)
-			})
-		}
-
-		if err != nil {
-			errs := errors.Errors{err}
-			if preserveMutations {
-				deleted := make([]value.Pair, i)
-				if i > 0 {
-					copy(deleted, deletes[0:i-1])
-				}
-				return i, deleted, errs
-			} else {
-				return i, nil, errs
+				})
+			if !done && !local {
+				continue
 			}
 		}
+
+		// local entry
+		if local {
+			err := prepareds.DeletePreparedFunc(localKey, func(entry *prepareds.CacheEntry) bool {
+				return userName == "" || checkCacheEntry(entry, tenantName)
+			})
+
+			// an entry removed after the scan is already gone: nothing to delete
+			if err != nil {
+				if err.HasCause(errors.E_NO_SUCH_PREPARED) {
+					continue
+				}
+				return mutationResult(count, deleted, preserveMutations, errors.Errors{err})
+			}
+		}
+
+		count++
+		if preserveMutations {
+			deleted = append(deleted, pair)
+		}
 	}
 
-	if preserveMutations {
-		return len(deletes), deletes, nil
-	} else {
-		return len(deletes), nil, nil
-	}
+	return mutationResult(count, deleted, preserveMutations, nil)
 }
 
 func newPreparedsKeyspace(p *namespace) (*preparedsKeyspace, errors.Error) {
@@ -634,40 +640,59 @@ func (b *preparedsKeyspace) Update(updates value.Pairs, context datastore.QueryC
 		creds = distributed.Creds(userName)
 	}
 
-	// now that the node name can change in flight, use a consistent one across deletes
+	// now that the node name can change in flight, use a consistent one across updates
 	whoAmI := distributed.RemoteAccess().WhoAmI()
+
+	// only the entries updated count as mutations: a remote entry only if the remote node confirmed it
+	count := 0
+	var updated value.Pairs
 	for _, pair := range updates {
 		name := pair.Name
 		node, localKey := distributed.RemoteAccess().SplitKey(name)
 		nodeName := decodeNodeName(node)
 
 		// remote entry
-		if len(nodeName) != 0 && nodeName != whoAmI {
+		local := len(nodeName) == 0 || nodeName == whoAmI
+		if !local {
+			var done bool
 
-			distributed.RemoteAccess().GetRemoteDoc(nodeName, localKey,
-				"prepareds", "PATCH", nil,
+			// the remote node answers "no such prepared" for an entry that has gone or isn't the user's:
+			// skip it silently, as for a local entry
+			done, local = remoteMutation(nodeName, "prepareds", "PATCH", localKey, "", creds,
 				func(warn errors.Error) {
-					if !warn.HasCause(errors.W_SYSTEM_REMOTE_NODE_NOT_FOUND) {
+					if !warn.HasCause(errors.W_SYSTEM_REMOTE_NODE_NOT_FOUND) &&
+						!warn.HasCause(errors.E_NO_SUCH_PREPARED) {
 						context.Warning(warn)
 					}
-				},
-				creds, "", nil)
+				})
+			if !done && !local {
+				continue
+			}
+		}
 
-			// local entry
-		} else {
+		// local entry
+		if local {
 
 			// the planner only allows UNSET planPreparedTime, so there's nothing to validate
+			found := false
 			prepareds.PreparedDo(localKey, func(ce *prepareds.CacheEntry) {
 				if userName == "" || checkCacheEntry(ce, tenantName) {
 					ce.Prepared.SetPreparedTime(time.Time{})
+					found = true
 				}
 			})
+
+			// an entry removed after the scan, or not the user's, is not updated
+			if !found {
+				continue
+			}
+		}
+
+		count++
+		if preserveMutations {
+			updated = append(updated, pair)
 		}
 	}
 
-	if preserveMutations {
-		return len(updates), updates, nil
-	} else {
-		return len(updates), nil, nil
-	}
+	return mutationResult(count, updated, preserveMutations, nil)
 }

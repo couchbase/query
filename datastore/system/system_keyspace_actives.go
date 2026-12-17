@@ -191,50 +191,73 @@ func (b *activeRequestsKeyspace) Delete(deletes value.Pairs, context datastore.Q
 	creds := distributed.Creds(userName)
 
 	// the requests cancelled, audited once all deletes are done
+	// only those count as mutations
 	var cancelled []audit.CancelledRequest
+	var deleted value.Pairs
 
 	// now that the node name can change in flight, use a consistent one across deletes
 	whoAmI := distributed.RemoteAccess().WhoAmI()
+	ownId := context.RequestId()
 	for _, pair := range deletes {
 		name := pair.Name
 		node, localKey := distributed.RemoteAccess().SplitKey(name)
 		nodeName := decodeNodeName(node)
 
 		// remote entry
-		if len(nodeName) != 0 && nodeName != whoAmI {
+		local := len(nodeName) == 0 || nodeName == whoAmI
+		if !local {
 
 			// not part of a cluster: there is no remote node to cancel the request on
 			if len(whoAmI) == 0 {
 				continue
 			}
 
-			// DoRemoteOps escapes the key, as GetRemoteDoc does in Fetch
 			// the remote node fails the DELETE of a request it does not cancel, as finished or another user's:
 			// the request counts as cancelled only when the DELETE succeeds. If its response is lost, a request
 			// the remote node did cancel isn't audited here (the remote node still audits the REST DELETE).
-			ok := true
-			distributed.RemoteAccess().DoRemoteOps([]string{nodeName}, "active_requests", "DELETE",
-				localKey, "",
-				func(warn errors.Error, node string) {
-					ok = false
-					if !warn.HasCause(errors.W_SYSTEM_REMOTE_NODE_NOT_FOUND) {
+			// If the node has become the local node since the deletes started, the request runs here
+			var done bool
+			done, local = remoteMutation(nodeName, "active_requests", "DELETE", localKey, "", creds,
+				func(warn errors.Error) {
+
+					// the remote node answers "not found" for a request that has finished or isn't the
+					// user's: skip it silently, as for a local request
+					if !warn.HasCause(errors.W_SYSTEM_REMOTE_NODE_NOT_FOUND) &&
+						!warn.HasCause(errors.E_SYSTEM_STMT_NOT_FOUND) {
 						context.Warning(warn)
 					}
-				},
-				creds, "")
-			if ok {
+				})
+			if done {
 				cancelled = append(cancelled, audit.CancelledRequest{RequestId: localKey, Node: nodeName})
+			} else if !local {
+				continue
 			}
+		}
 
-			// local entry
-		} else {
+		// local entry
+		if local {
+
+			// the statement is one of the active requests: cancelling it would stop it before it
+			// cancels the requests after it
+			if ownId != "" && localKey == ownId {
+				continue
+			}
 
 			// a request that completed after the scan is already gone: nothing to do
-			if server.ActiveRequestsDeleteFunc(localKey, func(request server.Request) bool {
+			if !server.ActiveRequestsDeleteFunc(localKey, func(request server.Request) bool {
 				return server.IsRequestOwner(request, userName)
 			}) {
-				cancelled = append(cancelled, audit.CancelledRequest{RequestId: localKey, Node: whoAmI})
+				continue
 			}
+			auditNode := nodeName
+			if len(auditNode) == 0 {
+				auditNode = whoAmI
+			}
+			cancelled = append(cancelled, audit.CancelledRequest{RequestId: localKey, Node: auditNode})
+		}
+
+		if preserveMutations {
+			deleted = append(deleted, pair)
 		}
 	}
 
@@ -248,11 +271,7 @@ func (b *activeRequestsKeyspace) Delete(deletes value.Pairs, context datastore.Q
 		})
 	}
 
-	if preserveMutations {
-		return len(deletes), deletes, nil
-	} else {
-		return len(deletes), nil, nil
-	}
+	return len(cancelled), deleted, nil
 }
 
 func newActiveRequestsKeyspace(p *namespace) (*activeRequestsKeyspace, errors.Error) {
