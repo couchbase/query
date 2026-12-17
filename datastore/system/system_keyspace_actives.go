@@ -9,8 +9,6 @@
 package system
 
 import (
-	"net/url"
-
 	"github.com/couchbase/query/audit"
 	"github.com/couchbase/query/datastore"
 	"github.com/couchbase/query/distributed"
@@ -104,10 +102,10 @@ func (b *activeRequestsKeyspace) Fetch(keys []string, keysMap map[string]value.A
 		nodeName := decodeNodeName(node)
 
 		// remote entry
-		// the key goes into the URL path: escape it so that it can't end the path and alter or drop
-		// the impersonate parameter, which restricts the remote node to the user's own requests
+		// the key goes into the URL path: GetRemoteDoc escapes it, so that it can't end the path and alter
+		// or drop the impersonate parameter, which restricts the remote node to the user's own requests
 		if len(nodeName) != 0 && nodeName != whoAmI {
-			distributed.RemoteAccess().GetRemoteDoc(nodeName, url.PathEscape(localKey), "active_requests", "POST",
+			distributed.RemoteAccess().GetRemoteDoc(nodeName, localKey, "active_requests", "POST",
 				func(doc map[string]interface{}) {
 					t, ok := doc["timings"]
 					if ok {
@@ -210,13 +208,13 @@ func (b *activeRequestsKeyspace) Delete(deletes value.Pairs, context datastore.Q
 				continue
 			}
 
-			// escape the key as in Fetch
+			// DoRemoteOps escapes the key, as GetRemoteDoc does in Fetch
 			// the remote node fails the DELETE of a request it does not cancel, as finished or another user's:
 			// the request counts as cancelled only when the DELETE succeeds. If its response is lost, a request
 			// the remote node did cancel isn't audited here (the remote node still audits the REST DELETE).
 			ok := true
 			distributed.RemoteAccess().DoRemoteOps([]string{nodeName}, "active_requests", "DELETE",
-				url.PathEscape(localKey), "",
+				localKey, "",
 				func(warn errors.Error, node string) {
 					ok = false
 					if !warn.HasCause(errors.W_SYSTEM_REMOTE_NODE_NOT_FOUND) {
