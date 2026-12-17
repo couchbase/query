@@ -153,7 +153,7 @@ func sargFor(pred expression.Expression, index datastore.Index, key expression.E
 	}
 	if r == nil {
 		exact := true
-		if s.constPred {
+		if s.constPred || isNonTrueConstPred(pred, keyspaceNames, isArray) {
 			exact = false
 		} else if pred.DependsOn(key) {
 			exact = false
@@ -572,8 +572,11 @@ func getSargSpans(pred, vpred expression.Expression, entry *indexEntry, sargKeys
 			// if a constant or query parameters is used as a (boolean) predicate
 			// then it'll not be used to generate spans, and it won't be caught
 			// by covering checks later on; set exactSpan to be false in this case
-			// to be safe (since this may introduce false positives from index scan)
-			if s.constPred {
+			// to be safe (since this may introduce false positives from index scan).
+			// The expression classifier already separates filters that reference no
+			// keyspace as constant filters, so the isNonTrueConstPred() check here is
+			// defensive; the check matters in sargFor() for terms nested under AND/OR.
+			if s.constPred || isNonTrueConstPred(spred, keyspaceNames, s.isArray) {
 				exactSpan = false
 			} else if spred.DependsOn(sargKeys[i].Expr) {
 				exactSpan = false
@@ -582,6 +585,86 @@ func getSargSpans(pred, vpred expression.Expression, entry *indexEntry, sargKeys
 	}
 
 	return sargSpans, exactSpan, nil
+}
+
+// MB-76372: a predicate that references no keyspace, e.g. ($1 = $2), RANDOM() > 0.5, or
+// a reference to an outer query's variable in a correlated subquery, does not generate
+// spans and is not caught by covering checks later on. The sarg visitor does not always
+// descend into its operands (e.g. VisitEq), so constPred may not be set for it. Unless it
+// is a constant TRUE it can introduce false positives from the index scan, so the spans
+// must not be considered exact. Without keyspace names, fall back to Static().
+// When sarging an array index key (isArray), a predicate on a binding variable (e.g.
+// v.x = 2 in ANY v IN t.arr SATISFIES ... END) references no keyspace either, but it is
+// on the array index key and is checked for coverage by anySargFor(), so it is not
+// considered here. Only binding variables that are free in the predicate count: those
+// bound inside it (by a nested ANY, ARRAY, etc., or inside a subquery) are not on the
+// index key. A static variable (e.g. an inline UDF parameter) is also flagged as a
+// binding variable, but it is a value like a query parameter, so it is not exempted
+// either. For a non-array index key, a free binding variable comes from an enclosing
+// scope (e.g. an outer query's ANY variable referenced in a subquery being planned) and
+// is a fixed value for the scan, so it is not exempted either.
+func isNonTrueConstPred(pred expression.Expression, keyspaceNames map[string]string,
+	isArray bool) bool {
+	if pred == nil {
+		return false
+	}
+	if len(keyspaceNames) > 0 {
+		keyspaces, err := expression.CountKeySpaces(pred, keyspaceNames)
+		if err != nil || len(keyspaces) > 0 || (isArray && hasFreeBindingVariable(pred, nil)) {
+			return false
+		}
+	} else if pred.Static() == nil {
+		return false
+	}
+	val := pred.Value()
+	return val == nil || !val.Truth()
+}
+
+func isNonStaticBindingVariable(identFlags uint32) bool {
+	return (identFlags&expression.IDENT_IS_VARIABLE) != 0 &&
+		(identFlags&expression.IDENT_IS_STATIC_VAR) == 0
+}
+
+// whether expr references a (non-static) binding variable that is not bound within expr
+// (bound holds the variables bound by enclosing expressions within the predicate)
+func hasFreeBindingVariable(expr expression.Expression, bound map[string]bool) bool {
+	switch expr := expr.(type) {
+	case *expression.Identifier:
+		return expr.IsBindingVariable() && !expr.IsStaticVariable() && !bound[expr.Identifier()]
+	case expression.Subquery:
+		// the subquery's own variables are bound inside it; only its correlated
+		// references come from outside
+		for name, identFlags := range expr.GetCorrelation() {
+			if isNonStaticBindingVariable(identFlags) && !bound[name] {
+				return true
+			}
+		}
+		return false
+	case interface{ Bindings() expression.Bindings }:
+		// ANY, EVERY, ANY AND EVERY, ARRAY, FIRST, OBJECT: the binding expressions are
+		// evaluated in the enclosing scope, the rest with the binding variables bound
+		bindings := expr.Bindings()
+		inner := make(map[string]bool, len(bound)+2*len(bindings))
+		for name := range bound {
+			inner[name] = true
+		}
+		for _, b := range bindings {
+			if hasFreeBindingVariable(b.Expression(), bound) {
+				return true
+			}
+			inner[b.Variable()] = true
+			if b.NameVariable() != "" {
+				inner[b.NameVariable()] = true
+			}
+		}
+		bound = inner
+	}
+	for _, child := range expr.Children() {
+		if child != nil && hasFreeBindingVariable(child, bound) {
+			return true
+		}
+	}
+	return false
 }
 
 // this function is called for subterms of an OR clause, it assumes the original OR expression
