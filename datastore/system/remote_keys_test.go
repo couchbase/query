@@ -9,8 +9,6 @@
 package system
 
 import (
-	"net/url"
-	"strings"
 	"testing"
 
 	"github.com/couchbase/query/value"
@@ -18,8 +16,10 @@ import (
 
 // Remote keys go into the URL path of the request to the remote node, followed by the impersonate parameter
 // that restricts the remote node to the user's own entries: a key that ends the path ('?', '#') must be escaped,
-// or it can drop or override impersonate and reach other users' entries
-func TestRemoteKeysEscaped(t *testing.T) {
+// or it can drop or override impersonate and reach other users' entries.
+// GetRemoteDoc and DoRemoteOps escape the key: the keyspace must hand them the local key as is, since escaping
+// it here as well would escape it twice and the remote node would not find the entry
+func TestRemoteKeysSentAsGiven(t *testing.T) {
 	recorder := newTwoNodes(t)
 
 	localKeys := []string{"id#", "id?impersonate=&", "id/../other"}
@@ -41,11 +41,9 @@ func TestRemoteKeysEscaped(t *testing.T) {
 		}
 		for i, sent := range recorder.keys {
 			expected := localKeys[i%len(localKeys)]
-			if strings.ContainsAny(sent, "?#/") {
-				t.Errorf("%v: remote key %q for %q is not escaped", name, sent, expected)
-			}
-			if unescaped, err := url.PathUnescape(sent); err != nil || unescaped != expected {
-				t.Errorf("%v: remote key %q unescapes to %q (%v), expected %q", name, sent, unescaped, err, expected)
+			if sent != expected {
+				t.Errorf("%v: remote key %q, expected the local key %q for the remote access to escape", name, sent,
+					expected)
 			}
 		}
 	}
