@@ -32,10 +32,6 @@ import (
 
 // we won't let a javascript function execute more than 2 minutes
 const _MAX_TIMEOUT = 120000
-const _DEF_RUNNERS = 32
-const _MIN_THREADS_THRESHOLD = 4
-const _DEFLATE_THRESHOLD = 48
-const _MAX_THREAD_COUNT = 4096
 const _MAX_LEVELS = 128
 
 type javascript struct {
@@ -51,13 +47,23 @@ type javascriptBody struct {
 }
 
 type evaluatorDesc struct {
-	threads   int32
-	available int32
-	amending  int32
-	name      string
-	engine    defs.Engine
-	evaluator defs.Evaluator
-	libStore  defs.LibStore
+	threads       atomic.Int32 // number of runners in the pool
+	available     atomic.Int32 // runners not running a UDF; below zero when UDF calls are waiting for one
+	minAvailable  atomic.Int32 // fewest free runners since the last shrink check. Indicates how busy the pool got
+	amending      atomic.Bool  // set while the pool is growing or shrinking, so only one resize runs at a time
+	lastNoRoom    atomic.Int64 // time of the last "could not grow" log; logged at most once a minute so retries do not flood logs
+	name          string
+	engine        defs.Engine
+	evaluator     defs.Evaluator
+	libStore      defs.LibStore
+	configured    bool         // if engine has successfully been set up at Init(). NOT an indication that runners have been created
+	engineStarted atomic.Bool  // if the engine has been started, so the evaluator object can be used. It then has at least 1 runner
+	started       atomic.Bool  // if the pool has been filled to its start size, so UDFs can be executed. Set on the first UDF call
+	startLock     sync.Mutex   // to make sure only one caller starts the engine or fills the pool
+	startFailTime time.Time    // when the engine last failed to start; the backoff of _START_BACKOFF is measured from it
+	startFailErr  errors.Error // the error from that failure; returned without retrying during the backoff
+	growFailTime  time.Time    // when a growth last added no runners; the backoff of _GROW_BACKOFF is measured from it
+	growFailErr   interface{}  // why that growth failed; returned without retrying during the backoff
 }
 
 var external evaluatorDesc
@@ -65,10 +71,17 @@ var internal evaluatorDesc
 var tenants map[string]*evaluatorDesc
 var tenantsLock sync.RWMutex
 
+// under strict overcommit, this lock serializes the commit check and the runner creation that follows it,
+// across all engines, so that two engines cannot spend the same commit headroom
+var commitLock sync.Mutex
+
 // - indexing issues: identify functions as deterministic and not running N1QL code
 
 // TODO TENANT cleanup tenant runners
 
+// Initializes external and internal JS UDF engines. Does not initialize the engines with runner pools.
+// Runner pools are initialized only on demand i.e on the first JS UDF execution for that engine. This is to prevent
+// unnecessarily initializing runner pools with runners when there are no JS UDF workloads.
 func Init(router router.Router, jsevaluatorPath string) {
 	functions.FunctionsNewLanguage(functions.JAVASCRIPT, &javascript{})
 
@@ -78,7 +91,6 @@ func Init(router router.Router, jsevaluatorPath string) {
 	// Create the engine for external JS functions
 	external.engine = defs.SingleInstance
 	external.name = "external jsevaluator"
-	external.available = _DEF_RUNNERS
 
 	globalCfg := defs.GlobalConfig{
 		GlobalManagePermission: "cluster.n1ql.udf_external!manage",
@@ -101,8 +113,11 @@ func Init(router router.Router, jsevaluatorPath string) {
 		return
 	}
 
+	// Configure the engine with a single runner. The runner pool is only filled to its start size on demand, on the
+	// first JavaScript UDF call. It is set to 1 rather than 0 because with 0, js-evaluator falls back to its default
+	// worker count, which could be higher than 1 and could create more runners than needed.
 	engConfig := defs.StaticEngineConfig{
-		WorkerCount:    _DEF_RUNNERS,
+		WorkerCount:    1,
 		FeatureBitmask: uint32(8),
 		IsIpV6:         util.IPv6,
 		SysLogCallback: func(level, ts string, msg string, ctx interface{}) {
@@ -114,48 +129,39 @@ func Init(router router.Router, jsevaluatorPath string) {
 		LogLevel: 4,
 	}
 
-	external.threads = int32(_DEF_RUNNERS)
-
 	err := external.engine.Configure(engConfig, dynConfig)
 	if err.Err == nil {
 		if router != nil {
 			handle := external.engine.UIHandler()
 			router.MapPrefix(handle.Path(), handle.Handler(), "GET", "POST", "DELETE")
 		}
-		if err.Err == nil {
-			err = external.engine.Start()
-		}
-	}
-
-	if err.Err != nil {
-		logging.Infof("Unable to start javascript evaluator client, err : %v", err.Err)
+		external.configured = true
+		logging.Infof("Configured jsevaluator for %v: runners start on first use", external.name)
 	} else {
-		external.evaluator = external.engine.Fetch()
-		if external.evaluator == nil {
-			logging.Infof("Unable to retrieve javascript evaluator")
-		} else {
-			logging.Infof("Started jsevaluator for %v with %v runners", external.name, _DEF_RUNNERS)
-		}
+		logging.Errorf("Unable to configure javascript evaluator client, err : %v", err.Err)
 	}
 	if tenant.IsServerless() {
 		tenants = make(map[string]*evaluatorDesc)
 		tenant.RegisterResourceManager(manageTenant)
 	} else {
 		internal.name = "internal javascript"
-		internal.engine, internal.libStore, internal.evaluator, _ = newEngine(internal.name, _DEF_RUNNERS)
-		internal.threads = int32(_DEF_RUNNERS)
-		internal.available = _DEF_RUNNERS
-		if internal.libStore == nil {
-			internal.evaluator = nil
-		}
+		internal.engine, internal.libStore, err = newEngine(internal.name)
+		internal.configured = err.Err == nil && internal.libStore != nil
 	}
+
+	// Start the background routine that appropriately shrinks the engines' runner pools
+	go shrinkPools()
 }
 
-func newEngine(desc string, t int) (defs.Engine, defs.LibStore, defs.Evaluator, defs.Error) {
-	var evaluator defs.Evaluator
-
+// Creates and configures an internal JS engine. Does not initialize the engine's runner pool.
+// Runner pools are initialized only on demand i.e on the first JS UDF execution for that engine. This is to prevent
+// unnecessarily initializing runner pools with runners when there are no JS UDF workloads.
+func newEngine(desc string) (defs.Engine, defs.LibStore, defs.Error) {
+	// Configure the engine with a single runner. The runner pool is only filled to its start size on demand, on the
+	// first JavaScript UDF call. It is set to 1 rather than 0 because with 0, js-evaluator falls back to its default
+	// worker count, which could be higher than 1 and could create more runners than needed.
 	engConfig := defs.StaticEngineConfig{
-		WorkerCount:    _DEF_RUNNERS,
+		WorkerCount:    1,
 		FeatureBitmask: uint32(8),
 		IsIpV6:         util.IPv6,
 		SysLogCallback: func(level, ts string, msg string, ctx interface{}) {
@@ -169,32 +175,385 @@ func newEngine(desc string, t int) (defs.Engine, defs.LibStore, defs.Evaluator, 
 
 	engine, err := defs.NewEngine()
 	if (err != defs.Error{}) {
-		logging.Infof("Unable to create new Engine for %v", desc)
+		logging.Errorf("Unable to create new Engine for %v", desc)
+		return nil, nil, err
 	}
 
 	err = engine.Configure(engConfig, dynConfig)
-	if err.Err == nil {
-		err = engine.Start()
-	}
-
 	if err.Err != nil {
-		logging.Infof("Unable to start javascript evaluator client for %v, err : %v", desc, err.Err)
-	} else {
-		evaluator = engine.Fetch()
-		if evaluator == nil {
-			logging.Infof("Unable to retrieve javascript evaluator for %v", desc)
-		}
+		logging.Errorf("Unable to configure javascript evaluator client for %v, err : %v", desc, err.Err)
+		return engine, nil, err
 	}
 
 	libStore := engine.GetLibStore()
 
 	if libStore == nil {
-		logging.Infof("Failed to prime evaluator for %v: libStore is nil", desc)
-
+		logging.Errorf("Failed to prime evaluator for %v: libStore is nil", desc)
 	} else {
-		logging.Infof("Started jsevaluator for %v with %v runners", desc, t)
+		logging.Infof("Configured jsevaluator for %v: runners start on first use", desc)
 	}
-	return engine, libStore, evaluator, err
+	return engine, libStore, err
+}
+
+// Starts the engine and obtains the evaluator. It must be called before using the engine, and does nothing if the
+// engine is already ready.
+//
+// evaluatorOnly specifies whether the runner pool should also be initialized after starting the engine:
+//   - true: the caller only needs the evaluator, not runners. The pool is left with the single runner that starting
+//     the engine creates. FunctionStatements() sets it to true, as it runs no UDF.
+//   - false: the caller needs runners, so the pool is initialized to its start size. Execute() sets it to false, as
+//     running a UDF needs a runner. Uses the vm.overcommit_memory setting to determine how many runners to initialize
+//     the pool with
+func (this *evaluatorDesc) start(evaluatorOnly bool) errors.Error {
+	if this.started.Load() || (evaluatorOnly && this.engineStarted.Load()) {
+		return nil
+	}
+
+	if !this.configured {
+		return errors.NewFunctionsDisabledError(this.name)
+	}
+
+	this.startLock.Lock()
+	defer this.startLock.Unlock()
+
+	if this.started.Load() || (evaluatorOnly && this.engineStarted.Load()) {
+		return nil
+	}
+
+	// Back off after a failed start: until _START_BACKOFF has passed, return the last error without trying again.
+	// Each attempt tries to create a runner in js-evaluator and writes logs, so retrying on every call would flood both.
+	engineStarted := this.engineStarted.Load()
+	if !engineStarted && this.startFailErr != nil && time.Since(this.startFailTime) < _START_BACKOFF {
+		return this.startFailErr
+	}
+
+	mode := overcommitMode()
+
+	// The number of runners the pool should have when this call returns.
+	// If evaluatorOnly is true, this is 1: the runner engine.Start() creates. Init() configures the engine with 1 runner,
+	// so starting it creates exactly 1.
+	// If evaluatorOnly is false, this is the pool's start size, which depends on the vm.overcommit_memory setting.
+	target := int32(1)
+	if !evaluatorOnly {
+		target = _START_RUNNERS
+		if mode == _OVERCOMMIT_NEVER {
+			target = _START_RUNNERS_COMMIT_LIMITED
+		}
+	}
+
+	// The number of runners to create: the target minus the runners already in the pool. There are none before the
+	// engine has started, and 1 if an earlier call started it with evaluatorOnly.
+	threads := this.threads.Load()
+	want := target - threads
+
+	if mode == _OVERCOMMIT_NEVER {
+		// Hold the lock shared by all engines while checking for free memory and creating the runners, so that
+		// another engine cannot spend the same commit headroom
+		commitLock.Lock()
+		defer commitLock.Unlock()
+
+		want = runnersThatFit(mode, want)
+		if want == 0 && !engineStarted {
+			return this.startFailed("not enough memory commit left to start runners (vm.overcommit_memory = 2)")
+		}
+	}
+
+	// Start the engine and obtain the evaluator, unless an earlier call already did
+	if !engineStarted {
+		err := this.engine.Start()
+		if err.Err != nil {
+			return this.startFailed(evaluatorErrorText(err))
+		}
+
+		evaluator := this.engine.Fetch()
+		if evaluator == nil {
+			return this.startFailed("unable to retrieve javascript evaluator")
+		}
+
+		this.evaluator = evaluator
+
+		// Init() configured the engine with 1 runner, so starting the engine with engine.Start() created exactly 1.
+		// Add this 1 runner to the pool's count (threads), and subtract it from the number of runners still to be created (want),
+		// so that engine.InflatePoolBy() below creates only the rest.
+		threads++
+		want--
+	}
+
+	// Grow the pool to its initial size by inflating it with the runners still to be created. Nothing is left to create
+	// when evaluatorOnly is true, as engine.Start() has already created the only runner needed, or under strict
+	// overcommit when no more runners fit in memory.
+	var inflateErr defs.Error
+	if want > 0 {
+		var added int
+		added, inflateErr = this.engine.InflatePoolBy(int(want))
+		if added > 0 {
+			threads += int32(added)
+		}
+	}
+
+	this.threads.Store(threads)
+	this.available.Store(threads)
+	this.minAvailable.Store(threads)
+	this.startFailErr = nil
+	this.engineStarted.Store(true)
+	if !evaluatorOnly {
+		this.started.Store(true)
+	}
+
+	// The early return above means evaluatorOnly is true only when this call started the engine
+	var action string
+	switch {
+	case evaluatorOnly:
+		action = "Started js evaluator"
+	case !engineStarted:
+		action = "Started runner pool and js evaluator"
+	default:
+		action = "Started runner pool of js evaluator"
+	}
+
+	if threads < target {
+		logging.Infof("%v for %v below its target of %v runners. Runner pool has %v runners.", action, this.name, target,
+			threads)
+
+		if hasEvaluatorError(inflateErr) {
+			logging.Infof("Error while starting js evaluator for %v: %v", this.name, evaluatorErrorText(inflateErr))
+		}
+	} else {
+		logging.Infof("%v for %v. Runner pool has %v runners.", action, this.name, threads)
+	}
+
+	return nil
+}
+
+// Records a failed start, logs it and returns the error.
+func (this *evaluatorDesc) startFailed(reason interface{}) errors.Error {
+	this.startFailTime = time.Now()
+	this.startFailErr = errors.NewEvaluatorLoadingError(this.name, reason)
+	logging.Errorf("Unable to start jsevaluator for %v: %v", this.name, reason)
+	return this.startFailErr
+}
+
+// Grows the pool by a batch of runners.
+// When in strict overcommit mode, the number of runners added to the pool is limited to what memory allows.
+func (this *evaluatorDesc) grow() interface{} {
+	if !this.amending.CompareAndSwap(false, true) {
+		return nil
+	}
+	defer this.amending.Store(false)
+
+	// Back off after a failed growth: until _GROW_BACKOFF has passed, return the last failure without trying again.
+	// This avoids repeatedly trying to add runners before whatever made the growth fail has had time to recover.
+	if this.growFailErr != nil && time.Since(this.growFailTime) < _GROW_BACKOFF {
+		return this.growFailErr
+	}
+
+	threads := this.threads.Load()
+	want := growStep(threads)
+	if want <= 0 {
+		return nil
+	}
+
+	var added int
+	var reason interface{}
+	if mode := overcommitMode(); mode == _OVERCOMMIT_NEVER {
+		// Hold the lock shared by all engines while checking for free memory and creating the runners, so that
+		// another engine cannot spend the same commit headroom
+		commitLock.Lock()
+
+		n := runnersThatFit(mode, want)
+		if n == 0 {
+			reason = "not enough memory commit left to add runners (vm.overcommit_memory = 2)"
+			this.logGrowFailure(
+				fmt.Sprintf("Unable to add %v target runners to js evaluator for %v. Runner pool has %v runners.", want,
+					this.name, threads),
+				fmt.Sprintf("Error while adding runners to js evaluator for %v: %v", this.name, reason))
+		} else {
+			added, reason = this.inflateBy(n)
+		}
+
+		commitLock.Unlock()
+	} else {
+		added, reason = this.inflateBy(want)
+	}
+
+	if added > 0 {
+		this.growFailErr = nil
+		return nil
+	}
+
+	if reason != nil {
+		this.growFailTime = time.Now()
+		this.growFailErr = reason
+	}
+	return reason
+}
+
+func (this *evaluatorDesc) inflateBy(n int32) (int, interface{}) {
+	if n <= 0 {
+		return 0, nil
+	}
+
+	newThreads, inflateErr := this.engine.InflatePoolBy(int(n))
+
+	if newThreads > 0 {
+		totThreads := this.threads.Add(int32(newThreads))
+		this.available.Add(int32(newThreads))
+
+		// The new runners are free, so add them to minAvailable too, as if they had been in the pool all along.
+		this.minAvailable.Add(int32(newThreads))
+
+		logging.Infof("Added %v of %v target runners to js evaluator for %v. Runner pool now has %v runners.", newThreads,
+			n, this.name, totThreads)
+
+		if hasEvaluatorError(inflateErr) {
+			// some runners were added, so the growth still counts as a success
+			this.logGrowFailure(fmt.Sprintf("Error while adding runners to js evaluator for %v: %v", this.name,
+				evaluatorErrorText(inflateErr)))
+		}
+
+		return newThreads, nil
+	}
+
+	// No runners were added. Report it as a failure even if js-evaluator gave no error.
+	// javascript.Execute() uses the failure to fail a nested UDF call that holds most of the busy runners, which would otherwise
+	// wait for a free one until it times out.
+	errorText := evaluatorErrorText(inflateErr)
+	this.logGrowFailure(
+		fmt.Sprintf("Unable to add %v target runners to js evaluator for %v. Runner pool has %v runners.", n, this.name,
+			this.threads.Load()),
+		fmt.Sprintf("Error while adding runners to js evaluator for %v: %v", this.name, errorText))
+
+	return 0, errorText
+}
+
+// Logs a failure to grow the pool at most once a minute
+func (this *evaluatorDesc) logGrowFailure(lines ...string) {
+	now := time.Now().Unix()
+	last := this.lastNoRoom.Load()
+
+	if now-last >= 60 && this.lastNoRoom.CompareAndSwap(last, now) {
+		for _, line := range lines {
+			logging.Warnf("%s", line)
+		}
+	}
+}
+
+// Records the fewest free runners seen since the last shrink check
+func (this *evaluatorDesc) noteAvailable(available int32) {
+	for {
+		m := this.minAvailable.Load()
+		if available >= m || this.minAvailable.CompareAndSwap(m, available) {
+			return
+		}
+	}
+}
+
+// Removes runners the pool no longer needs, keeping twice its recent peak use and never going below its minimum
+// size. Under strict overcommit it removes them all at once to give the memory back. Otherwise it removes at most
+// _SHRINK_STEP per call, so the pool winds down gradually and a returning burst has fewer runners to regrow.
+func (this *evaluatorDesc) shrink() {
+	if !this.started.Load() {
+		return
+	}
+
+	if !this.amending.CompareAndSwap(false, true) {
+		return
+	}
+
+	defer func() {
+		this.amending.Store(false)
+
+		if e := recover(); e != nil {
+			logging.Errorf("Panic while shrinking the jsevaluator runner pool for %v: %v", this.name, e)
+		}
+	}()
+
+	mode := overcommitMode()
+	floor := int32(_START_RUNNERS)
+	if mode == _OVERCOMMIT_NEVER {
+		floor = _START_RUNNERS_COMMIT_LIMITED
+	}
+
+	threads := this.threads.Load()
+	available := this.available.Load()
+
+	// The shrink is based on the pool's peak use since the last check, or its current use if that is higher. so that
+	// a burst that has just started keeps its runners. The peak is then reset for the next check.
+	minAvail := min(this.minAvailable.Swap(available), available)
+	target := shrinkTarget(threads, minAvail, floor)
+
+	if threads <= target {
+		return
+	}
+
+	n := threads - target
+	if mode != _OVERCOMMIT_NEVER {
+		n = min(n, _SHRINK_STEP)
+	}
+
+	dropped, _ := this.engine.DeflatePoolBy(int(n))
+	if dropped <= 0 {
+		return
+	}
+
+	totThreads := this.threads.Add(-int32(dropped))
+	this.available.Add(-int32(dropped))
+
+	// The removed runners were free, so take them off minAvailable too, as if they had never been in the pool.
+	this.minAvailable.Add(-int32(dropped))
+
+	logging.Infof("Removed %v of %v target runners from js evaluator for %v. Runner pool now has %v runners.", dropped,
+		n, this.name, totThreads)
+}
+
+// Periodically shrinks pools that are mostly idle
+func shrinkPools() {
+	ticker := time.NewTicker(_SHRINK_INTERVAL)
+
+	defer func() {
+		ticker.Stop()
+
+		// cannot panic and die
+		if e := recover(); e != nil {
+			logging.Errorf("Panic in the jsevaluator runner pool shrinker: %v. Restarting.", e)
+			go shrinkPools()
+		}
+	}()
+
+	for range ticker.C {
+		external.shrink()
+		internal.shrink()
+
+		if tenants != nil {
+			// TODO TENANT: a tenant can be removed and its engine shut down while it is being shrunk here (or while a
+			// request grows its pool); js-evaluator then panics on its nil evaluator. shrink() recovers, but using a
+			// tenant should be made safe against its engine being shut down.
+			tenantsLock.RLock()
+			descs := make([]*evaluatorDesc, 0, len(tenants))
+			for _, desc := range tenants {
+				descs = append(descs, desc)
+			}
+			tenantsLock.RUnlock()
+			for _, desc := range descs {
+				desc.shrink()
+			}
+		}
+	}
+}
+
+func hasEvaluatorError(err defs.Error) bool {
+	return err.Err != nil || err.Details != nil
+}
+
+func evaluatorErrorText(err defs.Error) interface{} {
+	switch {
+	case err.Details != nil:
+		return err.Details
+	case err.Err != nil:
+		return fmt.Sprintf("%v %v", err.Message, err.Err)
+	default:
+		return "could not allocate threads, but no error received"
+	}
 }
 
 func manageTenant(bucket string) {
@@ -203,6 +562,10 @@ func manageTenant(bucket string) {
 	delete(tenants, bucket)
 	tenantsLock.Unlock()
 	if desc != nil {
+		// TODO TENANT: the tenant can still be in use while its engine is shut down, and Shutdown() sets js-evaluator's
+		// evaluator to nil. Shrinking, growing or filling the tenant's runner pool then panics, and its UDF executions,
+		// EXPLAIN FUNCTION and library loads fail. Using a tenant should be made safe against its engine being shut down,
+		// here or in js-evaluator.
 		desc.engine.Shutdown()
 		logging.Infof("Unloading jsevaluator tenant %v", bucket)
 	}
@@ -237,7 +600,7 @@ func getEvaluator(name functions.FunctionName) (*evaluatorDesc, errors.Error) {
 		return desc, nil
 	}
 	desc = &evaluatorDesc{}
-	desc.engine, desc.libStore, desc.evaluator, err = newEngine(tenant, _DEF_RUNNERS)
+	desc.engine, desc.libStore, err = newEngine(tenant)
 	if err.Err != nil {
 		tenantsLock.Unlock()
 		if err.Details != nil {
@@ -247,8 +610,7 @@ func getEvaluator(name functions.FunctionName) (*evaluatorDesc, errors.Error) {
 			return nil, errors.NewEvaluatorLoadingError(tenant, errorText.Error())
 		}
 	}
-	desc.threads = _DEF_RUNNERS
-	desc.available = desc.threads
+	desc.configured = true
 	desc.name = tenant
 	tenants[tenant] = desc
 	tenantsLock.Unlock()
@@ -285,8 +647,8 @@ func (this *javascript) FunctionStatements(name functions.FunctionName, body fun
 	} else {
 		evaluator = &internal
 	}
-	if evaluator.evaluator == nil {
-		return nil, errors.NewFunctionsDisabledError(evaluator.name)
+	if err := evaluator.start(true); err != nil {
+		return nil, err
 	}
 
 	var library string
@@ -363,8 +725,8 @@ func (this *javascript) Execute(name functions.FunctionName, body functions.Func
 	} else {
 		evaluator = &internal
 	}
-	if evaluator.evaluator == nil {
-		return nil, errors.NewFunctionsDisabledError(evaluator.name)
+	if err := evaluator.start(false); err != nil {
+		return nil, err
 	}
 
 	if funcBody.varNames != nil && len(values) != len(funcBody.varNames) {
@@ -383,46 +745,45 @@ func (this *javascript) Execute(name functions.FunctionName, body functions.Func
 		SideEffects: (modifiers & functions.READONLY) == 0,
 		Timeout:     uint32(timeout),
 	}
-	available := atomic.AddInt32(&(*evaluator).available, -1)
-	defer atomic.AddInt32(&(*evaluator).available, 1)
+
+	// Take a runner for this execution from the count of free runners, and give it back when the execution finishes.
+	// 'available' is then the number of runners still free. When it is negative, no runner was free for this execution:
+	// it waits in js-evaluator for one, and the value counts the executions waiting, this one included, as a negative
+	// number.
+	available := evaluator.available.Add(-1)
+	defer evaluator.available.Add(1)
+	evaluator.noteAvailable(available)
 	levels := context.IncRecursionCount(1)
 	defer context.IncRecursionCount(-1)
 	if levels > _MAX_LEVELS {
 		return nil, errors.NewFunctionExecutionNestedError(levels, funcName)
 	}
 
-	// inflate the pools if required
-	// beyond the maximum number of runners the function will have to wait for a runner to be free
-	// we keep track of the remaining runners, rather than the active to be sure that only one request
-	// at a time inflates the runner pool
+	// Grow the runner pool when few runners are free; available is the number of runners left free
+	// after this UDF execution took one. Growth is synchronous: this execution waits for it.
+	// Once the pool is at its maximum size, it is not grown and UDF executions wait in js-evaluator
+	// for a runner to be free.
 	var errorText interface{}
-	if available == _MIN_THREADS_THRESHOLD && evaluator.threads < _MAX_THREAD_COUNT {
-		if atomic.AddInt32(&(*evaluator).amending, 1) == 1 {
+	threads := evaluator.threads.Load()
 
-			newThreads, inflateErr := evaluator.engine.InflatePoolBy(_DEF_RUNNERS)
-			if newThreads > 0 {
-				totThreads := atomic.AddInt32(&(*evaluator).threads, int32(newThreads))
-				atomic.AddInt32(&(*evaluator).available, int32(newThreads))
-				logging.Infof("Adding %v runners to evaluator %v: actual increment %v to %v", _DEF_RUNNERS, evaluator.name,
-					newThreads, totThreads)
-			} else {
-
-				switch {
-				case inflateErr.Details != nil:
-					errorText = inflateErr.Details
-				case inflateErr.Err != nil:
-					errorText = fmt.Sprintf("%v %v", inflateErr.Message, inflateErr.Err)
-				default:
-					errorText = "could not allocate threads, but no error received"
-				}
-				logging.Infof("Adding %v runners to evaluator %v: error %v", _DEF_RUNNERS, evaluator.name, errorText)
-			}
-		}
-		atomic.AddInt32(&(*evaluator).amending, -1)
+	if available <= growThreshold(threads) && threads < _MAX_THREAD_COUNT {
+		errorText = evaluator.grow()
 	}
 
-	// avoid possible self stalls if the requested has a majority of the executing functions
-	if errorText != nil && levels > int((evaluator.threads-available)/2) {
+	// The pool could not grow. An execution that finds no runner free waits in js-evaluator until another execution
+	// finishes and frees one. Usually that is fine: the busy runners belong to other requests, which finish on their
+	// own, so the wait ends soon.
+	//
+	// A nested request is different. Each nesting level holds its runner while it waits for the level below, so the
+	// request's own outer levels cannot finish until this execution does; only runners held by other requests can come
+	// free for it. When the request itself holds most of the runners in use, it is mostly waiting on itself: few
+	// runners can become free for it, so it is likely to stall until it times out. That is the case worth failing
+	// early for.
+	//
+	// 'available' is the number of free runners left after this execution took one. When it is negative, there was no
+	// free runner for this execution, so it waits in js-evaluator for one. When it is zero or more, this execution got
+	// a runner and runs at once, so it cannot stall and is never failed here.
+	if errorText != nil && available < 0 && levels > int((evaluator.threads.Load()-available)/2) {
 		return nil, errors.NewEvaluatorInflatingError(evaluator.name, fmt.Errorf("%v", errorText))
 	}
 
@@ -458,18 +819,6 @@ func (this *javascript) Execute(name functions.FunctionName, body functions.Func
 		name.Key()))
 	context.Resume(true)
 
-	// deflate the pool if required
-	if evaluator.threads > _DEF_RUNNERS && evaluator.available >= _DEFLATE_THRESHOLD {
-		if atomic.AddInt32(&(*evaluator).amending, 1) == 1 {
-			newThreads, _ := evaluator.engine.DeflatePoolBy(_DEF_RUNNERS)
-			totThreads := atomic.AddInt32(&(*evaluator).threads, -int32(newThreads))
-			atomic.AddInt32(&(*evaluator).available, -int32(newThreads))
-			logging.Infof("Dropping %v runners from evaluator %v: actual decrement %v to %v", _DEF_RUNNERS, evaluator.name,
-				newThreads, totThreads)
-		}
-		atomic.AddInt32(&(*evaluator).amending, -1)
-	}
-
 	// TODO TENANT
 	context.RecordJsCU(time.Millisecond, 10*1024)
 	switch {
@@ -496,13 +845,13 @@ func NewJavascriptBodyWithDetails(library, object, prefix, libName, text string)
 	enabled := false
 
 	if text == "" {
-		enabled = external.evaluator != nil
+		enabled = external.configured
 		evalName = external.name
 	} else if tenant.IsServerless() {
 		enabled = tenants != nil
 		evalName = "tenant evaluator"
 	} else {
-		enabled = internal.evaluator != nil
+		enabled = internal.configured
 		evalName = internal.name
 	}
 	if !enabled {
