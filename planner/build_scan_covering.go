@@ -1151,10 +1151,8 @@ func hasIntersectSpans(spans SargSpans) bool {
 	case *IntersectSpans:
 		return true
 	case *UnionSpans:
-		for _, s := range spans.spans {
-			if hasIntersectSpans(s) {
-				return true
-			}
+		if slices.ContainsFunc(spans.spans, hasIntersectSpans) {
+			return true
 		}
 	}
 	return false

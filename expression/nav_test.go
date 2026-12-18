@@ -91,11 +91,9 @@ func evalConcurrently(t *testing.T, expr expression.Expression, item value.Value
 	t.Helper()
 	errs := make(chan error, goroutines)
 	var wg sync.WaitGroup
-	for g := 0; g < goroutines; g++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for i := 0; i < loops; i++ {
+	for range goroutines {
+		wg.Go(func() {
+			for range loops {
 				got, err := expr.Evaluate(item, nil)
 				if err == nil && (got.Type() == value.MISSING ||
 					value.NewValue([]byte(want)).Collate(got) != 0) {
@@ -106,7 +104,7 @@ func evalConcurrently(t *testing.T, expr expression.Expression, item value.Value
 					return
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)
@@ -184,7 +182,7 @@ func TestFieldComputedCaseInsensitiveExactMatch(t *testing.T) {
 		{expr: "d.`name`i", want: `2`},   // literal form: same rule
 	} {
 		e := parseExpr(t, c.expr)
-		for i := 0; i < 50; i++ { // map order is random, so repeat
+		for range 50 { // map order is random, so repeat
 			got, err := e.Evaluate(item, nil)
 			if err != nil {
 				t.Fatalf("%s: %v", c.expr, err)

@@ -43,7 +43,7 @@ func TestIdentifierCaseInsensitiveExactMatch(t *testing.T) {
 		{expr: "`Name`i", want: `1`}, // "Name" exists exactly
 	} {
 		e := parseExpr(t, c.expr)
-		for i := 0; i < 50; i++ { // map order is random, so repeat
+		for range 50 { // map order is random, so repeat
 			got, err := e.Evaluate(item, nil)
 			if err != nil {
 				t.Fatalf("%s: %v", c.expr, err)
@@ -68,7 +68,7 @@ func TestIdentifierScopes(t *testing.T) {
 		{"`d`i", `"outer-exact"`}, // exact match in the outer scope beats "D" in the inner one
 	} {
 		e := parseExpr(t, c.expr)
-		for i := 0; i < 50; i++ { // map order is random, so repeat
+		for range 50 { // map order is random, so repeat
 			got, err := e.Evaluate(item, nil)
 			if err != nil {
 				t.Fatalf("%s: %v", c.expr, err)
