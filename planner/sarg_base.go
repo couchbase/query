@@ -170,6 +170,38 @@ func (this *sarg) getSelec(pred expression.Expression) float64 {
 		return OPT_SELEC_NOT_AVAIL
 	}
 
+	if sel, ok := this.getFilterSelec(pred); ok {
+		return sel
+	}
+
+	var array bool
+	switch pred.(type) {
+	case *expression.Any, *expression.AnyEvery, *expression.Every:
+		array = true
+	}
+
+	// if this is a subterm of an OR, it won't be in filters
+	var keyspaces map[string]string
+	var err error
+	if this.isJoin {
+		keyspaces, err = expression.CountKeySpaces(pred, this.keyspaceNames)
+		if err != nil {
+			return OPT_SELEC_NOT_AVAIL
+		}
+	} else {
+		keyspaces = make(map[string]string, 1)
+		keyspaces[this.baseKeyspace.Name()] = this.baseKeyspace.Keyspace()
+	}
+	sel, arrSel := optExprSelec(keyspaces, pred, this.advisorValidate, this.context)
+
+	if array {
+		return arrSel
+	}
+	return sel
+}
+
+// the selectivity of the filter that is equivalent to pred, if there is one
+func (this *sarg) getFilterSelec(pred expression.Expression) (float64, bool) {
 	var array bool
 	switch pred.(type) {
 	case *expression.Any, *expression.AnyEvery, *expression.Every:
@@ -193,30 +225,12 @@ func (this *sarg) getSelec(pred expression.Expression) float64 {
 		}
 		if pred.EquivalentTo(fl.FltrExpr()) {
 			if array {
-				return fl.ArraySelec()
+				return fl.ArraySelec(), true
 			}
-			return fl.Selec()
+			return fl.Selec(), true
 		}
 	}
-
-	// if this is a subterm of an OR, it won't be in filters
-	var keyspaces map[string]string
-	var err error
-	if this.isJoin {
-		keyspaces, err = expression.CountKeySpaces(pred, this.keyspaceNames)
-		if err != nil {
-			return OPT_SELEC_NOT_AVAIL
-		}
-	} else {
-		keyspaces = make(map[string]string, 1)
-		keyspaces[this.baseKeyspace.Name()] = this.baseKeyspace.Keyspace()
-	}
-	sel, arrSel := optExprSelec(keyspaces, pred, this.advisorValidate, this.context)
-
-	if array {
-		return arrSel
-	}
-	return sel
+	return OPT_SELEC_NOT_AVAIL, false
 }
 
 // Arithmetic

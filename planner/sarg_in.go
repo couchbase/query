@@ -36,6 +36,7 @@ func (this *sarg) VisitIn(pred *expression.In) (any, error) {
 
 	var array expression.Expressions
 
+	origPred := pred
 	replaced, err := this.context.ReplaceParameters(pred, false)
 	if err != nil {
 		return nil, err
@@ -48,7 +49,16 @@ func (this *sarg) VisitIn(pred *expression.In) (any, error) {
 	defSelec := OPT_SELEC_NOT_AVAIL
 	var keyspaces map[string]string
 	if this.doSelec {
-		selec = this.getSelec(pred)
+		// MB-76392: find the IN filter by the predicate as written: with its parameters
+		// replaced, it is no longer equivalent to the filter, and its selectivity computed
+		// anew finds no histogram on an UNNEST variable (see below) and is near zero
+		var ok bool
+		if origPred != pred {
+			selec, ok = this.getFilterSelec(origPred)
+		}
+		if !ok {
+			selec = this.getSelec(pred)
+		}
 		defSelec = optDefInSelec(this.baseKeyspace.Keyspace(), this.baseKeyspace.Name(),
 			this.key, this.advisorValidate)
 		if !this.isJoin {
@@ -56,6 +66,13 @@ func (this *sarg) VisitIn(pred *expression.In) (any, error) {
 			keyspaces[this.baseKeyspace.Name()] = this.baseKeyspace.Keyspace()
 		}
 	}
+
+	// MB-76392: the selectivity of a span generated below may not be available when
+	// the IN filter's own selectivity is, e.g. for an IN filter on an UNNEST variable
+	// (its selectivity comes from the array index key of the UNNEST expression, see
+	// getUnnestPredSelec(), while a new expression on the UNNEST variable finds no
+	// histogram); fall back to the IN filter's selectivity in that case
+	inSelec := selec
 
 	first := pred.First()
 	second := pred.Second()
@@ -87,6 +104,11 @@ func (this *sarg) VisitIn(pred *expression.In) (any, error) {
 					}
 				}
 				selec, _ = optExprSelec(keyspaces, exprAnd, this.advisorValidate, this.context)
+				if selec <= 0.0 && inSelec > 0.0 {
+					// the range may include values not in the IN-list, so this
+					// underestimates; it keeps the index costable
+					selec = inSelec
+				}
 			}
 			range2 := plan.NewRange2(minVal, maxVal, datastore.BOTH, selec, OPT_SELEC_NOT_AVAIL, 0)
 			span := plan.NewSpan2(nil, plan.Ranges2{range2}, false)
@@ -113,6 +135,9 @@ func (this *sarg) VisitIn(pred *expression.In) (any, error) {
 				arrayKey = second
 				if this.doSelec {
 					selec = defSelec
+					if selec <= 0.0 && inSelec > 0.0 {
+						selec = inSelec
+					}
 				}
 			}
 		} else {
@@ -148,7 +173,9 @@ func (this *sarg) VisitIn(pred *expression.In) (any, error) {
 		return _EMPTY_SPANS, nil
 	}
 
-	spans := make(plan.Spans2, 0, len(array))
+	// collect the elements that generate spans first, so that the selectivity
+	// of the IN filter can be divided among them
+	statics := make(expression.Expressions, 0, len(array))
 	for _, elem := range array {
 		static := this.getSarg(elem)
 		if static == nil {
@@ -160,6 +187,20 @@ func (this *sarg) VisitIn(pred *expression.In) (any, error) {
 			continue
 		}
 
+		statics = append(statics, static)
+	}
+
+	if len(statics) == 0 {
+		return _EMPTY_SPANS, nil
+	}
+
+	// MB-76392: when an element's own selectivity is not available, give it an equal
+	// share of the IN filter's selectivity (the selectivities of an IN-list's spans
+	// are summed when costing the index). If only some elements have their own
+	// selectivity (from a histogram), the sum mixes the two sources; it is an
+	// estimate either way
+	spans := make(plan.Spans2, 0, len(statics))
+	for _, static := range statics {
 		selec = OPT_SELEC_NOT_AVAIL
 		if this.doSelec {
 			newExpr := expression.NewEq(first, static)
@@ -171,6 +212,9 @@ func (this *sarg) VisitIn(pred *expression.In) (any, error) {
 				}
 			}
 			selec, _ = optExprSelec(keyspaces, newExpr, this.advisorValidate, this.context)
+			if selec <= 0.0 && inSelec > 0.0 {
+				selec = inSelec / float64(len(statics))
+			}
 		}
 		range2 := plan.NewRange2(static, static, datastore.BOTH, selec, OPT_SELEC_NOT_AVAIL, 0)
 		range2.SetFlag(plan.RANGE_FROM_IN_EXPR)
@@ -178,10 +222,6 @@ func (this *sarg) VisitIn(pred *expression.In) (any, error) {
 		// to use covering index scan (static != nil, which is checked above)
 		span := plan.NewSpan2(nil, plan.Ranges2{range2}, true)
 		spans = append(spans, span)
-	}
-
-	if len(spans) == 0 {
-		return _EMPTY_SPANS, nil
 	}
 
 	return NewTermSpans(spans...), nil

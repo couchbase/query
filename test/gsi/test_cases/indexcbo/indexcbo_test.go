@@ -31,6 +31,8 @@ func TestIndexCBO(t *testing.T) {
 
 	runStmt(qc, "CREATE INDEX iorix1 ON orders (c1, c2, c3) WHERE test_id = \"indexCBO\"")
 	runStmt(qc, "CREATE INDEX iorix2 ON orders (c1, c2, c4, c6) WHERE test_id = \"indexCBO\"")
+	runStmt(qc, "CREATE INDEX iorix3 ON orders (ALL ARRAY v.sku FOR v IN items END) WHERE test_id = \"indexCBO\"")
+	runStmt(qc, "CREATE INDEX iorix4 ON orders (c5) WHERE test_id = \"indexCBO\"")
 	runStmt(qc, "CREATE INDEX p_productId ON product(productId) WHERE test_id = \"indexCBO\"")
 	runStmt(qc, "CREATE INDEX p_productId_reviews ON product(productId, DISTINCT reviewList) WHERE test_id = \"indexCBO\"")
 
@@ -43,6 +45,8 @@ func TestIndexCBO(t *testing.T) {
 
 	runMatch("case_union_scan.json", false, true, qc, t)
 
+	runMatch("case_unnest_in.json", false, true, qc, t)
+
 	// DELETE optimizer statistics
 	runStmt(qc, "UPDATE STATISTICS FOR product DELETE ALL")
 	runStmt(qc, "UPDATE STATISTICS FOR orders DELETE ALL")
@@ -51,6 +55,8 @@ func TestIndexCBO(t *testing.T) {
 	runStmt(qc, "DROP INDEX product.p_productId_reviews")
 	runStmt(qc, "DROP INDEX orders.iorix1")
 	runStmt(qc, "DROP INDEX orders.iorix2")
+	runStmt(qc, "DROP INDEX orders.iorix3")
+	runStmt(qc, "DROP INDEX orders.iorix4")
 
 	runStmt(qc, "create primary index on product ")
 	runStmt(qc, "create primary index on purchase")

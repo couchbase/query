@@ -16,7 +16,7 @@
     ]
     },
     {
-        "statements":"UPDATE STATISTICS FOR orders INDEX(iorix1, iorix2)",
+        "statements":"UPDATE STATISTICS FOR orders INDEX(iorix1, iorix2, iorix3)",
         "results": [
     ]
     },
