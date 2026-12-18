@@ -1,0 +1,130 @@
+[
+    {
+        "testcase": "MB-76392, part 1, IN-list on a field of an UNNEST variable, array index is costed",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true,
+                    "cost": true,
+                    "cardinality": true
+                }
+            ],
+            "statement": "SELECT true AS present, p.cost IS NOT MISSING AS cost, p.cardinality IS NOT MISSING AS cardinality FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix3' AND v.optimizer_estimates.cost IS NOT MISSING END"
+        },
+        "queryParams": {"use_cbo": true},
+        "statements": "SELECT META(o).id AS id FROM orders AS o USE INDEX (iorix3) UNNEST o.items AS a WHERE o.test_id = \"indexCBO\" AND a.sku IN [\"s1\", \"s4\"] ORDER BY id",
+        "results": [
+            {
+                "id": "idxcbo101"
+            },
+            {
+                "id": "idxcbo103"
+            },
+            {
+                "id": "idxcbo104"
+            },
+            {
+                "id": "idxcbo106"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76392, part 2, one-element IN-list parameter on a field of an UNNEST variable, array index is costed",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true,
+                    "cost": true,
+                    "cardinality": true
+                }
+            ],
+            "statement": "SELECT true AS present, p.cost IS NOT MISSING AS cost, p.cardinality IS NOT MISSING AS cardinality FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix3' AND v.optimizer_estimates.cost IS NOT MISSING END"
+        },
+        "queryParams": {"use_cbo": true},
+        "namedArgs": {"skus": ["s1"]},
+        "statements": "SELECT META(o).id AS id FROM orders AS o USE INDEX (iorix3) UNNEST o.items AS a WHERE o.test_id = \"indexCBO\" AND a.sku IN $skus ORDER BY id",
+        "results": [
+            {
+                "id": "idxcbo101"
+            },
+            {
+                "id": "idxcbo106"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76392, part 3, IN-list on a field with no histogram, index is not costed",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix4' AND v.optimizer_estimates IS MISSING END"
+        },
+        "queryParams": {"use_cbo": true},
+        "statements": "SELECT META(o).id AS id FROM orders AS o USE INDEX (iorix4) WHERE o.test_id = \"indexCBO\" AND o.c5 IN [\"xdbc\", \"zxyy\"] ORDER BY id",
+        "results": [
+            {
+                "id": "idxcbo004"
+            },
+            {
+                "id": "idxcbo006"
+            },
+            {
+                "id": "idxcbo007"
+            },
+            {
+                "id": "idxcbo016"
+            },
+            {
+                "id": "idxcbo018"
+            },
+            {
+                "id": "idxcbo019"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76392, part 4, IN-list parameter on a field with no histogram, index is not costed",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix4' AND v.optimizer_estimates IS MISSING END"
+        },
+        "queryParams": {"use_cbo": true},
+        "namedArgs": {"c5s": ["xdbc", "zxyy"]},
+        "statements": "SELECT META(o).id AS id FROM orders AS o USE INDEX (iorix4) WHERE o.test_id = \"indexCBO\" AND o.c5 IN $c5s ORDER BY id",
+        "results": [
+            {
+                "id": "idxcbo004"
+            },
+            {
+                "id": "idxcbo006"
+            },
+            {
+                "id": "idxcbo007"
+            },
+            {
+                "id": "idxcbo016"
+            },
+            {
+                "id": "idxcbo018"
+            },
+            {
+                "id": "idxcbo019"
+            }
+        ]
+    }
+]
