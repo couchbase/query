@@ -32,7 +32,7 @@ func TestSargInFilterSelec(t *testing.T) {
 
 	a := expression.NewField(expression.NewIdentifier("t"), expression.NewFieldName("a", false))
 	keyspaceNames := map[string]string{"t": "t"}
-	list := func(vals ...interface{}) expression.Expression {
+	list := func(vals ...any) expression.Expression {
 		exprs := make(expression.Expressions, len(vals))
 		for i, v := range vals {
 			exprs[i] = expression.NewConstant(v)
@@ -47,9 +47,9 @@ func TestSargInFilterSelec(t *testing.T) {
 		n    int
 	}{
 		{"one-element parameter", expression.NewIn(a, algebra.NewNamedParameter("p")),
-			map[string]value.Value{"p": value.NewValue([]interface{}{"x"})}, 1},
+			map[string]value.Value{"p": value.NewValue([]any{"x"})}, 1},
 		{"two-element parameter", expression.NewIn(a, algebra.NewNamedParameter("p")),
-			map[string]value.Value{"p": value.NewValue([]interface{}{"x", "y"})}, 2},
+			map[string]value.Value{"p": value.NewValue([]any{"x", "y"})}, 2},
 		{"constant list", expression.NewIn(a, list("x", "y")), nil, 2},
 	}
 

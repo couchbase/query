@@ -15,6 +15,8 @@
 # build cache. Run it now and then:
 #   -fixdiff  list the files go fix would rewrite (go fix -diff), source untouched
 #   -fix      apply the rewrites (go fix)
+#   go fix sees only the files of the build its tags select, so with -tags enterprise this
+#   repo is fixed twice, with and without enterprise, to reach the !enterprise files too.
 #   All analyzers run by default. Set GOFIXFLAGS to select some, e.g.
 #     GOFIXFLAGS="-any -rangeint" ./build.sh -fix -tags enterprise    (apply only these)
 #     GOFIXFLAGS="-inline=false" ./build.sh -fix -tags enterprise     (apply all but these)
@@ -127,6 +129,7 @@ if [[ $coverflag != 0 ]]; then
   # via GOFLAGS so that go vet (which rejects -cover) ignores it
   export GOFLAGS="$GOFLAGS -cover"
 fi
+baseargs=$args # without -tags, for go fix's Community pass
 [[ -n $tags ]] && args="$args -tags $tags"
 
 set -- $args
@@ -897,24 +900,41 @@ then
   if [[ $enterprise == 1 ]]; then
     gofixdirs=". ../query-ee"
   fi
+  # go fix only sees the files of the build its tags select: in an Enterprise build, run it
+  # on this repo a second time with the Community tags, or the !enterprise files are skipped
+  ceargs=
+  if [[ $enterprise == 1 ]]; then
+    cetags=",$tags,"
+    cetags=${cetags//,enterprise,/,}
+    cetags=${cetags#,}
+    cetags=${cetags%,}
+    ceargs="$baseargs${cetags:+ -tags $cetags}"
+  fi
   gofixpending=0
+  gofixfiles=
   for d in $gofixdirs; do
-    echo "(cd $d; go fix $gofixdiff $* $GOFIXFLAGS $GOFIXSKIP ./...)  # can take minutes on a cold build cache"
-    out=$(cd $d && go fix $gofixdiff $* $GOFIXFLAGS $GOFIXSKIP ./... 2>&1)
-    rc=$?
-    # go fix -diff exits 1 when it has a diff to show; only a failure without one is an error
-    if [[ $rc -ne 0 && ( -z "$gofixdiff" || "$out" != *"+++ "* ) ]]; then
-      echo "$out"
-      exit 1
-    fi
-    if [[ -n "$gofixdiff" && "$out" == *"+++ "* ]]; then
-      # file names only; the full diff is go fix -diff's to show
-      echo "$out" | sed -n 's/^+++ \(.*\) (new)$/  \1/p'
-      gofixpending=1
-    elif [[ -n "$out" ]]; then
-      echo "$out"
-    fi
+    passes=("$*")
+    [[ $enterprise == 1 && $d == . ]] && passes+=("$ceargs")
+    for p in "${passes[@]}"; do
+      echo "(cd $d; go fix $gofixdiff $p $GOFIXFLAGS $GOFIXSKIP ./...)  # can take minutes on a cold build cache"
+      out=$(cd $d && go fix $gofixdiff $p $GOFIXFLAGS $GOFIXSKIP ./... 2>&1)
+      rc=$?
+      # go fix -diff exits 1 when it has a diff to show; only a failure without one is an error
+      if [[ $rc -ne 0 && ( -z "$gofixdiff" || "$out" != *"+++ "* ) ]]; then
+        echo "$out"
+        exit 1
+      fi
+      if [[ -n "$gofixdiff" && "$out" == *"+++ "* ]]; then
+        # file names only; the full diff is go fix -diff's to show
+        gofixfiles="$gofixfiles"$'\n'"$(echo "$out" | sed -n 's/^+++ \(.*\) (new)$/  \1/p')"
+        gofixpending=1
+      elif [[ -n "$out" ]]; then
+        echo "$out"
+      fi
+    done
   done
+  # a file in both editions is listed by both passes
+  [[ -n "$gofixfiles" ]] && echo "$gofixfiles" | grep -v '^$' | sort -u
   if [[ $gofixpending != 0 ]]; then
     # the arguments as typed, with -fixdiff as -fix and without -u, so that the rewrites
     # applied are the ones listed and not those of freshly updated dependencies
