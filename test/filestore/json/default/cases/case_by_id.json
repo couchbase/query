@@ -78,6 +78,7 @@
                 }
             ]
         },
+        "statementType": "SELECT",
         "text": "SELECT * FROM default:game WHERE META(game).id = \"damien\" ORDER BY id"
         }
     ]
@@ -153,6 +154,7 @@
                 }
             ]
             },
+        "statementType": "SELECT",
         "text": "SELECT * FROM default:game WHERE META(game).id = \"damien\" OR name = \"foo\" ORDER BY id"
         }
     ]
@@ -216,6 +218,7 @@
                 }
             ]
         },
+        "statementType": "SELECT",
         "text": "SELECT * FROM default:game WHERE ANY id IN [\"damien\", \"dustin\", \"junyi\"]  satisfies META(game).id = id END ORDER BY id"
         }
     ]
@@ -293,6 +296,7 @@
                 }
             ]
             },
+            "statementType": "SELECT",
             "text": "SELECT META(game).id FROM default:game WHERE ANY id IN [\"damien\", \"dustin\", \"does_not_exist\"] satisfies META(game).id = id or id IS NOT NULL END ORDER BY id"
         }
     ]
@@ -363,6 +367,7 @@
                 }
             ]
         },
+        "statementType": "SELECT",
         "text": "SELECT COUNT(*) as c FROM default:game"
         }
     ]   
@@ -460,6 +465,7 @@
                 }
             ]
             },
+        "statementType": "SELECT",
         "text": "SELECT COUNT(*), MIN(score) as sc FROM default:game ORDER BY MIN(score)"
         }
     ]
@@ -542,6 +548,7 @@
                 }
             ]
         },
+        "statementType": "SELECT",
         "text": "SELECT COUNT(*) as c FROM default:game WHERE score > 5"
         }
     ]

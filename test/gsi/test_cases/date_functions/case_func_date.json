@@ -94,6 +94,7 @@
             }
           ]
         },
+        "statementType": "SELECT",
         "text": "select CLOCK_STR(\"2006-01-02\")"
       }
     ]
