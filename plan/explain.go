@@ -19,13 +19,15 @@ type Explain struct {
 	qp         *QueryPlan
 	text       string
 	optimHints *algebra.OptimHints
+	stmtType   string // type of the statement being explained
 }
 
-func NewExplain(qp *QueryPlan, text string, optimHints *algebra.OptimHints) *Explain {
+func NewExplain(qp *QueryPlan, text string, optimHints *algebra.OptimHints, stmtType string) *Explain {
 	return &Explain{
 		qp:         qp,
 		text:       text,
 		optimHints: optimHints,
+		stmtType:   stmtType,
 	}
 }
 
@@ -56,6 +58,9 @@ func (this *Explain) MarshalBase(f func(map[string]interface{})) map[string]inte
 		if op.Cardinality() > 0.0 {
 			r["cardinality"] = op.Cardinality()
 		}
+	}
+	if this.stmtType != "" {
+		r["statementType"] = this.stmtType
 	}
 	r["plan"] = op
 	if this.optimHints != nil {
@@ -91,6 +96,7 @@ func (this *Explain) UnmarshalJSON(body []byte) error {
 	var _unmarshalled struct {
 		Op          json.RawMessage `json:"plan"`
 		Text        string          `json:"text"`
+		StmtType    string          `json:"statementType"`
 		Cost        float64         `json:"cost"`
 		Cardinality float64         `json:"cardinality"`
 		OptimHints  json.RawMessage `json:"optimizer_hints"`
@@ -112,6 +118,7 @@ func (this *Explain) UnmarshalJSON(body []byte) error {
 	}
 
 	this.text = _unmarshalled.Text
+	this.stmtType = _unmarshalled.StmtType
 
 	err = json.Unmarshal(_unmarshalled.Op, &op_type)
 	if err != nil {

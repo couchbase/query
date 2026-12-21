@@ -1,0 +1,84 @@
+[
+    {
+        "description": "MB-76409: EXPLAIN reports the type of the statement being explained",
+        "statements": "EXPLAIN SELECT * FROM default:orders",
+        "accept": ["statementType"],
+        "results": [
+            {
+                "statementType": "SELECT"
+            }
+        ]
+    },
+    {
+        "statements": "EXPLAIN INSERT INTO default:orders (KEY, VALUE) VALUES (\"mb76409\", {\"a\": 1})",
+        "accept": ["statementType"],
+        "results": [
+            {
+                "statementType": "INSERT"
+            }
+        ]
+    },
+    {
+        "statements": "EXPLAIN UPSERT INTO default:orders (KEY, VALUE) VALUES (\"mb76409\", {\"a\": 1})",
+        "accept": ["statementType"],
+        "results": [
+            {
+                "statementType": "UPSERT"
+            }
+        ]
+    },
+    {
+        "statements": "EXPLAIN UPDATE default:orders SET a = 1 WHERE id = \"mb76409\"",
+        "accept": ["statementType"],
+        "results": [
+            {
+                "statementType": "UPDATE"
+            }
+        ]
+    },
+    {
+        "statements": "EXPLAIN DELETE FROM default:orders WHERE id = \"mb76409\"",
+        "accept": ["statementType"],
+        "results": [
+            {
+                "statementType": "DELETE"
+            }
+        ]
+    },
+    {
+        "statements": "EXPLAIN MERGE INTO default:orders AS o USING [{\"id\": \"mb76409\"}] AS s ON KEY s.id WHEN MATCHED THEN UPDATE SET o.a = 1",
+        "accept": ["statementType"],
+        "results": [
+            {
+                "statementType": "MERGE"
+            }
+        ]
+    },
+    {
+        "statements": "EXPLAIN INFER default:orders",
+        "accept": ["statementType"],
+        "results": [
+            {
+                "statementType": "INFER"
+            }
+        ]
+    },
+    {
+        "statements": "EXPLAIN CREATE INDEX ix_mb76409 ON default:orders(a)",
+        "accept": ["statementType"],
+        "results": [
+            {
+                "statementType": "CREATE_INDEX"
+            }
+        ]
+    },
+    {
+        "statements": "EXPLAIN BEGIN WORK",
+        "accept": ["statementType"],
+        "results": [
+            {
+                "statementType": "START_TRANSACTION"
+            }
+        ]
+    }
+]
