@@ -86,6 +86,7 @@
                 }
             ]
 	},
+	"statementType": "SELECT",
 	"text": "SELECT dimensions FROM default:catalog ORDER BY dimensions.length, dimensions.width ASC LIMIT 1 OFFSET 1"
         }
       ]
@@ -168,6 +169,7 @@
                 }
             ]
 	  },
+	  "statementType": "SELECT",
 	  "text": "SELECT personal_details.first_name AS first_name, personal_details.state, personal_details.age AS age FROM default:user_profile AS u ORDER BY age, first_name DESC LIMIT 3"
           }
         ]

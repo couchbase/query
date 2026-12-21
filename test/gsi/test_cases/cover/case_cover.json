@@ -67,6 +67,7 @@
                     }
                 ]
             },
+            "statementType": "SELECT",
             "text": "SELECT f2, f3 FROM shellTest WHERE f1=5"
         }
     ]
@@ -136,6 +137,7 @@
                     }
                 ]
             },
+            "statementType": "SELECT",
             "text": "SELECT f2, f3 FROM shellTest f2 WHERE f1=5"
         }
     ]
@@ -196,6 +198,7 @@
                     }
                 ]
             },
+            "statementType": "SELECT",
             "text": "SELECT f2, f3 FROM shellTest f1 WHERE f2=5"
         }
     ]
@@ -266,6 +269,7 @@
                     }
                 ]
             },
+            "statementType": "SELECT",
             "text": "SELECT f2, f1 FROM shellTest WHERE f1=5"
         }
     ]
@@ -344,6 +348,7 @@
                     }
                 ]
             },
+            "statementType": "SELECT",
             "text": "SELECT d1.k0,d1.k1,d2.k3 FROM shellTest d1 JOIN shellTest d2 ON KEYS d1.k1 WHERE d1.k0=1"
         }
     ]
@@ -409,6 +414,7 @@
                     }
                 ]
             },
+            "statementType": "SELECT",
             "text": "select d.x from shellTest d where x IN (select raw b.x from shellTest b where b.x IN (select raw d.x from shellTest c use keys[\"kk02\"]))"
         }
     ]
@@ -500,6 +506,7 @@
                     }
                 ]
             },
+            "statementType": "SELECT",
             "text": "SELECT d1.k0,d1.k1,d2.k3 FROM shellTest d1 UNNEST d1.a d2 WHERE d1.k0=1"
         }
     ]
@@ -590,6 +597,7 @@
                     }
                 ]
             },
+            "statementType": "SELECT",
             "text": "SELECT d1.k0,d1.k1,d2.k3 FROM shellTest d1 UNNEST d1.k1 d2 WHERE d1.k0=1"
         }
     ]
@@ -667,6 +675,7 @@
                     }
                 ]
             },
+            "statementType": "SELECT",
             "text": "SELECT meta(b1).id b1id, meta(b2).id b2id FROM shellTest b1 JOIN shellTest b2 ON KEY b2.docid FOR b1 WHERE meta(b1).id > ''"
         }
     ]
@@ -751,6 +760,7 @@
                     }
                 ]
             },
+            "statementType": "SELECT",
             "text": "select email,VMs[0].RAM from shellTest where email LIKE '%@%.%' and VMs[0].RAM > 5 and join_day > 10"
         }
     ]
@@ -826,6 +836,7 @@
                     }
                 ]
             },
+            "statementType": "SELECT",
             "text": "SELECT store.main.status FROM shellTest store LEFT JOIN shellTest item ON KEY item.main.owner FOR store WHERE store.main.status = \"OPEN\""
         }
     ]
@@ -907,6 +918,7 @@
                     }
                 ]
             },
+            "statementType": "SELECT",
             "text": "SELECT f2 AS o FROM shellTest WHERE f1 = 10 ORDER BY o + 1"
         }
     ]
