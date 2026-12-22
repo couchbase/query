@@ -218,28 +218,36 @@ func (this *Advisor) Indexable() bool {
 }
 
 func (this *Advisor) Privileges() *auth.Privileges {
-	// For session management user must have priviledge to
-	// access system keyspaces.
-	// Priviledges for underlying statements are checked at
-	// the time of the ADVISE statement
-	// For serverless we allow users to advise on their own bucket
-	// without any restrictions
+	// Managing a session needs the privilege to read system keyspaces, except on serverless, where users may
+	// advise on their own bucket without restrictions. The privileges for the statements to advise are checked
+	// when ADVISE runs them. The argument's own privileges, such as those of CURL() or NEXTVAL, are always needed.
 	privs := auth.NewPrivileges()
 	if !tenant.IsServerless() && this.isSession() {
 		privs.Add("", auth.PRIV_SYSTEM_READ, auth.PRIV_PROPS_NONE)
 	}
+	privs.AddAll(this.Operand().Privileges())
 	return privs
 }
 
+// isSession reports whether the call may manage a session, i.e. whether the argument may be an object with an
+// "action" field. An argument that is not known until run time (a parameter, a LET variable, a function of them,
+// ...) counts as a session unless it is a subquery or an array constructor, which always give an array. Its
+// declared type is not enough: BASE64_DECODE(), for one, declares STRING but can return an object.
 func (this *Advisor) isSession() bool {
-	arg := this.operands[0].Value()
-	if arg != nil && arg.Type() == value.OBJECT {
-		actual := arg.Actual().(map[string]interface{})
-		if _, ok := actual["action"]; ok {
-			return true
+	op := this.Operand()
+	if arg := op.Value(); arg != nil {
+		if arg.Type() != value.OBJECT {
+			return false
 		}
+		_, ok := arg.Actual().(map[string]interface{})["action"]
+		return ok
 	}
-	return false
+
+	switch op.(type) {
+	case Subquery, *ArrayConstruct:
+		return false
+	}
+	return true
 }
 
 func (this *Advisor) scheduleTask(sessionName string, duration time.Duration, context Context, settings map[string]interface{},
