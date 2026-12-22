@@ -96,6 +96,15 @@ func (this *Advisor) Evaluate(item value.Value, context Context) (value.Value, e
 		actual := arg.Actual().(map[string]any)
 		vali, ok := actual["action"]
 		if ok {
+			val := strings.ToLower(value.NewValue(vali).ToString())
+
+			// MB-76449: start changes the settings of every query node, and stop, abort and purge
+			// delete from system:tasks_cache. The check is made here, at run time, because the
+			// action object can come from a parameter or a variable.
+			if context.Readonly() && (val == "start" || val == "stop" || val == "abort" || val == "purge") {
+				return nil, errors.NewServiceErrorReadonly()
+			}
+
 			newContext := context
 			if tenant.IsServerless() && !context.IsAdmin() {
 				ctx, err := context.AdminContext()
@@ -104,7 +113,6 @@ func (this *Advisor) Evaluate(item value.Value, context Context) (value.Value, e
 				}
 				newContext = ctx.(Context)
 			}
-			val := strings.ToLower(value.NewValue(vali).ToString())
 			if val == "start" {
 				sessionName, err := util.UUIDV4()
 				if err != nil {

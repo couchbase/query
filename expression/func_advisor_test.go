@@ -12,6 +12,9 @@
 //   - queryContext() and analyzeWorkload() must pass tenant-controlled input
 //     (query_context, profile) as named parameters, never concatenate it into
 //     the statement text.
+//
+// and on session actions in read-only requests (MB-76449): start, stop, abort
+// and purge must fail, while get and list still work.
 
 package expression
 
@@ -19,6 +22,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/couchbase/query/errors"
 	"github.com/couchbase/query/util"
 	"github.com/couchbase/query/value"
 )
@@ -173,5 +177,141 @@ func TestAdvisorAnalyzeWorkloadParameterizesProfile(t *testing.T) {
 	}
 	if _, ok := args2["av_profile"]; ok {
 		t.Error("empty profile still set av_profile")
+	}
+}
+
+// advisorSessionContext embeds the shared testContextStub, sets the request's
+// read-only flag and records the internal statements ADVISOR runs. Every
+// statement returns an empty array, so a session looks like it does not exist.
+type advisorSessionContext struct {
+	*testContextStub
+	readonly   bool
+	statements []string
+}
+
+func (c *advisorSessionContext) Readonly() bool { return c.readonly }
+
+func (c *advisorSessionContext) EvaluateStatement(stmt string, _ map[string]value.Value, _ value.Values,
+	_, _ bool, _ bool, _ string) (value.Value, uint64, error) {
+	c.statements = append(c.statements, stmt)
+	return value.EMPTY_ARRAY_VALUE, 0, nil
+}
+
+// advisorArgs builds the object ADVISOR receives, with value.Value fields as the parser makes them.
+func advisorArgs(args map[string]any) value.Value {
+	m := make(map[string]any, len(args))
+	for k, v := range args {
+		m[k] = value.NewValue(v)
+	}
+	return value.NewValue(m)
+}
+
+func evaluateAdvisorAction(t *testing.T, ctx *advisorSessionContext, args map[string]any) error {
+	t.Helper()
+	adv := NewAdvisor(NewConstant(advisorArgs(args))).(*Advisor)
+	_, err := adv.Evaluate(nil, ctx)
+	return err
+}
+
+func errorCode(err error) errors.ErrorCode {
+	if e, ok := err.(errors.Error); ok {
+		return e.Code()
+	}
+	return 0
+}
+
+// MB-76449: in a read-only request, the session actions that change node settings or
+// system:tasks_cache must fail before doing anything, while get and list still work.
+func TestAdvisorSessionActionsReadonly(t *testing.T) {
+	session, err := util.UUIDV4()
+	if err != nil {
+		t.Fatalf("UUIDV4: %v", err)
+	}
+
+	// rejected: nothing may run
+	for _, args := range []map[string]any{
+		{"action": "start", "duration": "10m"},
+		{"action": "Start", "duration": "10m"},
+		{"action": "stop", "session": session},
+		{"action": "abort", "session": session},
+		{"action": "purge", "session": session},
+	} {
+		ctx := &advisorSessionContext{readonly: true}
+		err := evaluateAdvisorAction(t, ctx, args)
+		if code := errorCode(err); code != errors.E_SERVICE_READONLY {
+			t.Errorf("readonly %v: error %v (code %d), want code %d", args, err, code, errors.E_SERVICE_READONLY)
+		}
+		if len(ctx.statements) != 0 {
+			t.Errorf("readonly %v: ran %q, want no statements", args, ctx.statements)
+		}
+	}
+
+	// the action object can also come from a parameter or a variable, which the plan cannot see.
+	// NamedParameter is in algebra, which this package cannot import; an identifier takes the
+	// same path, since its value is only known at evaluation time.
+	for _, args := range []map[string]any{
+		{"action": "start", "duration": "10m"},
+		{"action": "purge", "session": session},
+	} {
+		ctx := &advisorSessionContext{readonly: true}
+		adv := NewAdvisor(NewIdentifier("a")).(*Advisor)
+		_, err := adv.Evaluate(value.NewValue(map[string]any{"a": advisorArgs(args)}), ctx)
+		if code := errorCode(err); code != errors.E_SERVICE_READONLY {
+			t.Errorf("readonly %v via identifier: error %v (code %d), want code %d", args, err, code,
+				errors.E_SERVICE_READONLY)
+		}
+		if len(ctx.statements) != 0 {
+			t.Errorf("readonly %v via identifier: ran %q, want no statements", args, ctx.statements)
+		}
+	}
+
+	// allowed: get and list only read system:tasks_cache
+	for _, args := range []map[string]any{
+		{"action": "get", "session": session},
+		{"action": "list", "status": "all"},
+	} {
+		ctx := &advisorSessionContext{readonly: true}
+		if err := evaluateAdvisorAction(t, ctx, args); err != nil {
+			t.Errorf("readonly %v: unexpected error %v", args, err)
+		}
+		if len(ctx.statements) != 1 || !strings.HasPrefix(ctx.statements[0], "SELECT ") {
+			t.Errorf("readonly %v: ran %q, want one SELECT", args, ctx.statements)
+		}
+	}
+
+	// an unknown action keeps its own error
+	ctx := &advisorSessionContext{readonly: true}
+	if code := errorCode(evaluateAdvisorAction(t, ctx, map[string]any{"action": "foo"})); code != errors.E_ADVISOR_INVALID_ACTION {
+		t.Errorf("readonly unknown action: code %d, want %d", code, errors.E_ADVISOR_INVALID_ACTION)
+	}
+}
+
+// Outside a read-only request, stop, abort and purge still reach system:tasks_cache.
+// start is left out: it would change the node settings and schedule a real task.
+func TestAdvisorSessionActionsNotReadonly(t *testing.T) {
+	session, err := util.UUIDV4()
+	if err != nil {
+		t.Fatalf("UUIDV4: %v", err)
+	}
+
+	// abort and purge delete twice: the second delete clears the scheduler's stop function
+	for _, action := range []string{"abort", "purge"} {
+		ctx := &advisorSessionContext{}
+		if err := evaluateAdvisorAction(t, ctx, map[string]any{"action": action, "session": session}); err != nil {
+			t.Errorf("%s: unexpected error %v", action, err)
+		}
+		if len(ctx.statements) != 2 || !strings.HasPrefix(ctx.statements[0], "DELETE FROM system:tasks_cache") {
+			t.Errorf("%s: ran %q, want two deletes from system:tasks_cache", action, ctx.statements)
+		}
+	}
+
+	// stop looks the session up first; here it does not exist
+	ctx := &advisorSessionContext{}
+	err = evaluateAdvisorAction(t, ctx, map[string]any{"action": "stop", "session": session})
+	if code := errorCode(err); code != errors.E_ADVISOR_SESSION_NOT_FOUND {
+		t.Errorf("stop: error %v (code %d), want code %d", err, code, errors.E_ADVISOR_SESSION_NOT_FOUND)
+	}
+	if len(ctx.statements) != 1 || !strings.HasPrefix(ctx.statements[0], "SELECT state FROM system:tasks_cache") {
+		t.Errorf("stop: ran %q, want one state lookup", ctx.statements)
 	}
 }
