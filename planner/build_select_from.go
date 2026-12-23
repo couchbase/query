@@ -239,14 +239,20 @@ func (this *builder) visitFrom(node *algebra.Subselect, group *algebra.Group,
 	} else {
 		// No FROM clause
 		this.resetPushDowns()
-		cost := OPT_COST_NOT_AVAIL
-		cardinality := OPT_CARD_NOT_AVAIL
-		size := OPT_SIZE_NOT_AVAIL
-		frCost := OPT_COST_NOT_AVAIL
-		if this.useCBO {
-			cost, cardinality, size, frCost = getDummyScanCost()
+		if this.falseWhereClause() {
+			// getWhere() has removed the constant FALSE WHERE clause,
+			// produce no rows instead of the single row of a DummyScan
+			this.addChildren(_EMPTY_PLAN)
+		} else {
+			cost := OPT_COST_NOT_AVAIL
+			cardinality := OPT_CARD_NOT_AVAIL
+			size := OPT_SIZE_NOT_AVAIL
+			frCost := OPT_COST_NOT_AVAIL
+			if this.useCBO {
+				cost, cardinality, size, frCost = getDummyScanCost()
+			}
+			this.addChildren(plan.NewDummyScan(cost, cardinality, size, frCost))
 		}
-		this.addChildren(plan.NewDummyScan(cost, cardinality, size, frCost))
 		this.maxParallelism = 1
 	}
 
