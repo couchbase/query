@@ -169,6 +169,7 @@ Window operator initial setup information
 */
 func (this *WindowAggregate) setupTerms(parent value.Value) bool {
 	largestOrderAgg := this.plan.Aggregates()[0]
+	prevAggs := this.aggs
 	this.aggs = make([]*AggregateInfo, 0, len(this.plan.Aggregates()))
 	this.addFlags(_WINDOW_RELEASE_CURRENTROW)
 
@@ -177,13 +178,23 @@ func (this *WindowAggregate) setupTerms(parent value.Value) bool {
 	   Find largest ORDER BY terms aggregate. (every aggregate has same PARTITION BY terms)
 	*/
 
-	for _, agg := range this.plan.Aggregates() {
+	for i, agg := range this.plan.Aggregates() {
 		wTerm := agg.WindowTerm()
 		flags, _ := _AGG_FLAGS[agg.Name()]
 
 		// check and reset _WINDOW_RELEASE_CURRENTROW
 		if !algebra.AggregateHasProperty(agg.Name(), algebra.AGGREGATE_WINDOW_RELEASE_CURRENTROW) {
 			this.removeFlags(_WINDOW_RELEASE_CURRENTROW)
+		}
+
+		// These aggregates keep state while evaluating. Plan is shared by all executions of prepared statement
+		// Reopen uses the same copy, context caches LIKE patterns by expression
+		if (flags & (_WINDOW_NTILE | _WINDOW_NTH_VALUE | _WINDOW_LAG | _WINDOW_LEAD)) != 0 {
+			if i < len(prevAggs) {
+				agg = prevAggs[i].agg
+			} else {
+				agg = agg.Copy().(algebra.Aggregate)
+			}
 		}
 
 		// setup aggregate information.
