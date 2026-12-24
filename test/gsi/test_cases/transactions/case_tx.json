@@ -328,6 +328,137 @@
         ]
     },
     {
+        "queryParams": {
+            "txgroup": 3,
+            "durability_level": "none"
+        },
+        "statements": "START WORK"
+    },
+    {
+        "queryParams": {
+            "txgroup": 3
+        },
+        "ordered": false,
+        "statements": "UPSERT INTO orders._default.transactions AS t VALUES ('tran004',{'a':40, 'total':1}), VALUES ('tran006',{'a':6, 'total':0}) RETURNING t.*, META(t).id",
+        "results": [
+            {
+                "a": 40,
+                "id": "tran004",
+                "total": 1
+            },
+            {
+                "a": 6,
+                "id": "tran006",
+                "total": 0
+            }
+        ]
+    },
+    {
+        "queryParams": {
+            "txgroup": 3
+        },
+        "statements": "UPSERT INTO orders._default.transactions AS t VALUES ('tran004',{'a':41}) RETURNING t.*, META(t).id",
+        "results": [
+            {
+                "a": 41,
+                "id": "tran004"
+            }
+        ]
+    },
+    {
+        "queryParams": {
+            "txgroup": 3
+        },
+        "statements": "DELETE FROM orders._default.transactions AS d USE KEYS 'tran005'",
+        "results": []
+    },
+    {
+        "queryParams": {
+            "txgroup": 3
+        },
+        "statements": "UPSERT INTO orders._default.transactions AS t VALUES ('tran005',{'a':50}) RETURNING t.*, META(t).id",
+        "results": [
+            {
+                "a": 50,
+                "id": "tran005"
+            }
+        ]
+    },
+    {
+        "queryParams": {
+            "txgroup": 3
+        },
+        "ordered": false,
+        "statements": "UPSERT INTO orders._default.transactions AS t (KEY k, VALUE v) SELECT META(d).id AS k, {'a':d.a+1} AS v FROM orders._default.transactions AS d USE KEYS ['tran004','tran006'] RETURNING t.*, META(t).id",
+        "results": [
+            {
+                "a": 42,
+                "id": "tran004"
+            },
+            {
+                "a": 7,
+                "id": "tran006"
+            }
+        ]
+    },
+    {
+        "queryParams": {
+            "txgroup": 3
+        },
+        "statements": "COMMIT WORK",
+        "results": []
+    },
+    {
+        "ordered": false,
+        "statements": "SELECT d.*, META(d).id FROM orders._default.transactions AS d USE KEYS ['tran004', 'tran005', 'tran006']",
+        "results": [
+            {
+                "a": 42,
+                "id": "tran004"
+            },
+            {
+                "a": 50,
+                "id": "tran005"
+            },
+            {
+                "a": 7,
+                "id": "tran006"
+            }
+        ]
+    },
+    {
+        "queryParams": {
+            "tximplicit": true,
+            "durability_level": "none"
+        },
+        "ordered": false,
+        "statements": "UPSERT INTO orders._default.transactions AS t VALUES ('tran004',{'a':43}), VALUES ('tran007',{'a':8}) RETURNING t.*, META(t).id",
+        "results": [
+            {
+                "a": 43,
+                "id": "tran004"
+            },
+            {
+                "a": 8,
+                "id": "tran007"
+            }
+        ]
+    },
+    {
+        "ordered": false,
+        "statements": "SELECT d.*, META(d).id FROM orders._default.transactions AS d USE KEYS ['tran004', 'tran007']",
+        "results": [
+            {
+                "a": 43,
+                "id": "tran004"
+            },
+            {
+                "a": 8,
+                "id": "tran007"
+            }
+        ]
+    },
+    {
         "queryParams": {"tximplicit": true, "durability_level":"none"},
         "statements": "DELETE FROM orders._default.transactions AS d WHERE d.a >= 0",
         "results": []
