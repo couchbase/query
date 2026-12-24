@@ -2732,6 +2732,90 @@
                 "w7": 1000
             }
         ]
+    },
+    {
+        "testcase": "Window functions offset 2000000000 past the end of partition",
+        "statements": "SELECT t.i, LAG(t.x, 2000000000) OVER (ORDER BY t.i) AS lg, LEAD(t.x, 2000000000, -1) OVER (ORDER BY t.i) AS ld, NTH_VALUE(t.x, 2000000000) OVER (ORDER BY t.i) AS nv FROM [{'i':1,'x':1},{'i':2,'x':2}] AS t ORDER BY t.i",
+        "results": [
+            {
+                "i": 1,
+                "ld": -1,
+                "lg": null,
+                "nv": null
+            },
+            {
+                "i": 2,
+                "ld": -1,
+                "lg": null,
+                "nv": null
+            }
+        ]
+    },
+    {
+        "testcase": "Window functions offset 12000000000000 past the end of partition",
+        "statements": "SELECT t.i, LAG(t.x, 12000000000000) OVER (ORDER BY t.i) AS lg, LEAD(t.x, 12000000000000, -1) OVER (ORDER BY t.i) AS ld, NTH_VALUE(t.x, 12000000000000) OVER (ORDER BY t.i) AS nv FROM [{'i':1,'x':1},{'i':2,'x':2}] AS t ORDER BY t.i",
+        "results": [
+            {
+                "i": 1,
+                "ld": -1,
+                "lg": null,
+                "nv": null
+            },
+            {
+                "i": 2,
+                "ld": -1,
+                "lg": null,
+                "nv": null
+            }
+        ]
+    },
+    {
+        "testcase": "Window functions offset 1000000000000000000 past the end of partition",
+        "statements": "SELECT t.i, LAG(t.x, 1000000000000000000) OVER (ORDER BY t.i) AS lg, LEAD(t.x, 1000000000000000000, -1) OVER (ORDER BY t.i) AS ld, NTH_VALUE(t.x, 1000000000000000000) OVER (ORDER BY t.i) AS nv FROM [{'i':1,'x':1},{'i':2,'x':2}] AS t ORDER BY t.i",
+        "results": [
+            {
+                "i": 1,
+                "ld": -1,
+                "lg": null,
+                "nv": null
+            },
+            {
+                "i": 2,
+                "ld": -1,
+                "lg": null,
+                "nv": null
+            }
+        ]
+    },
+    {
+        "testcase": "Window functions offset 20",
+        "statements": "SELECT t.* FROM (SELECT d, LAG(d, 20) OVER (ORDER BY d) AS lg, LEAD(d, 20) OVER (ORDER BY d) AS ld, NTH_VALUE(d, 20) OVER (ORDER BY d ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS nv FROM ARRAY_RANGE(0, 22) AS d) AS t WHERE t.d IN [0, 1, 20, 21] ORDER BY t.d",
+        "results": [
+            {
+                "d": 0,
+                "ld": 20,
+                "lg": null,
+                "nv": 19
+            },
+            {
+                "d": 1,
+                "ld": 21,
+                "lg": null,
+                "nv": 19
+            },
+            {
+                "d": 20,
+                "ld": null,
+                "lg": 0,
+                "nv": 19
+            },
+            {
+                "d": 21,
+                "ld": null,
+                "lg": 1,
+                "nv": 19
+            }
+        ]
     }
 ]
         

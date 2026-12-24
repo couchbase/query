@@ -114,7 +114,7 @@ func (this *NthValue) Default(item value.Value, context Context) (value.Value, e
 		this.direction = 1
 	}
 	av := value.NewAnnotatedValue(value.NULL_VALUE)
-	av.SetAttachment("list", value.NewList(this.nthItem))
+	av.SetAttachment("list", value.NewList(min(this.nthItem, _INITIAL_LIST_SIZE)))
 	av.SetAttachment("startpos", value.ZERO_VALUE)
 	return av, err
 }
