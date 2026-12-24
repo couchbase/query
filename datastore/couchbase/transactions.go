@@ -248,6 +248,7 @@ func (this *TransactionMutations) SetSavepoint(sname string) (err errors.Error) 
 
 /* Given savepoint, get transaction log number, and position in the log.
  * If name == "" use as keyspace marker position
+ * For a named savepoint the position is just after its own marker, so that the savepoint survives the rollback
  */
 
 func (this *TransactionMutations) GetSavepointRange(sname string) (slog, sindex uint64, undo bool, err errors.Error) {
@@ -276,6 +277,10 @@ func (this *TransactionMutations) GetSavepointRange(sname string) (slog, sindex 
 
 	slog = sindex / uint64(this.logSize)
 	sindex %= uint64(this.logSize)
+	if sname != "" {
+		// Must follow the divide: marker can be last entry of the log and next log might not exist
+		sindex++
+	}
 	return slog, sindex, true, nil
 }
 
@@ -725,7 +730,6 @@ func (this *TransactionMutations) UndoLog(sLog, sLogValIndex uint64) (err errors
 		}
 		this.curLog = startLog
 		this.logs = this.logs[:this.curLog+1]
-		this.curKeyspace = ""
 		this.curStartLogIndex = this.TotalMutations()
 		for s, v := range this.savepoints {
 			if v > this.curStartLogIndex {
@@ -734,6 +738,11 @@ func (this *TransactionMutations) UndoLog(sLog, sLogValIndex uint64) (err errors
 			}
 		}
 	}
+
+	// Statement is undone. Reset even when there are no savepoints, otherwise next statement on the same keyspace
+	// will not add keyspace marker and uses stale start position
+	this.curKeyspace = ""
+
 	if err == nil {
 		err = this.TrackMemoryQuota(-memSize)
 	}

@@ -405,6 +405,103 @@
         "queryParams": {
             "txgroup": 3
         },
+        "statements": "SAVEPOINT s1",
+        "results": []
+    },
+    {
+        "queryParams": {
+            "txgroup": 3
+        },
+        "statements": "UPDATE orders._default.transactions AS d USE KEYS 'tran004' SET d.a = 100",
+        "results": []
+    },
+    {
+        "queryParams": {
+            "txgroup": 3
+        },
+        "statements": "SELECT d.*, META(d).id FROM orders._default.transactions AS d USE KEYS ['tran004']",
+        "results": [
+            {
+                "a": 100,
+                "id": "tran004"
+            }
+        ]
+    },
+    {
+        "queryParams": {
+            "txgroup": 3
+        },
+        "statements": "ROLLBACK TRAN TO SAVEPOINT s1",
+        "results": []
+    },
+    {
+        "queryParams": {
+            "txgroup": 3
+        },
+        "statements": "SELECT d.*, META(d).id FROM orders._default.transactions AS d USE KEYS ['tran004']",
+        "results": [
+            {
+                "a": 42,
+                "id": "tran004"
+            }
+        ]
+    },
+    {
+        "queryParams": {
+            "txgroup": 3
+        },
+        "statements": "UPDATE orders._default.transactions AS d USE KEYS 'tran004' SET d.a = 200",
+        "results": []
+    },
+    {
+        "queryParams": {
+            "txgroup": 3
+        },
+        "statements": "SAVEPOINT s2",
+        "results": []
+    },
+    {
+        "queryParams": {
+            "txgroup": 3
+        },
+        "statements": "SELECT d.*, META(d).id FROM orders._default.transactions AS d USE KEYS ['tran004']",
+        "results": [
+            {
+                "a": 200,
+                "id": "tran004"
+            }
+        ]
+    },
+    {
+        "queryParams": {
+            "txgroup": 3
+        },
+        "statements": "ROLLBACK TRAN TO SAVEPOINT s1",
+        "results": []
+    },
+    {
+        "queryParams": {
+            "txgroup": 3
+        },
+        "statements": "SELECT d.*, META(d).id FROM orders._default.transactions AS d USE KEYS ['tran004']",
+        "results": [
+            {
+                "a": 42,
+                "id": "tran004"
+            }
+        ]
+    },
+    {
+        "queryParams": {
+            "txgroup": 3
+        },
+        "statements": "ROLLBACK TRAN TO SAVEPOINT s2",
+        "errorCode": 17009
+    },
+    {
+        "queryParams": {
+            "txgroup": 3
+        },
         "statements": "COMMIT WORK",
         "results": []
     },
