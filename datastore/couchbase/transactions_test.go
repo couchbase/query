@@ -10,6 +10,7 @@ package couchbase
 
 import (
 	"fmt"
+	"math/rand"
 	"testing"
 
 	"github.com/couchbase/query/errors"
@@ -191,4 +192,226 @@ func TestSavepointFailedStatement(t *testing.T) {
 		tx.rollback("a")
 		tx.expect("k1", 1)
 	}
+}
+
+func (this *txTester) quotaError(err errors.Error) {
+	this.Helper()
+	if err == nil || err.Code() != errors.E_TRANSACTION_MEMORY_QUOTA_EXCEEDED {
+		this.Fatalf("expected quota error, got %v", err)
+	}
+}
+
+// allow only given size of additional memory
+func (this *txTester) setAvailable(size int64) {
+	this.tm.memoryQuota = uint64(this.tm.TransactionUsedMemory() + size)
+}
+
+func (this *txTester) addSize(key string, val interface{}, size int64) errors.Error {
+	_, err := this.tm.Add(MOP_UPDATE, _TEST_KS, "b", "s", "c", "", 8, key, val, 1, MV_FLAGS_WRITE, 0, nil, nil, nil, size)
+	return err
+}
+
+// Statement success must not fail once mutations are merged
+func TestQuotaMerge(t *testing.T) {
+	for _, sp := range []bool{false, true} {
+		tx := newTxTester(t)
+		if sp {
+			tx.savepoint("a")
+		}
+		tx.add("k1", 1)
+		tx.setAvailable(1)
+		if err := tx.tm.MergeDeltaKeyspace(); err != nil {
+			t.Fatalf("savepoint %v: MergeDeltaKeyspace: %v", sp, err)
+		}
+		tx.expect("k1", 1)
+		tx.quotaError(tx.addSize("k2", 1, 8))
+		tx.rollback("")
+		if sp {
+			tx.rollback("a")
+			tx.expect("k1", nil)
+		}
+	}
+}
+
+// Rejected mutation is not accounted
+func TestQuotaRejectedMutation(t *testing.T) {
+	for _, sp := range []bool{false, true} {
+		tx := newTxTester(t)
+		if sp {
+			tx.savepoint("a")
+		}
+		tx.update("k1", 1)
+		tx.setAvailable(5000)
+		for i := 0; i < 3; i++ {
+			tx.quotaError(tx.addSize("k2", 1, 10000))
+			tx.rollback("")
+			tx.expect("k2", nil)
+		}
+		tx.update("k2", 2)
+		tx.expect("k2", 2)
+		if sp {
+			tx.rollback("a")
+			tx.expect("k1", nil)
+			tx.expect("k2", nil)
+		}
+	}
+}
+
+// Failed SAVEPOINT must not set or move the savepoint. Markers include start of the new log
+func TestQuotaSavepoint(t *testing.T) {
+	for _, n := range []int{0, 1, _TM_DEF_LOGSIZE - 2, _TM_DEF_LOGSIZE - 1, _TM_DEF_LOGSIZE} {
+		tx := newTxTester(t)
+		tx.savepoint("a")
+		tx.update("k1", 1)
+		for tx.tm.TotalMutations() < uint64(n) {
+			tx.savepoint("f")
+		}
+		pos, total := tx.tm.savepoints["a"], tx.tm.TotalMutations()
+		tx.setAvailable(1)
+		tx.quotaError(tx.tm.SetSavepoint("a"))
+		tx.quotaError(tx.tm.SetSavepoint("b"))
+		tx.noSavepoint("b")
+		if tx.tm.savepoints["a"] != pos || tx.tm.TotalMutations() != total {
+			t.Fatalf("savepoint %d -> %d, log size %d -> %d", pos, tx.tm.savepoints["a"], total, tx.tm.TotalMutations())
+		}
+
+		// statement fails adding keyspace marker
+		tx.quotaError(tx.addSize("k1", 2, 8))
+		tx.rollback("")
+		tx.expect("k1", 1)
+
+		tx.rollback("a")
+		tx.expect("k1", nil)
+	}
+}
+
+func TestUndoError(t *testing.T) {
+	tx := newTxTester(t)
+	tx.savepoint("a")
+	tx.update("k1", 1)
+	delete(tx.tm.keyspaces, _TEST_KS)
+	slog, sindex, _, _ := tx.tm.GetSavepointRange("a")
+	if err := tx.tm.UndoLog(slog, sindex); err == nil {
+		t.Fatalf("expected undo error")
+	}
+}
+
+// memory held by the delta keyspaces and transaction log
+func (this *txTester) checkMemory(base int64, msg string) {
+	this.Helper()
+	size := base
+	for _, dk := range this.tm.keyspaces {
+		size += _DELTAKEYSPACE_SZ + _SZ*_DK_DEF_SIZE
+		for k, mv := range dk.values {
+			size += _MUTATIONVALUE_SZ + int64(len(k)) + mv.memSize
+		}
+	}
+	for _, tl := range this.tm.logs {
+		for _, tlv := range tl.logValues {
+			size += _TRANSACTIONLOGVALUE_SZ + int64(len(tlv.key)) + tlv.oldMemSize
+		}
+	}
+	if used := this.tm.TransactionUsedMemory(); used != size {
+		this.Fatalf("%s: used memory expected %d, got %d", msg, size, used)
+	}
+}
+
+func TestTransactionMemoryAccounting(t *testing.T) {
+	ops := []MutateOp{MOP_INSERT, MOP_UPSERT, MOP_UPDATE, MOP_DELETE}
+	for seed := int64(0); seed < 200; seed++ {
+		rnd := rand.New(rand.NewSource(seed))
+		tx := newTxTester(t)
+		base := tx.tm.TransactionUsedMemory()
+		for i := 0; i < 200; i++ {
+			msg := fmt.Sprintf("seed %d step %d", seed, i)
+			// half of the seeds have no savepoints
+			if n := rnd.Intn(10); n == 0 && seed%2 == 0 {
+				tx.savepoint(fmt.Sprintf("s%d", rnd.Intn(3)))
+			} else if n == 1 && len(tx.tm.savepoints) > 0 {
+				for s := range tx.tm.savepoints {
+					tx.rollback(s)
+					break
+				}
+			} else {
+				// statement on distinct keys
+				ks := fmt.Sprintf("ks%d", rnd.Intn(2))
+				failed := false
+				for _, k := range rnd.Perm(4)[:1+rnd.Intn(3)] {
+					key := fmt.Sprintf("key%d", k)
+					op := ops[rnd.Intn(len(ops))]
+					tx.tm.memoryQuota = 0
+					if rnd.Intn(5) == 0 {
+						tx.setAvailable(int64(rnd.Intn(1500)))
+					}
+					// INSERT of existing key is an error, nothing is added
+					_, err := tx.tm.Add(op, ks, "b", "s", "c", "", 8, key, i, 1, MV_FLAGS_WRITE, 0, []byte("meta"),
+						nil, nil, int64(1000+rnd.Intn(1000)))
+					if err != nil && err.Code() == errors.E_TRANSACTION_MEMORY_QUOTA_EXCEEDED {
+						failed = true // statement stops and is undone
+						break
+					} else if err != nil && err.Code() != errors.E_DUPLICATE_KEY {
+						t.Fatalf("%s: %v", msg, err)
+					}
+				}
+				tx.tm.memoryQuota = 0
+				if failed || rnd.Intn(3) == 0 {
+					tx.rollback("")
+				} else if err := tx.tm.MergeDeltaKeyspace(); err != nil {
+					t.Fatalf("%s: %v", msg, err)
+				}
+			}
+			tx.checkMemory(base, msg)
+		}
+	}
+}
+
+func TestTransactionMemoryQuota(t *testing.T) {
+	for _, sp := range []bool{false, true} {
+		tx := newTxTester(t)
+		if sp {
+			tx.savepoint("a")
+		}
+		tx.tm.memoryQuota = 10000
+		tx.update("k1", 1)
+		for i := 0; i < 100; i++ {
+			tx.failedUpdate("k1", 2)
+		}
+		_, err := tx.tm.Add(MOP_UPDATE, _TEST_KS, "b", "s", "c", "", 8, "k2", 1, 1, MV_FLAGS_WRITE, 0, nil, nil, nil, 10000)
+		if err == nil || err.Code() != errors.E_TRANSACTION_MEMORY_QUOTA_EXCEEDED {
+			t.Fatalf("savepoint %v: expected quota error, got %v", sp, err)
+		}
+	}
+}
+
+// Updating same documents again needs only additional memory
+func TestQuotaReplace(t *testing.T) {
+	update := func(tx *txTester, size int64) errors.Error {
+		for _, k := range []string{"k1", "k2", "k3"} {
+			if err := tx.addSize(k, size, size); err != nil {
+				tx.rollback("")
+				return err
+			}
+		}
+		return tx.tm.MergeDeltaKeyspace()
+	}
+
+	tx := newTxTester(t)
+	tx.tm.memoryQuota = 40000
+	for i := 0; i < 5; i++ {
+		if err := update(tx, 10000); err != nil {
+			t.Fatalf("update %d: %v", i, err)
+		}
+		tx.quotaError(update(tx, 14000))
+		tx.expect("k1", int64(10000))
+	}
+
+	// transaction log retains the replaced values
+	tx = newTxTester(t)
+	tx.savepoint("a")
+	tx.tm.memoryQuota = 40000
+	if err := update(tx, 10000); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	tx.quotaError(update(tx, 10000))
+	tx.expect("k1", int64(10000))
 }
