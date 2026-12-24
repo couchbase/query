@@ -352,6 +352,7 @@ type Context struct {
 	recursionCount            int32
 	result                    func(context *Context, item value.AnnotatedValue) bool
 	likeRegexMap              map[*expression.Like]*expression.LikeRegex
+	queryVectors              sync.Map // vector function (expression.Expression) -> *expression.QueryVector
 	udfValueMap               *sync.Map
 	udfHandleMap              map[*executionHandle]bool
 	tracked                   bool
@@ -451,6 +452,7 @@ func (this *Context) Copy() *Context {
 	rv := &Context{
 		requestId: this.requestId,
 		// do NOT copy stmtType
+		// do NOT copy queryVectors: the copy may have different arguments
 		datastore:                 this.datastore,
 		systemstore:               this.systemstore,
 		namespace:                 this.namespace,
@@ -2048,6 +2050,17 @@ func (this *Context) CacheLikeRegex(in *expression.Like, s string, re *regexp.Re
 	}
 	this.likeRegexMap[in].Orig = s
 	this.likeRegexMap[in].Re = re
+}
+
+func (this *Context) GetQueryVector(expr expression.Expression) *expression.QueryVector {
+	if v, ok := this.queryVectors.Load(expr); ok {
+		return v.(*expression.QueryVector)
+	}
+	return nil
+}
+
+func (this *Context) CacheQueryVector(expr expression.Expression, queryVec *expression.QueryVector) {
+	this.queryVectors.Store(expr, queryVec)
 }
 
 func (this *Context) getBitFilter(alias, indexId string) (*BloomFilter, errors.Error) {

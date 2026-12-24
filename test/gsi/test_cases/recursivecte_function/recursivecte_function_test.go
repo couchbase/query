@@ -29,6 +29,8 @@ func TestRecursiveCteFunction(t *testing.T) {
 	runMatch("case_levelTest.json", false, false, qc, t)
 
 	runMatch("case_docTest.json", false, false, qc, t)
+	runMatch("case_vectorDistance.json", false, false, qc, t)
+	runStmt(qc, "DELETE FROM system:prepareds WHERE name = \"MB76526_vector_p\"")
 
 	runMatch("case_cycleTest.json", false, false, qc, t)
 

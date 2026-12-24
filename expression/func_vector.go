@@ -33,6 +33,7 @@ const (
 )
 
 const FLOAT32_SIZE = 4
+const _DEF_DENSE_SIZE = 128
 
 func GetVectorMetric(arg string) (metric VectorMetric) {
 	switch strings.ToLower(arg) {
@@ -54,14 +55,10 @@ func GetVectorMetric(arg string) (metric VectorMetric) {
 	return
 }
 
-const (
-	_VECTOR_QVEC_CHECKED = 1 << iota
-)
-
 type VectorDistance struct {
 	FunctionBase
-	metric VectorMetric
-	flags  uint32
+	metric        VectorMetric
+	constQueryVec *QueryVector // only for a constant query vector; not modified once set
 }
 
 func NewVectorDistance(operands Expressions) Function {
@@ -83,8 +80,8 @@ func NewVectorDistance(operands Expressions) Function {
 
 func (this *VectorDistance) Copy() Expression {
 	rv := &VectorDistance{
-		metric: this.metric,
-		flags:  this.flags,
+		metric:        this.metric,
+		constQueryVec: this.constQueryVec,
 	}
 	rv.Init(this.name, this.operands.Copy()...)
 	rv.expr = rv
@@ -127,10 +124,11 @@ func (this *VectorDistance) ValidOperands() error {
 	qVecExpr := this.operands[1]
 	qVecVal := qVecExpr.Value()
 	if qVecVal != nil {
-		if valid, errStr := validVector(qVecVal, 0); !valid {
-			return errors.NewInvalidQueryVector(errStr)
+		queryVec, err := newDenseQueryVector(qVecVal)
+		if err != nil {
+			return err
 		}
-		this.flags |= _VECTOR_QVEC_CHECKED
+		this.constQueryVec = queryVec
 	} else if qVecExpr.Static() == nil {
 		return errors.NewInvalidQueryVector("query vector must be static (e.g. constant, positional/named parameter or WITH alias)")
 	}
@@ -151,21 +149,95 @@ func (this *VectorDistance) QueryVector() Expression {
 
 func (this *VectorDistance) Evaluate(item value.Value, context Context) (value.Value, error) {
 	defer this.AddPhaseCount(context, 1)
-	if (this.flags & _VECTOR_QVEC_CHECKED) == 0 {
-		rv, err := vectorDistance(this.metric, this.operands, true, item, context)
-		this.flags |= _VECTOR_QVEC_CHECKED
-		return rv, err
-	}
-	return vectorDistance(this.metric, this.operands, false, item, context)
+	return vectorDistance(this, this.metric, this.constQueryVec, item, context)
 }
 
-func vectorDistance(metric VectorMetric, operands Expressions, checkQVec bool,
-	item value.Value, context Context) (value.Value, error) {
-	var queryVec value.Value
-	vec, err := operands[0].Evaluate(item, context)
-	if err == nil {
-		queryVec, err = operands[1].Evaluate(item, context)
+/*
+Query vector of a vector distance function in the form used for evaluation.
+It may be used by multiple goroutines, thus it must not be modified once built.
+*/
+type QueryVector struct {
+	dense      []float64
+	sumSquares float64
+}
+
+func newDenseQueryVector(vec value.Value) (*QueryVector, error) {
+	if valid, errStr := validVector(vec, 0); !valid {
+		return nil, errors.NewInvalidQueryVector(errStr)
 	}
+	rv := &QueryVector{dense: make([]float64, 0, _DEF_DENSE_SIZE)}
+	for i := 0; ; i++ {
+		v, ok := vec.Index(i)
+		if !ok {
+			break
+		}
+		f := value.AsNumberValue(v).Float64()
+		rv.dense = append(rv.dense, f)
+		rv.sumSquares += f * f
+	}
+	return rv, nil
+}
+
+/*
+Whether this was built from an equal dense vector. Does not allocate.
+*/
+func (this *QueryVector) isDense(vec value.Value) bool {
+	if vec.Type() != value.ARRAY {
+		return false
+	}
+	for i, f := range this.dense {
+		v, ok := vec.Index(i)
+		if !ok || v.Type() != value.NUMBER || value.AsNumberValue(v).Float64() != f {
+			return false
+		}
+	}
+	_, ok := vec.Index(len(this.dense))
+	return !ok
+}
+
+/*
+Get the query vector (2nd operand) of a vector distance function.
+
+Note that during execution the expression itself comes from the plan, which may be shared among multiple executions
+(prepared statements, parallel operators), thus the expression must not be changed during execution.
+The query vector is kept in the execution context instead.
+*/
+func getQueryVector(expr Function, item value.Value, context Context) (*QueryVector, error) {
+	var cached *QueryVector
+	vectorContext, ok := context.(QueryVectorContext)
+	if ok {
+		cached = vectorContext.GetQueryVector(expr)
+	}
+
+	// constants and query parameters do not change during an execution
+	operand := expr.Operands()[1]
+	if cached != nil && operand.StaticNoVariable() != nil {
+		return cached, nil
+	}
+
+	vec, err := operand.Evaluate(item, context)
+	if err != nil {
+		return nil, err
+	}
+
+	// anything else (e.g. WITH alias) may change, but most often it does not
+	if cached != nil && cached.isDense(vec) {
+		return cached, nil
+	}
+	queryVec, err := newDenseQueryVector(vec)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		vectorContext.CacheQueryVector(expr, queryVec)
+	}
+	return queryVec, nil
+}
+
+func vectorDistance(expr Function, metric VectorMetric, queryVec *QueryVector, item value.Value, context Context) (
+	value.Value, error) {
+
+	vec, err := expr.Operands()[0].Evaluate(item, context)
 	if err != nil {
 		return nil, err
 	}
@@ -174,45 +246,36 @@ func vectorDistance(metric VectorMetric, operands Expressions, checkQVec bool,
 	} else if vec.Type() != value.ARRAY {
 		return value.NULL_VALUE, nil
 	}
-	if checkQVec {
-		if valid, errStr := validVector(queryVec, 0); !valid {
-			return nil, errors.NewInvalidQueryVector(errStr)
+	if queryVec == nil {
+		queryVec, err = getQueryVector(expr, item, context)
+		if err != nil {
+			return nil, err
 		}
-	} else if queryVec.Type() == value.MISSING {
-		return value.MISSING_VALUE, nil
-	} else if queryVec.Type() != value.ARRAY {
-		return value.NULL_VALUE, nil
 	}
 
-	var dist, sqf, sdf float64
-	for i := 0; ; i++ {
-		qv, qOk := queryVec.Index(i)
-		dv, dOk := vec.Index(i)
-		if !qOk && !dOk {
-			break
-		} else if qOk && dOk {
-			if qv.Type() != value.NUMBER || dv.Type() != value.NUMBER {
-				return value.NULL_VALUE, nil
-			}
-			qf := value.AsNumberValue(qv).Float64()
-			df := value.AsNumberValue(dv).Float64()
-			if qf < -math.MaxFloat32 || qf > math.MaxFloat32 ||
-				df < -math.MaxFloat32 || df > math.MaxFloat32 {
-				return value.NULL_VALUE, nil
-			}
-			switch metric {
-			case EUCLIDEAN, L2, EUCLIDEAN_SQUARED, L2_SQUARED:
-				dist += (df - qf) * (df - qf)
-			case DOT:
-				dist += df * qf
-			case COSINE:
-				dist += df * qf
-				sdf += df * df
-				sqf += qf * qf
-			}
-		} else {
+	var dist, sdf float64
+	for i, qf := range queryVec.dense {
+		dv, ok := vec.Index(i)
+		if !ok || dv.Type() != value.NUMBER {
 			return value.NULL_VALUE, nil
 		}
+		df := value.AsNumberValue(dv).Float64()
+		if df < -math.MaxFloat32 || df > math.MaxFloat32 {
+			return value.NULL_VALUE, nil
+		}
+		switch metric {
+		case EUCLIDEAN, L2, EUCLIDEAN_SQUARED, L2_SQUARED:
+			dist += (df - qf) * (df - qf)
+		case DOT:
+			dist += df * qf
+		case COSINE:
+			dist += df * qf
+			sdf += df * df
+		}
+	}
+	if _, ok := vec.Index(len(queryVec.dense)); ok {
+		// different dimensions
+		return value.NULL_VALUE, nil
 	}
 	switch metric {
 	case EUCLIDEAN, L2:
@@ -222,18 +285,18 @@ func vectorDistance(metric VectorMetric, operands Expressions, checkQVec bool,
 	case DOT:
 		return value.NewValue(-dist), nil
 	case COSINE:
-		if sdf == float64(0) || sqf == float64(0) {
+		if sdf == float64(0) || queryVec.sumSquares == float64(0) {
 			return value.NULL_VALUE, nil
 		}
-		return value.NewValue(1.0 - (dist / (math.Sqrt(sdf) * math.Sqrt(sqf)))), nil
+		return value.NewValue(1.0 - (dist / (math.Sqrt(sdf) * math.Sqrt(queryVec.sumSquares)))), nil
 	}
 	return value.NULL_VALUE, nil
 }
 
 type ApproxVectorDistance struct {
 	FunctionBase
-	metric VectorMetric
-	flags  uint32
+	metric        VectorMetric
+	constQueryVec *QueryVector // only for a constant query vector; not modified once set
 }
 
 func NewApproxVectorDistance(operands Expressions) Function {
@@ -256,8 +319,8 @@ func NewApproxVectorDistance(operands Expressions) Function {
 
 func (this *ApproxVectorDistance) Copy() Expression {
 	rv := &ApproxVectorDistance{
-		metric: this.metric,
-		flags:  this.flags,
+		metric:        this.metric,
+		constQueryVec: this.constQueryVec,
 	}
 	rv.Init(this.name, this.operands.Copy()...)
 	rv.expr = rv
@@ -300,10 +363,11 @@ func (this *ApproxVectorDistance) ValidOperands() error {
 	qVecExpr := this.operands[1]
 	qVecVal := qVecExpr.Value()
 	if qVecVal != nil {
-		if valid, errStr := validVector(qVecVal, 0); !valid {
-			return errors.NewInvalidQueryVector(errStr)
+		queryVec, err := newDenseQueryVector(qVecVal)
+		if err != nil {
+			return err
 		}
-		this.flags |= _VECTOR_QVEC_CHECKED
+		this.constQueryVec = queryVec
 	} else if qVecExpr.Static() == nil {
 		return errors.NewInvalidQueryVector("query vector must be static (e.g. constant, positional/named parameter or WITH alias)")
 	}
@@ -365,12 +429,7 @@ func (this *ApproxVectorDistance) NeedSquareRoot() bool {
 
 func (this *ApproxVectorDistance) Evaluate(item value.Value, context Context) (value.Value, error) {
 	defer this.AddPhaseCount(context, 1)
-	if (this.flags & _VECTOR_QVEC_CHECKED) == 0 {
-		rv, err := vectorDistance(this.metric, this.operands, true, item, context)
-		this.flags |= _VECTOR_QVEC_CHECKED
-		return rv, err
-	}
-	return vectorDistance(this.metric, this.operands, false, item, context)
+	return vectorDistance(this, this.metric, this.constQueryVec, item, context)
 }
 
 type IsVector struct {
@@ -464,18 +523,20 @@ func (this *IsVector) Evaluate(item value.Value, context Context) (value.Value, 
 	if vec.Type() != value.ARRAY {
 		return value.FALSE_VALUE, nil
 	}
-	if this.dimension <= 0 {
+	// do not save the dimension in the expression, which may be shared among multiple executions
+	dimension := this.dimension
+	if dimension <= 0 {
 		var dv value.Value
 		dv, err = this.operands[1].Evaluate(item, context)
 		if err != nil {
 			return nil, err
 		}
-		this.dimension, err = this.getDimension(dv)
+		dimension, err = this.getDimension(dv)
 		if err != nil {
 			return nil, err
 		}
 	}
-	if valid, _ := validVector(vec, this.dimension); valid {
+	if valid, _ := validVector(vec, dimension); valid {
 		return value.TRUE_VALUE, nil
 	}
 	return value.FALSE_VALUE, nil

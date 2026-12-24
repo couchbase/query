@@ -516,6 +516,9 @@ func (this *opContext) ParkableExecutePrepared(prepared *plan.Prepared, isPrepar
 	this.namedArgs = namedArgs
 	this.positionalArgs = positionalArgs
 
+	// built from the arguments just replaced, if this context has been used before
+	this.queryVectors.Clear()
+
 	// if the statement being executed here is:
 	// 1. Not inside a JS UDF i.e function key is empty
 	//    change the calling operator state to prevent the double accrual of timings
@@ -1084,7 +1087,12 @@ func (this *opContext) ExecutePreparedExt(prepared interface{}, namedArgs map[st
 		return nil, 0, errors.NewExecutionPanicError(nil, "casting prepared interface to plan.prepared failed")
 	}
 
-	return this.ParkableExecutePrepared(orgPrepared, false, namedArgs, positionalArgs, orgPrepared.Text(), false, "")
+	// use a copy, since the arguments are set in the context and the calling statement still needs its own
+	newContext := this.Copy()
+	newContext.SetStmtType(this.stmtType)
+	newContext.SetReqDeadline(this.GetReqDeadline())
+	newContext.SetPreserveProjectionOrder(this.PreserveProjectionOrder())
+	return newContext.ParkableExecutePrepared(orgPrepared, false, namedArgs, positionalArgs, orgPrepared.Text(), false, "")
 }
 
 // Returns the Query Plan for a given query statement

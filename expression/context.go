@@ -87,6 +87,12 @@ type LikeContext interface {
 	CacheLikeRegex(in *Like, s string, re *regexp.Regexp)
 }
 
+type QueryVectorContext interface {
+	Context
+	GetQueryVector(expr Expression) *QueryVector
+	CacheQueryVector(expr Expression, queryVec *QueryVector)
+}
+
 type ParkableContext interface {
 	Context
 	Park(stop func(bool), changeCallerState bool)
