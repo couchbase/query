@@ -265,6 +265,122 @@
         ]    
     },
     {
+       "statements": "SELECT 1 AS a WHERE FALSE",
+       "results": [
+        ]
+    },
+    {
+       "statements": "SELECT 1 AS a WHERE 1 = 2",
+       "results": [
+        ]
+    },
+    {
+       "statements": "SELECT 1 AS a LET x = 1 WHERE x = 2",
+       "results": [
+        ]
+    },
+    {
+       "statements": "SELECT COUNT(*) AS c, SUM(1) AS s WHERE FALSE",
+       "results": [
+        {
+            "c": 0,
+            "s": null
+        }
+        ]
+    },
+    {
+       "statements": "SELECT EXISTS (SELECT 1 WHERE FALSE) AS e",
+       "results": [
+        {
+            "e": false
+        }
+        ]
+    },
+    {
+       "statements": "SELECT COUNT(*) AS c FROM [1, 2, 3] AS t WHERE EXISTS (SELECT 1 WHERE FALSE)",
+       "results": [
+        {
+            "c": 0
+        }
+        ]
+    },
+    {
+       "statements": "SELECT COUNT(*) AS c FROM [1, 2, 3] AS t WHERE t IN (SELECT RAW 2 WHERE FALSE)",
+       "results": [
+        {
+            "c": 0
+        }
+        ]
+    },
+    {
+       "statements": "SELECT COUNT(*) AS c FROM [1, 2, 3] AS t WHERE t NOT IN (SELECT RAW 2 WHERE FALSE)",
+       "results": [
+        {
+            "c": 3
+        }
+        ]
+    },
+    {
+       "statements": "SELECT t FROM [1, 2, 3] AS t WHERE EXISTS (SELECT 1 WHERE t = 2 AND FALSE)",
+       "results": [
+        ]
+    },
+    {
+       "statements": "SELECT t FROM [1, 2, 3] AS t WHERE EXISTS (SELECT 1 WHERE t = 2)",
+       "results": [
+        {
+            "t": 2
+        }
+        ]
+    },
+    {
+       "statements": "SELECT 1 AS a WHERE 1 = 1",
+       "results": [
+        {
+            "a": 1
+        }
+        ]
+    },
+    {
+       "namedArgs": {"p": 1},
+       "statements": "SELECT 1 AS a WHERE $p = 2",
+       "results": [
+        ]
+    },
+    {
+       "namedArgs": {"p": 1},
+       "statements": "SELECT 1 AS a WHERE FALSE OR $p = 1",
+       "results": [
+        {
+            "a": 1
+        }
+        ]
+    },
+    {
+       "statements": "SELECT 1 AS a WHERE FALSE UNION ALL SELECT 2 AS a",
+       "results": [
+        {
+            "a": 2
+        }
+        ]
+    },
+    {
+       "statements": "SELECT 2 AS a UNION ALL SELECT 1 AS a WHERE FALSE",
+       "results": [
+        {
+            "a": 2
+        }
+        ]
+    },
+    {
+       "statements": "WITH c AS (SELECT 1 AS a WHERE FALSE) SELECT ARRAY_LENGTH(c) AS n",
+       "results": [
+        {
+            "n": 0
+        }
+        ]
+    },
+    {
        "statements": "MERGE INTO orders USING orders o USE KEYS ['subqexp_1235', 'subqexp_1236'] ON KEY id WHEN NOT MATCHED THEN INSERT {o.id,'test_id':'subqexp'}"
     },
     {
