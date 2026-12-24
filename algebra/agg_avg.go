@@ -192,6 +192,11 @@ func (this *Avg) CumulateRemove(item, cumulative value.Value, context Context) (
 		return nil, fmt.Errorf("Invalid %v.CumulateRemove() for DISTINCT values.", this.Name())
 	}
 
+	// row that is not included by the filter was not added
+	if ok, e := this.evaluateFilter(item, context); e != nil || !ok {
+		return cumulative, e
+	}
+
 	item, e := this.Operands()[0].Evaluate(item, context)
 	if e != nil {
 		return nil, e
@@ -205,7 +210,11 @@ func (this *Avg) CumulateRemove(item, cumulative value.Value, context Context) (
 		csum, sok := cumulative.Field("sum")
 		ccount, cok := cumulative.Field("count")
 		if sok && cok && csum.Type() == value.NUMBER && ccount.Type() == value.NUMBER {
-			cumulative.SetField("sum", value.AsNumberValue(csum).Sub(value.AsNumberValue(item)))
+			sum, ok := exactSub(csum, item)
+			if !ok {
+				return nil, nil
+			}
+			cumulative.SetField("sum", sum)
 			cumulative.SetField("count", value.AsNumberValue(ccount).Sub(value.AsNumberValue(value.ONE_VALUE)))
 			return cumulative, nil
 		}

@@ -166,6 +166,11 @@ func (this *Countn) CumulateRemove(item, cumulative value.Value, context Context
 		return nil, fmt.Errorf("Invalid %v.CumulateRemove() for DISTINCT values.", this.Name())
 	}
 
+	// row that is not included by the filter was not added
+	if ok, e := this.evaluateFilter(item, context); e != nil || !ok {
+		return cumulative, e
+	}
+
 	item, e := this.Operands()[0].Evaluate(item, context)
 	if e != nil {
 		return nil, e
