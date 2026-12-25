@@ -48,6 +48,13 @@ func TestUDFs(t *testing.T) {
 	// Run the external JS UDF tests
 	externalJSTest(qc, t)
 
+	runMatch("case_udf_vector_distance.json", false, true, qc, t)
+
+	runStmt(qc, "DROP FUNCTION UDF_UT_vector_inline1 IF EXISTS")
+	runStmt(qc, "DROP FUNCTION UDF_UT_vector_inline2 IF EXISTS")
+	runStmt(qc, "DROP FUNCTION UDF_UT_vector_js1 IF EXISTS")
+	runStmt(qc, "DELETE FROM system:prepareds WHERE name = \"UDF_UT_vector_p\"")
+
 	runStmt(qc, "CREATE INDEX idx1 ON shellTest(c1, c2, c3)")
 	runStmt(qc, "CREATE INDEX idx2 ON shellTest(c11, c12, DISTINCT ARRAY (DISTINCT ARRAY n FOR n IN v.na END) FOR v IN a11 END)")
 
