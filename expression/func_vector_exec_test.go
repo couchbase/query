@@ -281,6 +281,45 @@ func TestVectorDistanceExecutions(t *testing.T) {
 	}
 }
 
+// MB-76526 executions of the same prepared statement at the same time; run with -race
+func TestVectorDistanceConcurrent(t *testing.T) {
+	const _DIMS = 200
+	zeros := make([]interface{}, _DIMS)
+	ones := make([]interface{}, _DIMS)
+	twos := make([]interface{}, _DIMS)
+	for i := range zeros {
+		zeros[i], ones[i], twos[i] = 0.0, 1.0, 2.0
+	}
+	operands := expression.Expressions{field("v"), param("q"), expression.NewConstant("l2_squared")}
+	for round := 0; round < 20; round++ {
+		for _, expr := range []expression.Expression{
+			expression.NewVectorDistance(operands.Copy()),
+			expression.NewApproxVectorDistance(operands.Copy()),
+		} {
+			contexts := []*execContext{
+				newExecContext(map[string]interface{}{"q": ones}),
+				newExecContext(map[string]interface{}{"q": twos}),
+			}
+			expected := []int{_DIMS, 4 * _DIMS}
+			start := make(chan struct{})
+			var wg sync.WaitGroup
+			for g := 0; g < 8; g++ {
+				wg.Add(1)
+				go func(n int) {
+					defer wg.Done()
+					item := doc(map[string]interface{}{"v": zeros})
+					<-start
+					for i := 0; i < 5; i++ {
+						checkEval(t, "concurrent", expr, item, contexts[n], expected[n])
+					}
+				}(g % 2)
+			}
+			close(start)
+			wg.Wait()
+		}
+	}
+}
+
 func BenchmarkVectorDistance(b *testing.B) {
 	const _DIMS = 1024
 	v := make([]interface{}, _DIMS)

@@ -163,5 +163,42 @@
                 "c": 2
             }
         ]
+    },
+    {
+        "testcase": "MB-76526 PREPARE",
+        "statements": "PREPARE FORCE MB76526_vector_p AS SELECT VECTOR_DISTANCE(t.v, $q, 'l2_squared') AS d, ISVECTOR(t.v, $dim, 'float32') AS i FROM [{'v':[1,1]},{'v':[1,1]}] AS t"
+    },
+    {
+        "testcase": "MB-76526 first execution of the prepared statement",
+        "statements": "EXECUTE MB76526_vector_p USING {'q':[1,3], 'dim':2}",
+        "results": [
+            {
+                "d": 4,
+                "i": true
+            },
+            {
+                "d": 4,
+                "i": true
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76526 next execution uses its own query vector and dimension",
+        "statements": "EXECUTE MB76526_vector_p USING {'q':[1,1], 'dim':3}",
+        "results": [
+            {
+                "d": 0,
+                "i": false
+            },
+            {
+                "d": 0,
+                "i": false
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76526 next execution reports an invalid query vector",
+        "statements": "EXECUTE MB76526_vector_p USING {'q':[1,'x'], 'dim':2}",
+        "error": "Invalid parameter (query vector) specified for vector search function"
     }
 ]
