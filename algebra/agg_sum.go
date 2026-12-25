@@ -148,6 +148,11 @@ func (this *Sum) CumulateRemove(item, cumulative value.Value, context Context) (
 		return nil, fmt.Errorf("Invalid %v.CumulateRemove() for DISTINCT values.", this.Name())
 	}
 
+	// row that is not included by the filter was not added
+	if ok, e := this.evaluateFilter(item, context); e != nil || !ok {
+		return cumulative, e
+	}
+
 	item, e := this.Operands()[0].Evaluate(item, context)
 	if e != nil {
 		return nil, e
@@ -155,11 +160,15 @@ func (this *Sum) CumulateRemove(item, cumulative value.Value, context Context) (
 
 	if item.Type() != value.NUMBER {
 		return cumulative, nil
-	} else if cumulative.Type() == value.NUMBER {
-		return value.AsNumberValue(cumulative).Sub(value.AsNumberValue(item)), nil
 	}
 
-	return nil, fmt.Errorf("Invalid %v.CumulateRemove() for %v value.", this.Name(), cumulative.Actual())
+	// When result is 0 the frame might not have any more numbers and SUM is NULL
+	sum, ok := exactSub(cumulative, item)
+	if !ok || sum.Int64() == 0 {
+		return nil, nil
+	}
+
+	return sum, nil
 }
 
 /*

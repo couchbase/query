@@ -103,6 +103,7 @@ type Aggregate interface {
 
 	/*
 	   Remove input data from Aggregate result. For Incremental Aggregation only.
+	   Returns nil value when it can't be removed exactly, caller must aggregate the remaining data.
 	*/
 	CumulateRemove(item, cumulative value.Value, context Context) (value.Value, error)
 

@@ -603,6 +603,7 @@ func (ks *keyspace) txPerformOp(op MutateOp, qualifiedName, scopeName, collectio
 
 		key := kv.Name
 		val := kv.Value
+		metaVal := val // value that has cas, txnMeta
 		nop := op
 
 		if val != nil && val.Type() == value.BINARY {
@@ -623,15 +624,14 @@ func (ks *keyspace) txPerformOp(op MutateOp, qualifiedName, scopeName, collectio
 				} else {
 					return 0, nil, append(errs, errors.NewDuplicateKeyError(key, "", nil))
 				}
-				val = av
-				kv.Value = val
+				metaVal = av // kv retains the new value for RETURNING
 			} else {
 				nop = MOP_INSERT
 			}
 		}
 
 		must := (nop == MOP_UPDATE || nop == MOP_DELETE)
-		cas, _, txnMeta, err1 := getMeta(kv.Name, val, must)
+		cas, _, txnMeta, err1 := getMeta(kv.Name, metaVal, must)
 		if err1 == nil && must {
 			if sdkKv && sdkCas != cas {
 				return 0, nil, append(errs, errors.NewScasMismatch(MutateOpNames[op], kv.Name, sdkCas, cas))

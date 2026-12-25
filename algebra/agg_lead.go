@@ -128,7 +128,7 @@ func (this *Lead) Default(item value.Value, context Context) (value.Value, error
 		}
 	}
 
-	av.SetAttachment(value.ATT_LIST, value.NewList(this.nthItem))
+	av.SetAttachment(value.ATT_LIST, value.NewList(min(this.nthItem, _INITIAL_LIST_SIZE)))
 	return av, nil
 }
 
