@@ -29,6 +29,7 @@ func TestRecursiveCteFunction(t *testing.T) {
 	runMatch("case_levelTest.json", false, false, qc, t)
 
 	runMatch("case_docTest.json", false, false, qc, t)
+	runMatch("case_vectorDistance.json", false, false, qc, t)
 
 	runMatch("case_cycleTest.json", false, false, qc, t)
 

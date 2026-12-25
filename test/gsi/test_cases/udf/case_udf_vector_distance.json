@@ -1,0 +1,71 @@
+[
+    {
+        "description": "MB-76526 - CREATE FUNCTION (inline)",
+        "statements": "CREATE OR REPLACE FUNCTION UDF_UT_vector_inline1(docs, q) LANGUAGE INLINE AS ((SELECT RAW SPARSE_VECTOR_DISTANCE(d.v, q) FROM docs AS d))",
+        "results": []
+    },
+    {
+        "description": "MB-76526 - inline UDF called with two query vectors in a statement",
+        "statements": "SELECT UDF_UT_vector_inline1(docs, [[1], [1]]) AS d1, UDF_UT_vector_inline1(docs, [[2], [1]]) AS d2 LET docs = [{\"v\": [[1, 2], [1, 0]]}, {\"v\": [[1, 2], [0, 1]]}]",
+        "results": [
+            {
+                "d1": [
+                    -1,
+                    0
+                ],
+                "d2": [
+                    0,
+                    -1
+                ]
+            }
+        ]
+    },
+    {
+        "description": "MB-76526 - PREPARE",
+        "statements": "PREPARE FORCE UDF_UT_vector_p AS SELECT RAW SPARSE_VECTOR_DISTANCE(d.v, $q) FROM ARRAY_REPEAT({\"v\": [[1, 2], [1, 0]]}, 50) AS d"
+    },
+    {
+        "description": "MB-76526 - CREATE FUNCTION (two open cursors on the same prepared statement)",
+        "statements": "CREATE OR REPLACE FUNCTION UDF_UT_vector_js1(a, b) LANGUAGE JAVASCRIPT AS \"function UDF_UT_vector_js1(a, b) { var x = N1QL('EXECUTE UDF_UT_vector_p', {q: a}); var y = N1QL('EXECUTE UDF_UT_vector_p', {q: b}); var i = x[Symbol.iterator](), j = y[Symbol.iterator](); var r = {n: 0, a: 0, b: 0}; for (;;) { var u = i.next(), v = j.next(); if (u.done || v.done) break; r.n++; r.a += u.value; r.b += v.value; } x.close(); y.close(); return r; }\"",
+        "results": []
+    },
+    {
+        "description": "MB-76526 - two open cursors, each with its own query vector",
+        "statements": "EXECUTE FUNCTION UDF_UT_vector_js1([[1], [1]], [[2], [1]])",
+        "results": [
+            {
+                "n": 50,
+                "a": -50,
+                "b": 0
+            }
+        ]
+    },
+    {
+        "description": "MB-76526 - two open cursors, query vectors swapped",
+        "statements": "EXECUTE FUNCTION UDF_UT_vector_js1([[2], [1]], [[1], [1]])",
+        "results": [
+            {
+                "n": 50,
+                "a": 0,
+                "b": -50
+            }
+        ]
+    },
+    {
+        "description": "MB-76526 - CREATE FUNCTION (RECURSIVE_CTE() with the query vector from $anchor)",
+        "statements": "CREATE OR REPLACE FUNCTION UDF_UT_vector_inline2() LANGUAGE INLINE AS ((SELECT RAW r.d FROM RECURSIVE_CTE('SELECT 0 AS n, [[1], [1]] AS q, [[1, 2], [1, 0]] AS v', 'SELECT a.n + 1 AS n, a.v, CASE WHEN a.n % 2 = 0 THEN [[2], [1]] ELSE [[1], [1]] END AS q, SPARSE_VECTOR_DISTANCE(a.v, $anchor[0].q) AS d FROM $anchor AS a WHERE a.n < 4') AS r WHERE r.d IS NOT MISSING ORDER BY r.n))",
+        "results": []
+    },
+    {
+        "description": "MB-76526 - RECURSIVE_CTE() uses the query vector of each level",
+        "statements": "EXECUTE FUNCTION UDF_UT_vector_inline2()",
+        "results": [
+            [
+                -1,
+                0,
+                -1,
+                0
+            ]
+        ]
+    }
+]

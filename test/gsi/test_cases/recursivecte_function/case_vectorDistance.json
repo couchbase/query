@@ -1,0 +1,167 @@
+[
+    {
+        "testcase": "MB-76526 $anchor, and so the query vector, is different at each level",
+        "statements": "SELECT res.id, res.d FROM RECURSIVE_CTE(\"SELECT t.id, t.v FROM [{'id':1,'p':0,'v':[1,0]},{'id':2,'p':1,'v':[0,1]},{'id':3,'p':2,'v':[5,6]}] AS t WHERE t.p = 0\", \"SELECT t.id, t.v, VECTOR_DISTANCE(t.v, $anchor[0].v, 'l2_squared') AS d FROM [{'id':1,'p':0,'v':[1,0]},{'id':2,'p':1,'v':[0,1]},{'id':3,'p':2,'v':[5,6]}] AS t WHERE t.p = $anchor[0].id\") AS res ORDER BY res.id",
+        "results": [
+            {
+                "id": 1
+            },
+            {
+                "id": 2,
+                "d": 2
+            },
+            {
+                "id": 3,
+                "d": 50
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76526 RECURSIVE_CTE() keeps the named arguments of the calling statement",
+        "namedArgs": {
+            "q": 7
+        },
+        "statements": "SELECT t.id, $q AS b, ARRAY_LENGTH(RECURSIVE_CTE(\"SELECT 1 AS n\", \"SELECT 2 AS n FROM [1] AS z WHERE $anchor[0].n = 1\")) AS c, $q AS a FROM [{'id':1,'v':[1,1],'s':[[1],[1]]},{'id':2,'v':[1,2],'s':[[1],[2]]},{'id':3,'v':[1,3],'s':[[1],[3]]}] AS t ORDER BY t.id",
+        "results": [
+            {
+                "id": 1,
+                "b": 7,
+                "c": 2,
+                "a": 7
+            },
+            {
+                "id": 2,
+                "b": 7,
+                "c": 2,
+                "a": 7
+            },
+            {
+                "id": 3,
+                "b": 7,
+                "c": 2,
+                "a": 7
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76526 RECURSIVE_CTE() with an argument of the same name",
+        "namedArgs": {
+            "q": 7
+        },
+        "statements": "SELECT t.id, $q AS b, RECURSIVE_CTE(\"SELECT $q AS n\", \"SELECT 0 AS n FROM [1] AS z WHERE $anchor[0].n = 9\", {\"arguments\":{\"q\":9}})[*].n AS c, $q AS a FROM [{'id':1,'v':[1,1],'s':[[1],[1]]},{'id':2,'v':[1,2],'s':[[1],[2]]},{'id':3,'v':[1,3],'s':[[1],[3]]}] AS t ORDER BY t.id",
+        "results": [
+            {
+                "id": 1,
+                "b": 7,
+                "c": [
+                    9,
+                    0
+                ],
+                "a": 7
+            },
+            {
+                "id": 2,
+                "b": 7,
+                "c": [
+                    9,
+                    0
+                ],
+                "a": 7
+            },
+            {
+                "id": 3,
+                "b": 7,
+                "c": [
+                    9,
+                    0
+                ],
+                "a": 7
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76526 RECURSIVE_CTE() keeps the positional arguments of the calling statement",
+        "positionalArgs": [
+            7
+        ],
+        "statements": "SELECT t.id, $1 AS b, ARRAY_LENGTH(RECURSIVE_CTE(\"SELECT 1 AS n\", \"SELECT 2 AS n FROM [1] AS z WHERE $anchor[0].n = 1\")) AS c, $1 AS a FROM [{'id':1,'v':[1,1],'s':[[1],[1]]},{'id':2,'v':[1,2],'s':[[1],[2]]},{'id':3,'v':[1,3],'s':[[1],[3]]}] AS t ORDER BY t.id",
+        "results": [
+            {
+                "id": 1,
+                "b": 7,
+                "c": 2,
+                "a": 7
+            },
+            {
+                "id": 2,
+                "b": 7,
+                "c": 2,
+                "a": 7
+            },
+            {
+                "id": 3,
+                "b": 7,
+                "c": 2,
+                "a": 7
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76526 RECURSIVE_CTE() keeps the dense query vector of the calling statement",
+        "namedArgs": {
+            "q": [
+                1,
+                3
+            ]
+        },
+        "statements": "SELECT t.id, VECTOR_DISTANCE(t.v, $q, 'l2_squared') AS d, ARRAY_LENGTH(RECURSIVE_CTE(\"SELECT 1 AS n\", \"SELECT 2 AS n FROM [1] AS z WHERE $anchor[0].n = 1\")) AS c FROM [{'id':1,'v':[1,1],'s':[[1],[1]]},{'id':2,'v':[1,2],'s':[[1],[2]]},{'id':3,'v':[1,3],'s':[[1],[3]]}] AS t ORDER BY t.id",
+        "results": [
+            {
+                "id": 1,
+                "d": 4,
+                "c": 2
+            },
+            {
+                "id": 2,
+                "d": 1,
+                "c": 2
+            },
+            {
+                "id": 3,
+                "d": 0,
+                "c": 2
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76526 RECURSIVE_CTE() keeps the sparse query vector of the calling statement",
+        "namedArgs": {
+            "q": [
+                [
+                    1
+                ],
+                [
+                    2
+                ]
+            ]
+        },
+        "statements": "SELECT t.id, SPARSE_VECTOR_DISTANCE(t.s, $q) AS d, ARRAY_LENGTH(RECURSIVE_CTE(\"SELECT 1 AS n\", \"SELECT 2 AS n FROM [1] AS z WHERE $anchor[0].n = 1\")) AS c FROM [{'id':1,'v':[1,1],'s':[[1],[1]]},{'id':2,'v':[1,2],'s':[[1],[2]]},{'id':3,'v':[1,3],'s':[[1],[3]]}] AS t ORDER BY t.id",
+        "results": [
+            {
+                "id": 1,
+                "d": -2,
+                "c": 2
+            },
+            {
+                "id": 2,
+                "d": -4,
+                "c": 2
+            },
+            {
+                "id": 3,
+                "d": -6,
+                "c": 2
+            }
+        ]
+    }
+]
