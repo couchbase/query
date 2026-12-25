@@ -174,6 +174,7 @@ type transactionMutationsState struct {
 	curKeyspace      string
 	curLog           int
 	usedMemory       int64
+	replacedMemory   int64 // part of usedMemory that is released when current statement succeeds
 	memoryQuota      uint64
 }
 
@@ -329,13 +330,17 @@ func (this *TransactionMutations) SetSavepoint(sname string) (err errors.Error) 
 	this.mutex.Lock()
 	defer this.mutex.Unlock()
 
-	// set log position and Add savepoint marker to transaction log
-	this.savepoints[sname] = this.TotalMutations()
-	return this.AddMarker(sname, TL_SAVEPOINT)
+	// Add savepoint marker to transaction log and set log position. On error existing savepoint must not move
+	pos := this.TotalMutations()
+	if err = this.AddMarker(sname, TL_SAVEPOINT); err == nil {
+		this.savepoints[sname] = pos
+	}
+	return err
 }
 
 /* Given savepoint, get transaction log number, and position in the log.
  * If name == "" use as keyspace marker position
+ * For a named savepoint the position is just after its own marker, so that the savepoint survives the rollback
  */
 
 func (this *TransactionMutations) GetSavepointRange(sname string) (slog, sindex uint64, undo bool, err errors.Error) {
@@ -364,6 +369,10 @@ func (this *TransactionMutations) GetSavepointRange(sname string) (slog, sindex 
 
 	slog = sindex / uint64(this.logSize)
 	sindex %= uint64(this.logSize)
+	if sname != "" {
+		// Must follow the divide: marker can be last entry of the log and next log might not exist
+		sindex++
+	}
 	return slog, sindex, true, nil
 }
 
@@ -572,6 +581,7 @@ func (this *TransactionMutations) Add(op MutateOp, keyspace, bucketName, scopeNa
 
 		}
 	}
+	addedSize := memSize // new delta keyspace, transaction log
 
 	if err == nil {
 		// Add mutation value to current delta keyspace
@@ -588,10 +598,16 @@ func (this *TransactionMutations) Add(op MutateOp, keyspace, bucketName, scopeNa
 		mv.Val = val
 		mv.TxnMeta = txnMeta
 		mv.User = user
-		if len(this.savepoints) == 0 && mmv != nil {
-			memSize -= mmv.memSize
-		} else {
-			memSize += _MUTATIONVALUE_SZ + int64(len(key))
+		memSize += _MUTATIONVALUE_SZ + int64(len(key))
+		var replacedSize int64
+		if mmv != nil {
+			if (flags & MV_FLAGS_WRITE) == 0 {
+				// Replaced now
+				memSize -= this.replacedSize(key, mmv)
+			} else if dk.Get(key) == nil {
+				// Released when statement succeeds, see MergeDeltaKeyspace()
+				replacedSize = this.replacedSize(key, mmv)
+			}
 		}
 
 		var b []byte
@@ -603,7 +619,11 @@ func (this *TransactionMutations) Add(op MutateOp, keyspace, bucketName, scopeNa
 		mv.memSize = valSize + int64(len(b))
 		memSize += mv.memSize
 
+		this.replacedMemory += replacedSize
 		if err = this.TrackMemoryQuota(memSize); err != nil {
+			this.replacedMemory -= replacedSize
+			// mutation is rejected, but these are already added
+			this.addUsedMemory(addedSize)
 			return retCas, err
 		}
 
@@ -611,6 +631,18 @@ func (this *TransactionMutations) Add(op MutateOp, keyspace, bucketName, scopeNa
 	}
 
 	return retCas, err
+}
+
+/* Memory released when mutation value is replaced.
+   With savepoints the old value is still referenced by the transaction log
+*/
+
+func (this *TransactionMutations) replacedSize(key string, mv *MutationValue) int64 {
+	size := _MUTATIONVALUE_SZ + int64(len(key))
+	if len(this.savepoints) == 0 {
+		size += mv.memSize
+	}
+	return size
 }
 
 /* Set current Log position
@@ -638,10 +670,10 @@ func (this *TransactionMutations) SetCurLog() (tl *TransactionLog, err errors.Er
 func (this *TransactionMutations) AddMarker(keyspace string, logType int) (err errors.Error) {
 	var tl *TransactionLog
 	if tl, err = this.SetCurLog(); err == nil && tl != nil {
-		var memSize int64
-		err = tl.Add(keyspace, nil, logType, &memSize)
-		if err == nil {
-			err = this.TrackMemoryQuota(memSize)
+		// check quota first, so that marker is not left in the log on error
+		memSize := _TRANSACTIONLOGVALUE_SZ + int64(len(keyspace))
+		if err = this.TrackMemoryQuota(memSize); err == nil {
+			err = tl.Add(keyspace, nil, logType, &memSize)
 		}
 	}
 	return err
@@ -691,7 +723,7 @@ func (this *TransactionMutations) DeleteAll(delta bool, memSize *int64) {
 	// delete trasaction logs
 	for _, tl := range this.logs {
 		if tl != nil {
-			tl.DeleteAll(0, memSize)
+			tl.DeleteAll(0, true, memSize)
 			_TRANSACTIONLOGVALUES_POOL.Put(tl.logValues)
 		}
 	}
@@ -774,7 +806,7 @@ func (this *TransactionMutations) UndoLog(sLog, sLogValIndex uint64) (err errors
 					} else {
 						this.logs = this.logs[:dcl]
 					}
-					tl.DeleteAll(pos, &memSize)
+					tl.DeleteAll(pos, false, &memSize)
 				}
 			}
 		}
@@ -797,7 +829,7 @@ func (this *TransactionMutations) UndoLog(sLog, sLogValIndex uint64) (err errors
 						case TL_SAVEPOINT:
 							delete(this.savepoints, tlv.key)
 						case TL_DOCUMENT:
-							if err1 := tlv.Undo(dk, &memSize); err1 == nil && err == nil {
+							if err1 := tlv.Undo(dk, &memSize); err1 != nil && err == nil {
 								err = err1
 							}
 						}
@@ -813,7 +845,6 @@ func (this *TransactionMutations) UndoLog(sLog, sLogValIndex uint64) (err errors
 		}
 		this.curLog = startLog
 		this.logs = this.logs[:this.curLog+1]
-		this.curKeyspace = ""
 		this.curStartLogIndex = this.TotalMutations()
 		for s, v := range this.savepoints {
 			if v > this.curStartLogIndex {
@@ -822,9 +853,14 @@ func (this *TransactionMutations) UndoLog(sLog, sLogValIndex uint64) (err errors
 			}
 		}
 	}
-	if err == nil {
-		err = this.TrackMemoryQuota(-memSize)
-	}
+
+	// Statement is undone. Reset even when there are no savepoints, otherwise next statement on the same keyspace
+	// will not add keyspace marker and uses stale start position
+	this.curKeyspace = ""
+
+	// undo must not fail due to quota
+	this.replacedMemory = 0
+	this.addUsedMemory(-memSize)
 
 	return err
 }
@@ -871,10 +907,10 @@ func (this *TransactionMutations) MergeDeltaKeyspace() (err errors.Error) {
 		mmv, ok := mdk.values[key]
 		// current is DELETE and original one is INSERT remove from delta keyspace
 		if ok && mv.Op == MOP_DELETE && mmv.Op == MOP_INSERT && (mmv.Flags&MV_FLAGS_WRITE) != 0 {
-			memSize -= _MUTATIONVALUE_SZ + int64(len(key))
 			mdk.values[key] = nil
 			delete(mdk.values, key)
 			if mv != nil {
+				memSize -= _MUTATIONVALUE_SZ + int64(len(key)) + mv.memSize
 				*mv = MutationValue{}
 				_MUTATIONVALUE_POOL.Put(mv)
 			}
@@ -883,9 +919,7 @@ func (this *TransactionMutations) MergeDeltaKeyspace() (err errors.Error) {
 		}
 
 		if mmv != nil {
-			if len(this.savepoints) == 0 {
-				memSize -= mmv.memSize
-			}
+			memSize -= this.replacedSize(key, mmv)
 			*mmv = MutationValue{}
 			_MUTATIONVALUE_POOL.Put(mmv)
 		}
@@ -895,15 +929,22 @@ func (this *TransactionMutations) MergeDeltaKeyspace() (err errors.Error) {
 	}
 
 	if len(this.savepoints) > 0 {
-		// savepoints present add end TL_KEYSPACE marker
-		err = this.AddMarker(keyspace, TL_KEYSPACE)
+		// savepoints present add end TL_KEYSPACE marker. Required by UndoLog(), so quota is not checked
+		var tl *TransactionLog
+		if tl, err = this.SetCurLog(); err == nil {
+			err = tl.Add(keyspace, nil, TL_KEYSPACE, &memSize)
+		}
 	}
 
 	// reset curKeyspace
 	this.curKeyspace = ""
 	this.curStartLogIndex = this.TotalMutations()
 
-	return this.TrackMemoryQuota(memSize)
+	// Mutations are already merged and can't be undone by the statement rollback. Don't fail the statement,
+	// next mutation checks the quota.
+	this.replacedMemory = 0
+	this.addUsedMemory(memSize)
+	return err
 }
 
 // Get keys in given delta keyspace
@@ -1024,10 +1065,15 @@ func (this *TransactionLog) Len() int {
 	return len(this.logValues)
 }
 
-func (this *TransactionLog) DeleteAll(pos int, memSize *int64) {
+// oldValues is false when the old values are still in use by the delta keyspace
+
+func (this *TransactionLog) DeleteAll(pos int, oldValues bool, memSize *int64) {
 	for i, tlv := range this.logValues {
 		if i >= pos && tlv != nil {
-			*memSize += tlv.oldMemSize
+			*memSize += _TRANSACTIONLOGVALUE_SZ + int64(len(tlv.key))
+			if oldValues {
+				*memSize += tlv.oldMemSize
+			}
 			this.logValues[i] = nil
 			*tlv = TransactionLogValue{}
 			_TRANSACTIONLOGVALUE_POOL.Put(tlv)
@@ -1090,9 +1136,20 @@ func (this *TransactionLogValue) Undo(dk *DeltaKeyspace, memSize *int64) (err er
 	return nil
 }
 
+// Account memory without checking the quota
+
+func (this *TransactionMutations) addUsedMemory(size int64) int64 {
+	return atomic.AddInt64(&this.usedMemory, size)
+}
+
+// Account memory. If that exceeds the quota returns error and memory is not accounted. Releasing memory never fails.
+// Quota is checked without the values that are replaced by the current statement.
+
 func (this *TransactionMutations) TrackMemoryQuota(size int64) errors.Error {
-	sz := atomic.AddInt64(&this.usedMemory, size)
-	if this.memoryQuota > 0 && sz > int64(this.memoryQuota) {
+	sz := this.addUsedMemory(size)
+	if size > 0 && this.memoryQuota > 0 && sz-this.replacedMemory > int64(this.memoryQuota) {
+		this.addUsedMemory(-size)
+		sz -= this.replacedMemory
 		return errors.NewTransactionMemoryQuotaExceededError(int64(this.memoryQuota), sz)
 	}
 
@@ -1100,5 +1157,5 @@ func (this *TransactionMutations) TrackMemoryQuota(size int64) errors.Error {
 }
 
 func (this *TransactionMutations) TransactionUsedMemory() int64 {
-	return this.usedMemory
+	return atomic.LoadInt64(&this.usedMemory)
 }

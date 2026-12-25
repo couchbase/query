@@ -1,5 +1,252 @@
 [
     {
+        "testcase": "Window Aggregates sliding frame decimals and integers",
+        "statements": "SELECT t.i, SUM(t.v) OVER (ORDER BY t.i ROWS BETWEEN 3 PRECEDING AND 1 FOLLOWING) AS s, COUNT(t.v) OVER (ORDER BY t.i ROWS BETWEEN 3 PRECEDING AND 1 FOLLOWING) AS c FROM [{'i':1,'v':0.5}, {'i':2,'v':2}, {'i':3,'v':null}, {'i':4,'v':1.25}, {'i':5,'v':3}, {'i':6,'v':-1}, {'i':7,'v':null}, {'i':8,'v':null}, {'i':9,'v':null}, {'i':10,'v':null}, {'i':11,'v':null}, {'i':12,'v':4}, {'i':13,'v':0.75}, {'i':14,'v':1}, {'i':15,'v':2}] AS t ORDER BY t.i",
+        "results": [
+            {
+                "i": 1,
+                "s": 2.5,
+                "c": 2
+            },
+            {
+                "i": 2,
+                "s": 2.5,
+                "c": 2
+            },
+            {
+                "i": 3,
+                "s": 3.75,
+                "c": 3
+            },
+            {
+                "i": 4,
+                "s": 6.75,
+                "c": 4
+            },
+            {
+                "i": 5,
+                "s": 5.25,
+                "c": 4
+            },
+            {
+                "i": 6,
+                "s": 3.25,
+                "c": 3
+            },
+            {
+                "i": 7,
+                "s": 3.25,
+                "c": 3
+            },
+            {
+                "i": 8,
+                "s": 2,
+                "c": 2
+            },
+            {
+                "i": 9,
+                "s": -1,
+                "c": 1
+            },
+            {
+                "i": 10,
+                "s": null,
+                "c": 0
+            },
+            {
+                "i": 11,
+                "s": 4,
+                "c": 1
+            },
+            {
+                "i": 12,
+                "s": 4.75,
+                "c": 2
+            },
+            {
+                "i": 13,
+                "s": 5.75,
+                "c": 3
+            },
+            {
+                "i": 14,
+                "s": 7.75,
+                "c": 4
+            },
+            {
+                "i": 15,
+                "s": 7.75,
+                "c": 4
+            }
+        ]
+    },
+    {
+        "testcase": "Window Aggregates FILTER sliding frame",
+        "statements": "SELECT t.i, SUM(t.v) FILTER (WHERE t.v < 4) OVER (ORDER BY t.i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS s, AVG(t.v) FILTER (WHERE t.v < 4) OVER (ORDER BY t.i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS a, COUNT(t.v) FILTER (WHERE t.v < 4) OVER (ORDER BY t.i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS c, COUNTN(t.v) FILTER (WHERE t.v < 4) OVER (ORDER BY t.i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS cn, COUNT(*) FILTER (WHERE t.v < 4) OVER (ORDER BY t.i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS cs FROM [{'i':1,'v':1}, {'i':2,'v':5}, {'i':3,'v':2}, {'i':4,'v':6}, {'i':5,'v':3}, {'i':6,'v':4}, {'i':7,'v':1}] AS t ORDER BY t.i",
+        "results": [
+            {
+                "i": 1,
+                "s": 1,
+                "a": 1,
+                "c": 1,
+                "cn": 1,
+                "cs": 1
+            },
+            {
+                "i": 2,
+                "s": 1,
+                "a": 1,
+                "c": 1,
+                "cn": 1,
+                "cs": 1
+            },
+            {
+                "i": 3,
+                "s": 2,
+                "a": 2,
+                "c": 1,
+                "cn": 1,
+                "cs": 1
+            },
+            {
+                "i": 4,
+                "s": 2,
+                "a": 2,
+                "c": 1,
+                "cn": 1,
+                "cs": 1
+            },
+            {
+                "i": 5,
+                "s": 3,
+                "a": 3,
+                "c": 1,
+                "cn": 1,
+                "cs": 1
+            },
+            {
+                "i": 6,
+                "s": 3,
+                "a": 3,
+                "c": 1,
+                "cn": 1,
+                "cs": 1
+            },
+            {
+                "i": 7,
+                "s": 1,
+                "a": 1,
+                "c": 1,
+                "cn": 1,
+                "cs": 1
+            }
+        ]
+    },
+    {
+        "testcase": "Window Aggregates FILTER sliding frame following rows",
+        "statements": "SELECT t.i, SUM(t.v) FILTER (WHERE t.v < 4) OVER (ORDER BY t.i ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS s, AVG(t.v) FILTER (WHERE t.v < 4) OVER (ORDER BY t.i ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS a, COUNT(t.v) FILTER (WHERE t.v < 4) OVER (ORDER BY t.i ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS c, COUNTN(t.v) FILTER (WHERE t.v < 4) OVER (ORDER BY t.i ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS cn, COUNT(*) FILTER (WHERE t.v < 4) OVER (ORDER BY t.i ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS cs FROM [{'i':1,'v':1}, {'i':2,'v':5}, {'i':3,'v':2}, {'i':4,'v':6}, {'i':5,'v':3}, {'i':6,'v':4}, {'i':7,'v':1}] AS t ORDER BY t.i",
+        "results": [
+            {
+                "i": 1,
+                "s": 1,
+                "a": 1,
+                "c": 1,
+                "cn": 1,
+                "cs": 1
+            },
+            {
+                "i": 2,
+                "s": 3,
+                "a": 1.5,
+                "c": 2,
+                "cn": 2,
+                "cs": 2
+            },
+            {
+                "i": 3,
+                "s": 2,
+                "a": 2,
+                "c": 1,
+                "cn": 1,
+                "cs": 1
+            },
+            {
+                "i": 4,
+                "s": 5,
+                "a": 2.5,
+                "c": 2,
+                "cn": 2,
+                "cs": 2
+            },
+            {
+                "i": 5,
+                "s": 3,
+                "a": 3,
+                "c": 1,
+                "cn": 1,
+                "cs": 1
+            },
+            {
+                "i": 6,
+                "s": 4,
+                "a": 2,
+                "c": 2,
+                "cn": 2,
+                "cs": 2
+            },
+            {
+                "i": 7,
+                "s": 1,
+                "a": 1,
+                "c": 1,
+                "cn": 1,
+                "cs": 1
+            }
+        ]
+    },
+    {
+        "testcase": "Window Aggregates FILTER sliding frame without rows",
+        "statements": "SELECT t.i, SUM(t.v) FILTER (WHERE t.v < 4) OVER (ORDER BY t.i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS s, AVG(t.v) FILTER (WHERE t.v < 4) OVER (ORDER BY t.i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS a, COUNT(t.v) FILTER (WHERE t.v < 4) OVER (ORDER BY t.i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS c FROM [{'i':1,'v':5}, {'i':2,'v':6}, {'i':3,'v':1}, {'i':4,'v':7}, {'i':5,'v':8}, {'i':6,'v':2}] AS t ORDER BY t.i",
+        "results": [
+            {
+                "i": 1,
+                "s": null,
+                "a": null,
+                "c": 0
+            },
+            {
+                "i": 2,
+                "s": null,
+                "a": null,
+                "c": 0
+            },
+            {
+                "i": 3,
+                "s": 1,
+                "a": 1,
+                "c": 1
+            },
+            {
+                "i": 4,
+                "s": 1,
+                "a": 1,
+                "c": 1
+            },
+            {
+                "i": 5,
+                "s": null,
+                "a": null,
+                "c": 0
+            },
+            {
+                "i": 6,
+                "s": 2,
+                "a": 2,
+                "c": 1
+            }
+        ]
+    },
+    {
         "testcase": "Aggregates",
         "ignore": "index_id",
         "ordered": false,
@@ -494,6 +741,252 @@
             {
                 "w1": 8,
                 "w2": 10
+            }
+        ]
+    },
+    {
+        "testcase": "Window Aggregates sliding frame without numbers",
+        "statements": "SELECT t.i, SUM(t.v) OVER (ORDER BY t.i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS s, AVG(t.v) OVER (ORDER BY t.i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS a, COUNT(t.v) OVER (ORDER BY t.i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS c FROM [{'i':1,'v':5}, {'i':2,'v':null}, {'i':3,'v':null}, {'i':4,'v':null}, {'i':5,'v':7}, {'i':6,'v':null}, {'i':7,'v':null}, {'i':8,'v':-3}, {'i':9,'v':3}, {'i':10,'v':null}] AS t ORDER BY t.i",
+        "results": [
+            {
+                "i": 1,
+                "s": 5,
+                "a": 5,
+                "c": 1
+            },
+            {
+                "i": 2,
+                "s": 5,
+                "a": 5,
+                "c": 1
+            },
+            {
+                "i": 3,
+                "s": null,
+                "a": null,
+                "c": 0
+            },
+            {
+                "i": 4,
+                "s": null,
+                "a": null,
+                "c": 0
+            },
+            {
+                "i": 5,
+                "s": 7,
+                "a": 7,
+                "c": 1
+            },
+            {
+                "i": 6,
+                "s": 7,
+                "a": 7,
+                "c": 1
+            },
+            {
+                "i": 7,
+                "s": null,
+                "a": null,
+                "c": 0
+            },
+            {
+                "i": 8,
+                "s": -3,
+                "a": -3,
+                "c": 1
+            },
+            {
+                "i": 9,
+                "s": 0,
+                "a": 0,
+                "c": 2
+            },
+            {
+                "i": 10,
+                "s": 3,
+                "a": 3,
+                "c": 1
+            }
+        ]
+    },
+    {
+        "testcase": "Window Aggregates sliding frame large value",
+        "statements": "SELECT t.i, SUM(t.v) OVER (ORDER BY t.i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS s, AVG(t.v) OVER (ORDER BY t.i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS a, COUNT(t.v) OVER (ORDER BY t.i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS c FROM [{'i':1,'v':1e20}, {'i':2,'v':1}, {'i':3,'v':2}, {'i':4,'v':3}] AS t ORDER BY t.i",
+        "results": [
+            {
+                "i": 1,
+                "s": 1e+20,
+                "a": 1e+20,
+                "c": 1
+            },
+            {
+                "i": 2,
+                "s": 1e+20,
+                "a": 5e+19,
+                "c": 2
+            },
+            {
+                "i": 3,
+                "s": 3,
+                "a": 1.5,
+                "c": 2
+            },
+            {
+                "i": 4,
+                "s": 5,
+                "a": 2.5,
+                "c": 2
+            }
+        ]
+    },
+    {
+        "testcase": "Window Aggregates sliding frame integers",
+        "statements": "SELECT t.i, SUM(t.v) OVER (ORDER BY t.i ROWS BETWEEN 2 PRECEDING AND 1 FOLLOWING) AS s, AVG(t.v) OVER (ORDER BY t.i ROWS BETWEEN 2 PRECEDING AND 1 FOLLOWING) AS a, COUNT(t.v) OVER (ORDER BY t.i ROWS BETWEEN 2 PRECEDING AND 1 FOLLOWING) AS c FROM [{'i':1,'v':3}, {'i':2,'v':0}, {'i':3,'v':-4}, {'i':4,'v':4}, {'i':5,'v':8}, {'i':6,'v':1}, {'i':7,'v':null}, {'i':8,'v':6}, {'i':9,'v':2}] AS t ORDER BY t.i",
+        "results": [
+            {
+                "i": 1,
+                "s": 3,
+                "a": 1.5,
+                "c": 2
+            },
+            {
+                "i": 2,
+                "s": -1,
+                "a": -0.3333333333333333,
+                "c": 3
+            },
+            {
+                "i": 3,
+                "s": 3,
+                "a": 0.75,
+                "c": 4
+            },
+            {
+                "i": 4,
+                "s": 8,
+                "a": 2,
+                "c": 4
+            },
+            {
+                "i": 5,
+                "s": 9,
+                "a": 2.25,
+                "c": 4
+            },
+            {
+                "i": 6,
+                "s": 13,
+                "a": 4.333333333333333,
+                "c": 3
+            },
+            {
+                "i": 7,
+                "s": 15,
+                "a": 5,
+                "c": 3
+            },
+            {
+                "i": 8,
+                "s": 9,
+                "a": 3,
+                "c": 3
+            },
+            {
+                "i": 9,
+                "s": 8,
+                "a": 4,
+                "c": 2
+            }
+        ]
+    },
+    {
+        "testcase": "Window Aggregates sliding frame decimals",
+        "statements": "SELECT t.i, SUM(t.v) OVER (ORDER BY t.i ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS s, AVG(t.v) OVER (ORDER BY t.i ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS a, COUNT(t.v) OVER (ORDER BY t.i ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS c FROM [{'i':1,'v':0.5}, {'i':2,'v':null}, {'i':3,'v':1}, {'i':4,'v':2.25}, {'i':5,'v':null}, {'i':6,'v':null}, {'i':7,'v':4}] AS t ORDER BY t.i",
+        "results": [
+            {
+                "i": 1,
+                "s": 0.5,
+                "a": 0.5,
+                "c": 1
+            },
+            {
+                "i": 2,
+                "s": 1.5,
+                "a": 0.75,
+                "c": 2
+            },
+            {
+                "i": 3,
+                "s": 3.25,
+                "a": 1.625,
+                "c": 2
+            },
+            {
+                "i": 4,
+                "s": 3.25,
+                "a": 1.625,
+                "c": 2
+            },
+            {
+                "i": 5,
+                "s": 2.25,
+                "a": 2.25,
+                "c": 1
+            },
+            {
+                "i": 6,
+                "s": 4,
+                "a": 4,
+                "c": 1
+            },
+            {
+                "i": 7,
+                "s": 4,
+                "a": 4,
+                "c": 1
+            }
+        ]
+    },
+    {
+        "testcase": "Window Aggregates sliding frame following rows",
+        "statements": "SELECT t.i, SUM(t.v) OVER (ORDER BY t.i ROWS BETWEEN 1 FOLLOWING AND 2 FOLLOWING) AS s, AVG(t.v) OVER (ORDER BY t.i ROWS BETWEEN 1 FOLLOWING AND 2 FOLLOWING) AS a, COUNT(t.v) OVER (ORDER BY t.i ROWS BETWEEN 1 FOLLOWING AND 2 FOLLOWING) AS c FROM [{'i':1,'v':5}, {'i':2,'v':null}, {'i':3,'v':null}, {'i':4,'v':0.5}, {'i':5,'v':2}, {'i':6,'v':3}] AS t ORDER BY t.i",
+        "results": [
+            {
+                "i": 1,
+                "s": null,
+                "a": null,
+                "c": 0
+            },
+            {
+                "i": 2,
+                "s": 0.5,
+                "a": 0.5,
+                "c": 1
+            },
+            {
+                "i": 3,
+                "s": 2.5,
+                "a": 1.25,
+                "c": 2
+            },
+            {
+                "i": 4,
+                "s": 5,
+                "a": 2.5,
+                "c": 2
+            },
+            {
+                "i": 5,
+                "s": 3,
+                "a": 3,
+                "c": 1
+            },
+            {
+                "i": 6,
+                "s": null,
+                "a": null,
+                "c": 0
             }
         ]
     },
@@ -2730,6 +3223,90 @@
                 "w5": 110,
                 "w6": "None",
                 "w7": 1000
+            }
+        ]
+    },
+    {
+        "testcase": "Window functions offset 2000000000 past the end of partition",
+        "statements": "SELECT t.i, LAG(t.x, 2000000000) OVER (ORDER BY t.i) AS lg, LEAD(t.x, 2000000000, -1) OVER (ORDER BY t.i) AS ld, NTH_VALUE(t.x, 2000000000) OVER (ORDER BY t.i) AS nv FROM [{'i':1,'x':1},{'i':2,'x':2}] AS t ORDER BY t.i",
+        "results": [
+            {
+                "i": 1,
+                "ld": -1,
+                "lg": null,
+                "nv": null
+            },
+            {
+                "i": 2,
+                "ld": -1,
+                "lg": null,
+                "nv": null
+            }
+        ]
+    },
+    {
+        "testcase": "Window functions offset 12000000000000 past the end of partition",
+        "statements": "SELECT t.i, LAG(t.x, 12000000000000) OVER (ORDER BY t.i) AS lg, LEAD(t.x, 12000000000000, -1) OVER (ORDER BY t.i) AS ld, NTH_VALUE(t.x, 12000000000000) OVER (ORDER BY t.i) AS nv FROM [{'i':1,'x':1},{'i':2,'x':2}] AS t ORDER BY t.i",
+        "results": [
+            {
+                "i": 1,
+                "ld": -1,
+                "lg": null,
+                "nv": null
+            },
+            {
+                "i": 2,
+                "ld": -1,
+                "lg": null,
+                "nv": null
+            }
+        ]
+    },
+    {
+        "testcase": "Window functions offset 1000000000000000000 past the end of partition",
+        "statements": "SELECT t.i, LAG(t.x, 1000000000000000000) OVER (ORDER BY t.i) AS lg, LEAD(t.x, 1000000000000000000, -1) OVER (ORDER BY t.i) AS ld, NTH_VALUE(t.x, 1000000000000000000) OVER (ORDER BY t.i) AS nv FROM [{'i':1,'x':1},{'i':2,'x':2}] AS t ORDER BY t.i",
+        "results": [
+            {
+                "i": 1,
+                "ld": -1,
+                "lg": null,
+                "nv": null
+            },
+            {
+                "i": 2,
+                "ld": -1,
+                "lg": null,
+                "nv": null
+            }
+        ]
+    },
+    {
+        "testcase": "Window functions offset 20",
+        "statements": "SELECT t.* FROM (SELECT d, LAG(d, 20) OVER (ORDER BY d) AS lg, LEAD(d, 20) OVER (ORDER BY d) AS ld, NTH_VALUE(d, 20) OVER (ORDER BY d ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS nv FROM ARRAY_RANGE(0, 22) AS d) AS t WHERE t.d IN [0, 1, 20, 21] ORDER BY t.d",
+        "results": [
+            {
+                "d": 0,
+                "ld": 20,
+                "lg": null,
+                "nv": 19
+            },
+            {
+                "d": 1,
+                "ld": 21,
+                "lg": null,
+                "nv": 19
+            },
+            {
+                "d": 20,
+                "ld": null,
+                "lg": 0,
+                "nv": 19
+            },
+            {
+                "d": 21,
+                "ld": null,
+                "lg": 1,
+                "nv": 19
             }
         ]
     }

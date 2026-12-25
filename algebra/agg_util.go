@@ -477,3 +477,25 @@ func compute_nth_value(item, cumpart value.Value, expr expression.Expression, ni
 	}
 	return nil
 }
+
+/*
+Subtract the item from total. Only integers without overflow are exact.
+Otherwise total might have lost part of the other values due to rounding.
+*/
+func exactSub(total, item value.Value) (value.NumberValue, bool) {
+	if total.Type() != value.NUMBER || item.Type() != value.NUMBER {
+		return nil, false
+	}
+	t := value.AsNumberValue(total)
+	i := value.AsNumberValue(item)
+	if !isInteger(t) || !isInteger(i) {
+		return nil, false
+	}
+	rv := t.Sub(i)
+	return rv, isInteger(rv)
+}
+
+func isInteger(n value.NumberValue) bool {
+	_, ok := n.ActualForIndex().(int64)
+	return ok
+}

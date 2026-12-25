@@ -53,6 +53,7 @@ type AggregateInfo struct {
 	newCollationValue bool
 	val               value.Value
 	cumVal            value.Value
+	slide             slidingFrame
 	sWindowVal        value.Value
 	eWindowVal        value.Value
 	dupsPreceding     int64
@@ -62,6 +63,77 @@ type AggregateInfo struct {
 	preVal            value.Value
 	preAgg            algebra.Aggregate
 	flags             uint32
+}
+
+/*
+Aggregate of a sliding frame without removing the rows. Each row is aggregated constant number of times.
+
+	older   aggregates of rows [i, end), i >= start. Row leaves the frame by using the next one.
+	newer   aggregate of rows [end, next)
+
+Frame result is older + newer. When all older rows left the frame, rows of the frame become the older rows.
+Start and end of the frame never move backward with in the partition.
+*/
+type slidingFrame struct {
+	older  value.Values // for AVG sum only
+	counts []int64      // AVG only
+	start  int64
+	end    int64
+	newer  value.Value
+	next   int64
+	size   uint64 // tracked memory
+}
+
+// Approximate memory of each older row. Interface, number and count
+const _SLIDING_ROW_SIZE = 16 + 8 + 8
+
+/*
+Allocate older rows
+*/
+func (this *slidingFrame) alloc(n int, context *opContext) error {
+	if cap(this.older) < n {
+		this.release(context)
+		if context.UseRequestQuota() {
+			this.size = uint64(n) * _SLIDING_ROW_SIZE
+			if err := context.TrackValueSize(this.size); err != nil {
+				return err
+			}
+		}
+		this.older = make(value.Values, n)
+	}
+	this.older = this.older[:n]
+	return nil
+}
+
+func (this *slidingFrame) release(context *opContext) {
+	if this.size > 0 {
+		context.ReleaseValueSize(this.size)
+	}
+	*this = slidingFrame{}
+}
+
+/*
+AVG aggregate is object. Store only sum and count, object for each row needs lot more memory.
+*/
+func (this *slidingFrame) setOlder(i int, val value.Value) {
+	if val.Type() == value.OBJECT {
+		if cap(this.counts) < len(this.older) {
+			this.counts = make([]int64, len(this.older))
+		}
+		this.counts = this.counts[:len(this.older)]
+		count, _ := val.Field("count")
+		this.counts[i] = value.AsNumberValue(count).Int64()
+		val, _ = val.Field("sum")
+	}
+	this.older[i] = val
+}
+
+func (this *slidingFrame) getOlder(i int) value.Value {
+	val := this.older[i]
+	if len(this.counts) > 0 && val.Type() == value.NUMBER {
+		return value.NewValue(map[string]interface{}{"sum": val, "count": value.NewValue(this.counts[i])})
+	}
+	return val
 }
 
 /*
@@ -169,6 +241,7 @@ Window operator initial setup information
 */
 func (this *WindowAggregate) setupTerms(parent value.Value) bool {
 	largestOrderAgg := this.plan.Aggregates()[0]
+	prevAggs := this.aggs
 	this.aggs = make([]*AggregateInfo, 0, len(this.plan.Aggregates()))
 	this.addFlags(_WINDOW_RELEASE_CURRENTROW)
 
@@ -177,13 +250,23 @@ func (this *WindowAggregate) setupTerms(parent value.Value) bool {
 	   Find largest ORDER BY terms aggregate. (every aggregate has same PARTITION BY terms)
 	*/
 
-	for _, agg := range this.plan.Aggregates() {
+	for i, agg := range this.plan.Aggregates() {
 		wTerm := agg.WindowTerm()
 		flags, _ := _AGG_FLAGS[agg.Name()]
 
 		// check and reset _WINDOW_RELEASE_CURRENTROW
 		if !algebra.AggregateHasProperty(agg.Name(), algebra.AGGREGATE_WINDOW_RELEASE_CURRENTROW) {
 			this.removeFlags(_WINDOW_RELEASE_CURRENTROW)
+		}
+
+		// These aggregates keep state while evaluating. Plan is shared by all executions of prepared statement
+		// Reopen uses the same copy, context caches LIKE patterns by expression
+		if (flags & (_WINDOW_NTILE | _WINDOW_NTH_VALUE | _WINDOW_LAG | _WINDOW_LEAD)) != 0 {
+			if i < len(prevAggs) {
+				agg = prevAggs[i].agg
+			} else {
+				agg = agg.Copy().(algebra.Aggregate)
+			}
 		}
 
 		// setup aggregate information.
@@ -381,10 +464,16 @@ func (this *AggregateInfo) evaluate(op *WindowAggregate, wf *windowFrame, cItem 
 		if this.incremental {
 			// incremental aggregation, start with previous cumVal
 			this.val = this.cumVal
+			removed := true
 			if wf.cIndex > 0 {
 				// remove the outgoing row of frame from cumVal
 				if (wf.cIndex >= wf.sIndex && wf.sIndex > 0) || (wf.cIndex < wf.sIndex && wf.sIndex < op.nItems) {
 					this.val, err = this.agg.CumulateRemove(op.values[wf.sIndex-1], this.val, &op.operatorCtx)
+					if err == nil && this.val == nil {
+						// can't be removed exactly
+						removed = false
+						this.val, err = this.evaluateSlidingFrame(op, s, e)
+					}
 					if err != nil {
 						return err
 					}
@@ -403,7 +492,7 @@ func (this *AggregateInfo) evaluate(op *WindowAggregate, wf *windowFrame, cItem 
 			}
 
 			// add new row to cumVal
-			for c := s1; c <= e1 && c < op.nItems; c++ {
+			for c := s1; removed && c <= e1 && c < op.nItems; c++ {
 				// setup item for ranking functions
 				item, err = this.getWindowRow(c, op.values[c], op)
 				if err == nil {
@@ -457,6 +546,47 @@ func (this *AggregateInfo) evaluate(op *WindowAggregate, wf *windowFrame, cItem 
 	this.val, err = this.agg.ComputeFinal(this.val, &op.operatorCtx)
 
 	return err
+}
+
+/*
+evaluate the aggregate for rows from s to e, see slidingFrame
+*/
+
+func (this *AggregateInfo) evaluateSlidingFrame(op *WindowAggregate, s, e int64) (value.Value, error) {
+	var err error
+	sf := &this.slide
+
+	if s >= sf.end {
+		// no older rows in the frame
+		if err = sf.alloc(int(e-s+1), &op.operatorCtx); err != nil {
+			return nil, err
+		}
+		sf.start = s
+		sf.end = e + 1
+		sf.next = sf.end
+		sf.newer, err = this.agg.Default(op.values[s], &op.operatorCtx)
+		if err != nil {
+			return nil, err
+		}
+
+		val := sf.newer.Copy()
+		for c := e; c >= s; c-- {
+			val, err = this.agg.CumulateInitial(op.values[c], val, &op.operatorCtx)
+			if err != nil {
+				return nil, err
+			}
+			sf.setOlder(int(c-s), val)
+		}
+		return val, nil
+	}
+
+	for ; sf.next <= e; sf.next++ {
+		sf.newer, err = this.agg.CumulateInitial(op.values[sf.next], sf.newer, &op.operatorCtx)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return this.agg.CumulateIntermediate(sf.newer, sf.getOlder(int(s-sf.start)), &op.operatorCtx)
 }
 
 /*
@@ -1176,6 +1306,10 @@ func (this *WindowAggregate) processWindowAggregates(c int64, item value.Annotat
 				err = aInfo.evaluate(this, wf, c)
 			}
 
+			if e, ok := err.(errors.Error); ok && e.Code() == errors.E_MEMORY_QUOTA_EXCEEDED {
+				this.operatorCtx.Fatal(e)
+				return false
+			}
 			if err != nil {
 				this.operatorCtx.Fatal(errors.NewWindowEvaluationError(err, "Error evaluating Window function."))
 				return false
@@ -1209,6 +1343,9 @@ func (this *WindowAggregate) reopen(context *Context) bool {
 }
 
 func (this *WindowAggregate) recycleValues() {
+	for _, aInfo := range this.aggs {
+		aInfo.slide.release(&this.operatorCtx)
+	}
 	this.values = this.values[0:0]
 	this.nItems = 0
 	this.cItem = 0
