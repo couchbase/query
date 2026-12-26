@@ -167,6 +167,9 @@ func (this *FusionBase) GetOptions(nargs int, item value.Value) error {
 				idx := 0
 				av, avok := v.Index(idx)
 				for avok {
+					if idx >= nargs {
+						return fmt.Errorf("'%s' must not have more than %v entries, one for each result", f, nargs)
+					}
 					if av.Type() != value.OBJECT {
 						return fmt.Errorf("'%s' must be ARRAY of objects", f)
 					}
@@ -562,7 +565,7 @@ func (this *ReciprocalFusion) Evaluate(item value.Value, context Context) (value
 	By(decreasingScoreFn).Sort(rfvs)
 
 	limit := fusion.limit
-	if limit == 0 {
+	if limit == 0 || limit > len(rfvs) {
 		limit = len(rfvs)
 	}
 	srv := make(value.Values, 0, limit)

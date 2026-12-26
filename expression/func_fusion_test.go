@@ -120,3 +120,30 @@ func TestReciprocalFusionArgPanic(t *testing.T) {
 		t.Fatalf("got %v, %v", rv, err)
 	}
 }
+
+func TestReciprocalFusionArgsOptions(t *testing.T) {
+	item := map[string]interface{}{"a": fusionIds("a", 1), "b": fusionIds("b", 1)}
+	for _, args := range []string{"[]", "[{'weight': 1}]", "[{'weight': 1}, {'weight': 2}]"} {
+		rv, err := evalFusion(parseFusion(t, "RECIPROCAL_FUSION({'args': "+args+"}, a, b)"), item)
+		if err != nil || len(fusionFields(rv, "id")) != 2 {
+			t.Errorf("%s: got %v, %v", args, rv, err)
+		}
+	}
+	for _, args := range []string{"[{'weight': 1}, {'weight': 2}, {'weight': 3}]", "[{}, {}, {}]"} {
+		rv, err := evalFusion(parseFusion(t, "RECIPROCAL_FUSION({'args': "+args+"}, a, b)"), item)
+		if e, ok := err.(errors.Error); !ok || !e.ContainsText("'args' must not have more than 2 entries") {
+			t.Errorf("%s: got %v, %v", args, rv, err)
+		}
+	}
+}
+
+// limit is only an upper bound, memory must depend on the number of results
+func TestReciprocalFusionLimit(t *testing.T) {
+	item := map[string]interface{}{"a": fusionIds("a", 2), "b": fusionIds("a", 3)}
+	for limit, expected := range map[int]int{1: 1, 3: 3, 4: 3, 1000000000000000000: 3} {
+		rv, err := evalFusion(parseFusion(t, fmt.Sprintf("RECIPROCAL_FUSION({'limit': %d}, a, b)", limit)), item)
+		if err != nil || len(fusionFields(rv, "id")) != expected {
+			t.Errorf("limit %d: got %v, %v", limit, rv, err)
+		}
+	}
+}
