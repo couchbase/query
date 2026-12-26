@@ -416,6 +416,15 @@ func (this *FusionBase) GetResults(index int, item value.Value) (map[string]floa
 	return this.Aggregator(argOptions.aggregator, rv), nil
 }
 
+// context that supports evaluation in parallel
+type parallelContext interface {
+	Context
+	CopyOpContext() interface{}
+	StopOpContext(stop bool)
+	Park(stop func(bool), changeCallerState bool)
+	Resume(changeCallerState bool)
+}
+
 func (this *FusionBase) parallelArgEvaluate(index int, wg *sync.WaitGroup, operand Expression,
 	item value.Value, context Context) {
 	defer wg.Done()
@@ -426,13 +435,6 @@ func (this *FusionBase) parallelArgEvaluate(index int, wg *sync.WaitGroup, opera
 			this.errs[index] = errors.NewExecutionPanicError(nil, fmt.Sprintf("Panic: %v", r))
 		}
 	}()
-	if ctx, ok := context.(interface{ CopyOpContext() interface{} }); ok {
-		// context
-		if lctx, ok := ctx.CopyOpContext().(Context); ok {
-			context = lctx
-		}
-	}
-
 	rv, err := operand.Evaluate(item, context)
 	if err == nil {
 		// each goroutine sets only its own entry
@@ -442,25 +444,43 @@ func (this *FusionBase) parallelArgEvaluate(index int, wg *sync.WaitGroup, opera
 }
 
 func (this *FusionBase) evaluate(operands Expressions, item value.Value, context Context) (value.Value, error) {
-	wg := &sync.WaitGroup{}
 	this.args = make([]map[string]float64, len(operands)-1)
 	this.errs = make([]error, len(operands)-1)
-	for i, op := range operands {
-		if i == 0 {
-			optionsVal, err := op.Evaluate(item, context)
-			if err != nil {
-				return nil, err
-			} else if optionsVal.Type() == value.MISSING {
-				return value.MISSING_VALUE, nil
-			} else if optionsVal.Type() != value.OBJECT {
-				return value.NULL_VALUE, nil
-			} else if err1 := this.GetOptions(len(operands)-1, optionsVal); err1 != nil {
-				return nil, errors.NewEvaluationWithCauseError(err1, _RECIPROCAL_FUSION_FN_NAME)
-			}
-		} else {
-			wg.Add(1)
-			go this.parallelArgEvaluate(i-1, wg, op, item, context)
+	optionsVal, err := operands[0].Evaluate(item, context)
+	if err != nil {
+		return nil, err
+	} else if optionsVal.Type() == value.MISSING {
+		return value.MISSING_VALUE, nil
+	} else if optionsVal.Type() != value.OBJECT {
+		return value.NULL_VALUE, nil
+	} else if err1 := this.GetOptions(len(operands)-1, optionsVal); err1 != nil {
+		return nil, errors.NewEvaluationWithCauseError(err1, _RECIPROCAL_FUSION_FN_NAME)
+	}
+
+	// each argument has its own context, stop all of them when the operator is stopped
+	contexts := make([]Context, len(operands)-1)
+	pctx, parallel := context.(parallelContext)
+	for i := range contexts {
+		contexts[i] = context
+		if parallel {
+			contexts[i] = pctx.CopyOpContext().(Context)
 		}
+	}
+	if parallel {
+		// Don't change the state of the operator: time of the copies is not reported, so the time spent in
+		// the arguments has to be counted as execution time of the operator
+		pctx.Park(func(stop bool) {
+			for _, ctx := range contexts {
+				ctx.(parallelContext).StopOpContext(stop)
+			}
+		}, false)
+		defer pctx.Resume(false)
+	}
+
+	wg := &sync.WaitGroup{}
+	for i, op := range operands[1:] {
+		wg.Add(1)
+		go this.parallelArgEvaluate(i, wg, op, item, contexts[i])
 	}
 	wg.Wait()
 	for _, err := range this.errs {

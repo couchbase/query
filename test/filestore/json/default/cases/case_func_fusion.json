@@ -1,0 +1,150 @@
+[
+    {
+        "positionalArgs": [
+            [
+                {
+                    "id": "a"
+                }
+            ]
+        ],
+        "statements": "SELECT RECIPROCAL_FUSION({}, $1, [{\"id\": \"a\"}, {\"id\": \"b\"}]) AS r",
+        "results": [
+            {
+                "r": [
+                    {
+                        "id": "a"
+                    },
+                    {
+                        "id": "b"
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "namedArgs": {
+            "rows": [
+                {
+                    "id": "a"
+                }
+            ]
+        },
+        "statements": "SELECT RECIPROCAL_FUSION({}, $rows, [{\"id\": \"a\"}, {\"id\": \"b\"}]) AS r",
+        "results": [
+            {
+                "r": [
+                    {
+                        "id": "a"
+                    },
+                    {
+                        "id": "b"
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "positionalArgs": [
+            [
+                {
+                    "id": "a"
+                }
+            ]
+        ],
+        "statements": "SELECT RECIPROCAL_FUSION({}, (SELECT RAW x FROM $1 AS x), [{\"id\": \"a\"}, {\"id\": \"b\"}]) AS r",
+        "results": [
+            {
+                "r": [
+                    {
+                        "id": "a"
+                    },
+                    {
+                        "id": "b"
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "namedArgs": {
+            "rows": [
+                {
+                    "id": "a"
+                }
+            ],
+            "l": 1
+        },
+        "statements": "SELECT RECIPROCAL_FUSION({\"limit\": $l}, (SELECT RAW x FROM $rows AS x), [{\"id\": \"a\"}, {\"id\": \"b\"}]) AS r",
+        "results": [
+            {
+                "r": [
+                    {
+                        "id": "a"
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "preStatements": "PREPARE fusion1 FROM SELECT RECIPROCAL_FUSION({}, (SELECT RAW x FROM $1 AS x), $2) AS r",
+        "positionalArgs": [
+            [
+                {
+                    "id": "a"
+                }
+            ],
+            [
+                {
+                    "id": "a"
+                },
+                {
+                    "id": "b"
+                }
+            ]
+        ],
+        "statements": "EXECUTE fusion1",
+        "results": [
+            {
+                "r": [
+                    {
+                        "id": "a"
+                    },
+                    {
+                        "id": "b"
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "positionalArgs": [
+            [
+                {
+                    "id": "d"
+                }
+            ],
+            [
+                {
+                    "id": "d"
+                },
+                {
+                    "id": "c"
+                }
+            ]
+        ],
+        "statements": "EXECUTE fusion1",
+        "results": [
+            {
+                "r": [
+                    {
+                        "id": "d"
+                    },
+                    {
+                        "id": "c"
+                    }
+                ]
+            }
+        ],
+        "postStatements": "DELETE FROM system:prepareds WHERE name = \"fusion1\""
+    }
+]

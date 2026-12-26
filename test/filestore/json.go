@@ -383,7 +383,7 @@ func FtestCaseFile(fname string, qc *MockServer, namespace string) (fin_stmt str
 			preStatements := v.(string)
 			pr := Run(qc, true, preStatements, nil, nil, namespace)
 			if pr.Err != nil {
-				go_er.New(fmt.Sprintf("preStatements resulted in error: %v\n      file: %v\n     index: %v%s",
+				errstring = go_er.New(fmt.Sprintf("preStatements resulted in error: %v\n      file: %v\n     index: %v%s",
 					pr.Err, ffname, i, findIndex(b, i)))
 				return
 			}
