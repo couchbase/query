@@ -540,5 +540,34 @@
                 "cnt": 1
             }
 	]
+    },
+    {
+        "testcase": "MB-76634, ON clause filter repeated in WHERE clause",
+        "queryParams": {"use_cbo": true},
+        "statements":"SELECT o.id FROM [{\"id\": 1, \"cust\": 1, \"prod\": 1}, {\"id\": 2, \"cust\": 2, \"prod\": 1}, {\"id\": 3, \"cust\": 1, \"prod\": 3}] AS o JOIN [{\"id\": 1}, {\"id\": 2}] AS c ON c.id = o.cust JOIN [{\"id\": 1}, {\"id\": 2}] AS p ON p.id = o.prod WHERE c.id = o.cust ORDER BY o.id",
+        "results": [
+            {
+                "id": 1
+            },
+            {
+                "id": 2
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76634, range ON clause filter repeated in WHERE clause, sides swapped",
+        "queryParams": {"use_cbo": true},
+        "statements":"SELECT o.id FROM [{\"id\": 1, \"cust\": 1, \"prod\": 1}, {\"id\": 2, \"cust\": 2, \"prod\": 1}, {\"id\": 3, \"cust\": 1, \"prod\": 3}] AS o JOIN [{\"id\": 1}, {\"id\": 2}] AS c ON c.id <= o.cust JOIN [{\"id\": 1}, {\"id\": 2}] AS p ON p.id = o.prod WHERE o.cust >= c.id ORDER BY o.id",
+        "results": [
+            {
+                "id": 1
+            },
+            {
+                "id": 2
+            },
+            {
+                "id": 2
+            }
+        ]
     }
 ]
