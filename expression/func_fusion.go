@@ -36,16 +36,16 @@ type FusionArgOptions struct {
 	isScore       bool
 }
 
+// State of one evaluation. The function is part of the plan, which is shared by concurrent executions
+// (prepared statements, parallel operators), so this must never be kept in the function.
 type FusionBase struct {
-	sync.Mutex
 	fusion      string
 	scorer      string
 	limit       int
 	score       bool
 	argsOptions []*FusionArgOptions
 	args        []map[string]float64
-	index       int
-	errs        []error
+	errs        []error // by argument, same as args
 }
 
 const (
@@ -418,14 +418,14 @@ func (this *FusionBase) GetResults(index int, item value.Value) (map[string]floa
 
 func (this *FusionBase) parallelArgEvaluate(index int, wg *sync.WaitGroup, operand Expression,
 	item value.Value, context Context) {
+	defer wg.Done()
 	defer func() {
 		r := recover()
 		if r != nil {
 			logging.Stackf(logging.ERROR, "Parallel execution of ReciprocalFusion Panic: %v", r)
+			this.errs[index] = errors.NewExecutionPanicError(nil, fmt.Sprintf("Panic: %v", r))
 		}
 	}()
-	defer wg.Done()
-	var mrv map[string]float64
 	if ctx, ok := context.(interface{ CopyOpContext() interface{} }); ok {
 		// context
 		if lctx, ok := ctx.CopyOpContext().(Context); ok {
@@ -435,23 +435,16 @@ func (this *FusionBase) parallelArgEvaluate(index int, wg *sync.WaitGroup, opera
 
 	rv, err := operand.Evaluate(item, context)
 	if err == nil {
-		mrv, err = this.GetResults(index, rv)
+		// each goroutine sets only its own entry
+		this.args[index], err = this.GetResults(index, rv)
 	}
-	if err != nil {
-		this.Lock()
-		defer this.Unlock()
-		this.errs = append(this.errs, err)
-		return
-	}
-
-	this.Lock()
-	defer this.Unlock()
-	this.args[index] = mrv
+	this.errs[index] = err
 }
 
 func (this *FusionBase) evaluate(operands Expressions, item value.Value, context Context) (value.Value, error) {
 	wg := &sync.WaitGroup{}
 	this.args = make([]map[string]float64, len(operands)-1)
+	this.errs = make([]error, len(operands)-1)
 	for i, op := range operands {
 		if i == 0 {
 			optionsVal, err := op.Evaluate(item, context)
@@ -470,8 +463,10 @@ func (this *FusionBase) evaluate(operands Expressions, item value.Value, context
 		}
 	}
 	wg.Wait()
-	if len(this.errs) > 0 {
-		return nil, this.errs[0]
+	for _, err := range this.errs {
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	return nil, nil
@@ -479,7 +474,6 @@ func (this *FusionBase) evaluate(operands Expressions, item value.Value, context
 
 type ReciprocalFusion struct {
 	FunctionBase
-	FusionBase
 }
 
 func NewReciprocalFusion(operands ...Expression) Function {
@@ -513,24 +507,24 @@ func (this *ReciprocalFusion) Constructor() FunctionConstructor {
 }
 
 func (this *ReciprocalFusion) Evaluate(item value.Value, context Context) (value.Value, error) {
-
-	rv, err := this.evaluate(this.operands, item, context)
+	fusion := &FusionBase{}
+	rv, err := fusion.evaluate(this.operands, item, context)
 	if err != nil || rv != nil {
 		return rv, err
 	}
-	msv := this.TransformResult(this.args)
-	mv := this.Aggregator(this.scorer, msv)
+	msv := fusion.TransformResult(fusion.args)
+	mv := fusion.Aggregator(fusion.scorer, msv)
 	rfvs := make([]*RankFusionValue, 0, len(mv))
 	l := 1
-	if this.score {
-		l += len(this.args) + 1
+	if fusion.score {
+		l += len(fusion.args) + 1
 	}
 	for id, score := range mv {
 		obj := make(map[string]interface{}, l)
 		obj[_FUSION_PATHID] = id
-		if this.score {
+		if fusion.score {
 			obj[_FUSION_PATHSCORE] = score
-			for i, amv := range this.args {
+			for i, amv := range fusion.args {
 				if vscore, ok := amv[id]; ok {
 					obj[_FUSION_PATHSCORE+"_"+strconv.Itoa(i)] = vscore
 				}
@@ -547,7 +541,7 @@ func (this *ReciprocalFusion) Evaluate(item value.Value, context Context) (value
 	}
 	By(decreasingScoreFn).Sort(rfvs)
 
-	limit := this.limit
+	limit := fusion.limit
 	if limit == 0 {
 		limit = len(rfvs)
 	}
