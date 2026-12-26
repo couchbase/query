@@ -3,5 +3,41 @@
 	"statements": "select * from system:user_info where id = foo",
 	"results": [
 	]
-	}
+	},
+    {
+        "testcase": "MB-76679",
+        "userArgs": {"testAdmin": "testAdminpass"},
+        "statements": "SELECT META(u).id FROM system:user_info AS u WHERE META(u).id IN [\"local:ordersowner\", \"local:reviewowner\", \"local:none\"] ORDER BY META(u).id",
+        "results": [{"id": "local:ordersowner"}, {"id": "local:reviewowner"}]
+    },
+    {
+        "testcase": "MB-76679",
+        "userArgs": {"testAdmin": "testAdminpass"},
+        "statements": "SELECT META(n).id FROM system:namespaces AS n WHERE META(n).id IN [\"default\", \"other\"]",
+        "results": [{"id": "default"}]
+    },
+    {
+        "testcase": "MB-76679",
+        "userArgs": {"testAdmin": "testAdminpass"},
+        "statements": "SELECT META(d).id FROM system:dual AS d WHERE META(d).id IN [\"dual\", \"other\"]",
+        "results": [{"id": "dual"}]
+    },
+    {
+        "testcase": "MB-76677",
+        "userArgs": {"testAdmin": "testAdminpass"},
+        "statements": "SELECT META(n).id FROM system:namespaces AS n WHERE META(n).id LIKE \"%fault\"",
+        "results": [{"id": "default"}]
+    },
+    {
+        "testcase": "MB-76677",
+        "userArgs": {"testAdmin": "testAdminpass"},
+        "statements": "SELECT META(u).id FROM system:user_info AS u WHERE META(u).id LIKE \"%rdersown%\"",
+        "results": [{"id": "local:ordersowner"}]
+    },
+    {
+        "testcase": "MB-76677",
+        "userArgs": {"testAdmin": "testAdminpass"},
+        "statements": "SELECT META(n).id FROM system:namespaces AS n WHERE META(n).id IN [\"default\", 1]",
+        "results": [{"id": "default"}]
+    }
 ]

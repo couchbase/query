@@ -535,6 +535,7 @@ func (pi *indexIndex) Scan(requestId string, span *datastore.Span, distinct bool
 		spanEvaluator, err = compileSpan(span)
 		if err != nil {
 			conn.Error(err)
+			conn.Sender().Close()
 			return
 		}
 	}
@@ -551,6 +552,7 @@ func (pi *indexIndex) Scan2(requestId string, spans datastore.Spans2, reverse, d
 		spanEvaluator, err = compileSpan2(spans)
 		if err != nil {
 			conn.Error(err)
+			conn.Sender().Close()
 			return
 		}
 	}

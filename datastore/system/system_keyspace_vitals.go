@@ -9,6 +9,8 @@
 package system
 
 import (
+	"sort"
+
 	"github.com/couchbase/query/datastore"
 	"github.com/couchbase/query/distributed"
 	"github.com/couchbase/query/errors"
@@ -163,6 +165,17 @@ func (pi *vitalsIndex) Drop(requestId string) errors.Error {
 	return errors.NewSystemIdxNoDropError(nil, pi.Name())
 }
 
+// A primary scan that timed out resumes after the last key it received, so keys have to be sent in order
+func vitalsKeys() []string {
+	nodes := distributed.RemoteAccess().GetNodeNames()
+	keys := make([]string, 0, len(nodes))
+	for _, node := range nodes {
+		keys = append(keys, encodeNodeName(node))
+	}
+	sort.Strings(keys)
+	return keys
+}
+
 func (pi *vitalsIndex) Scan(requestId string, span *datastore.Span, distinct bool, limit int64,
 	cons datastore.ScanConsistency, vector timestamp.Vector, conn *datastore.IndexConnection) {
 	if span == nil {
@@ -176,9 +189,7 @@ func (pi *vitalsIndex) Scan(requestId string, span *datastore.Span, distinct boo
 			conn.Error(err)
 			return
 		}
-		nodes := distributed.RemoteAccess().GetNodeNames()
-		for _, node := range nodes {
-			key := distributed.RemoteAccess().MakeKey(encodeNodeName(node), "")
+		for _, key := range vitalsKeys() {
 			if spanEvaluator.evaluate(key) {
 				entry := datastore.IndexEntry{PrimaryKey: key}
 				if !sendSystemKey(conn, &entry) {
@@ -199,9 +210,8 @@ func (pi *vitalsIndex) ScanEntries(requestId string, limit int64, cons datastore
 	var numProduced int64 = 0
 
 	defer conn.Sender().Close()
-	nodes := distributed.RemoteAccess().GetNodeNames()
-	for _, node := range nodes {
-		entry = &datastore.IndexEntry{PrimaryKey: encodeNodeName(node)}
+	for _, key := range vitalsKeys() {
+		entry = &datastore.IndexEntry{PrimaryKey: key}
 		if !sendSystemKey(conn, entry) {
 			return
 		}

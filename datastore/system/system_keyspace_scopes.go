@@ -78,6 +78,9 @@ func (b *scopeKeyspace) Count(context datastore.QueryContext) (int64, errors.Err
 
 						scopeIds, _ := bucket.ScopeIds()
 						for _, scopeId := range scopeIds {
+							if b.skipSystem && scopeId[0] == '_' {
+								continue
+							}
 							scope, _ := bucket.ScopeById(scopeId)
 							if scope != nil {
 
@@ -329,6 +332,9 @@ func (pi *scopeIndex) Scan(requestId string, span *datastore.Span, distinct bool
 								canRead(conn.QueryContext(), namespace.Datastore(), namespaceId, object.Id)
 							scopeIds, _ := bucket.ScopeIds()
 							for _, scopeId := range scopeIds {
+								if pi.keyspace.skipSystem && scopeId[0] == '_' {
+									continue
+								}
 								scope, _ := bucket.ScopeById(scopeId)
 								if scope != nil {
 									id := makeId(namespaceId, object.Id, scopeId)
@@ -418,6 +424,9 @@ func (pi *scopeIndex) ScanEntries(requestId string, limit int64, cons datastore.
 
 						scopeIds, _ := bucket.ScopeIds()
 						for _, scopeId := range scopeIds {
+							if pi.keyspace.skipSystem && scopeId[0] == '_' {
+								continue
+							}
 							scope, _ := bucket.ScopeById(scopeId)
 							if scope != nil {
 								if !(includeDefaultKeyspace ||

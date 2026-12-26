@@ -232,10 +232,17 @@ func (pi *dictionaryIndex) Scan(requestId string, span *datastore.Span, distinct
 	var spanEvaluator compiledSpans
 	var err errors.Error
 
-	if span != nil && !pi.primary {
+	if pi.primary {
+		if err = setPrimaryKeyFilter(span, conn); err != nil {
+			conn.Error(err)
+			conn.Sender().Close()
+			return
+		}
+	} else if span != nil {
 		spanEvaluator, err = compileSpan(span)
 		if err != nil {
 			conn.Error(err)
+			conn.Sender().Close()
 			return
 		}
 	}

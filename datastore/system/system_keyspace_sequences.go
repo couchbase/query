@@ -10,6 +10,7 @@ package system
 
 import (
 	"math"
+	"sort"
 	"strings"
 
 	"github.com/couchbase/query/algebra"
@@ -127,7 +128,13 @@ func (b *sequenceKeyspace) Fetch(keys []string, keysMap map[string]value.Annotat
 
 	formData := map[string]interface{}{"duration_style": context.DurationStyle().String()}
 
+	// keys do not always come from a scan, e.g. USE KEYS
+	canAccess := sequenceAccess(context, b.store)
 	for _, key := range keys {
+		if elements := algebra.ParsePath(key); len(elements) >= 3 && !canAccess(elements) {
+			context.Warning(errors.NewSystemFilteredRowsWarning("system:" + b.Name()))
+			continue
+		}
 		av, err := sequences.FetchSequence(key, false)
 		if err != nil {
 			errs = append(errs, err)
@@ -245,18 +252,7 @@ func (pi *sequenceIndex) Drop(requestId string) errors.Error {
 
 func (pi *sequenceIndex) Scan(requestId string, span *datastore.Span, distinct bool, limit int64,
 	cons datastore.ScanConsistency, vector timestamp.Vector, conn *datastore.IndexConnection) {
-	var filter func(string) bool
-	spanEvaluator, err := compileSpan(span)
-	if err != nil {
-		conn.Error(err)
-		return
-	}
-	if !pi.primary {
-		filter = func(name string) bool {
-			return spanEvaluator.evaluate(name)
-		}
-	}
-	pi.doScanEntries(requestId, filter, limit, cons, vector, conn)
+	pi.doScanEntries(span, limit, conn)
 }
 
 // Do the presented credentials authorize the user to list sequences for the scope ?
@@ -274,17 +270,68 @@ func canListSequences(context datastore.QueryContext, ds datastore.Datastore, na
 	return (ds.AuthorizeInternal(privs, creds) == nil)
 }
 
-func (pi *sequenceIndex) ScanEntries(requestId string, limit int64, cons datastore.ScanConsistency,
-	vector timestamp.Vector, conn *datastore.IndexConnection) {
-	pi.doScanEntries(requestId, func(string) bool { return true }, limit, cons, vector, conn)
+// Returns a function that checks if the user can see the sequences of the scope of a sequence path
+func sequenceAccess(context datastore.QueryContext, store datastore.Datastore) func(elements []string) bool {
+	if canAccessSystemTables(context, true) {
+		return func([]string) bool { return true }
+	}
+	scopes := make(map[string]bool)
+	return func(elements []string) bool {
+		if len(elements) < 3 {
+			return false
+		}
+		scope := algebra.NewPathScope(elements[0], elements[1], elements[2]).FullName()
+		res, ok := scopes[scope]
+		if !ok {
+			namespace, err := store.NamespaceById(elements[0])
+			if err == nil {
+				ds := namespace.Datastore()
+				res = canRead(context, ds, elements[0], elements[1], elements[2]) ||
+					canListSequences(context, ds, elements[0], elements[1], elements[2])
+			}
+			scopes[scope] = res
+		}
+		return res
+	}
 }
 
-func (pi *sequenceIndex) doScanEntries(requestId string, filter func(string) bool, limit int64, cons datastore.ScanConsistency,
+func (pi *sequenceIndex) ScanEntries(requestId string, limit int64, cons datastore.ScanConsistency,
 	vector timestamp.Vector, conn *datastore.IndexConnection) {
+	pi.doScanEntries(nil, limit, conn)
+}
 
+func (pi *sequenceIndex) doScanEntries(span *datastore.Span, limit int64, conn *datastore.IndexConnection) {
 	var creds distributed.Creds
 
 	defer conn.Sender().Close()
+
+	spanEvaluator, err := compileOptionalSpan(span)
+	if err != nil {
+		conn.Error(err)
+		return
+	}
+
+	// the span is on the sequence key for the primary index and on the bucket name for the secondary index
+	var bucketFilter func(string) bool
+	listLimit := limit
+	if !pi.primary {
+		bucketFilter = spanEvaluator.evaluate
+	} else {
+		// keys are filtered and sorted after they are listed
+		listLimit = math.MaxInt64
+	}
+
+	// A primary scan that timed out resumes after the last key it received, so keys have to be sent in order.
+	// This means that all the keys are listed before the first one is sent, even if there is a limit; for
+	// all_sequences they are read from disk.
+	var primaryKeys []string
+	send := func(key string) bool {
+		if pi.primary {
+			primaryKeys = append(primaryKeys, key)
+			return true
+		}
+		return sendSystemKey(conn, &datastore.IndexEntry{PrimaryKey: key})
+	}
 
 	dedup := make(map[string]bool)
 
@@ -306,15 +353,12 @@ func (pi *sequenceIndex) doScanEntries(requestId string, filter func(string) boo
 			}
 			ds := namespace.Datastore()
 
-			objects, err := namespace.Objects(conn.QueryContext().Credentials(), filter, true)
+			objects, err := namespace.Objects(conn.QueryContext().Credentials(), bucketFilter, true)
 			if err != nil {
 				continue
 			}
 		loop:
 			for _, object := range objects {
-				if !pi.primary && !filter(object.Id) {
-					continue
-				}
 				if object.IsBucket {
 					bucket, excp := namespace.BucketById(object.Id)
 					if excp != nil {
@@ -322,32 +366,41 @@ func (pi *sequenceIndex) doScanEntries(requestId string, filter func(string) boo
 					}
 					scopeIds, _ := bucket.ScopeIds()
 					for _, scopeId := range scopeIds {
+
+						// primary keys are only sent at the end, which is too late to find out
+						if conn.Sender().IsStopped() {
+							return
+						}
 						scope, _ := bucket.ScopeById(scopeId)
 						if scope != nil {
-							id := makeId(namespaceId, object.Id, scopeId)
-							if !pi.primary || filter(id) {
-								if canAccessAll || canRead(conn.QueryContext(), ds, namespaceId, object.Id, scopeId) ||
-									canListSequences(conn.QueryContext(), ds, namespaceId, object.Id, scopeId) {
+							if canAccessAll || canRead(conn.QueryContext(), ds, namespaceId, object.Id, scopeId) ||
+								canListSequences(conn.QueryContext(), ds, namespaceId, object.Id, scopeId) {
 
-									keys, err := sequences.ListSequenceKeys(namespaceId, object.Id, scopeId, !includeOnDisk, limit)
-									if err != nil {
-										continue loop
+								keys, err := sequences.ListSequenceKeys(namespaceId, object.Id, scopeId, !includeOnDisk, listLimit)
+								if err != nil {
+									continue loop
+								}
+								for _, key := range keys {
+									if pi.primary && !spanEvaluator.evaluate(key) {
+										continue
 									}
-									for _, key := range keys {
-										if _, ok := dedup[key]; ok {
-											continue
-										}
-										dedup[key] = true
-										entry := datastore.IndexEntry{PrimaryKey: key}
-										if !sendSystemKey(conn, &entry) {
+									if _, ok := dedup[key]; ok {
+										continue
+									}
+									if !pi.primary {
+										if limit <= 0 {
 											return
 										}
 										limit--
 									}
-									keys = nil
-								} else if includeOnDisk {
-									conn.Warning(errors.NewSystemFilteredRowsWarning("system:sequences"))
+									dedup[key] = true
+									if !send(key) {
+										return
+									}
 								}
+								keys = nil
+							} else if includeOnDisk {
+								conn.Warning(errors.NewSystemFilteredRowsWarning("system:sequences"))
 							}
 						}
 					}
@@ -356,6 +409,9 @@ func (pi *sequenceIndex) doScanEntries(requestId string, filter func(string) boo
 		}
 	}
 	if !includeOnDisk {
+
+		// other nodes return the keys of all their cached sequences
+		canAccess := sequenceAccess(conn.QueryContext(), pi.keyspace.store)
 		distributed.RemoteAccess().GetRemoteKeys([]string{}, "sequences", func(name string) bool {
 			n := strings.Index(name, "]")
 			if n != -1 {
@@ -365,10 +421,28 @@ func (pi *sequenceIndex) doScanEntries(requestId string, filter func(string) boo
 				return true
 			}
 			dedup[name] = true
-			indexEntry := datastore.IndexEntry{PrimaryKey: name}
-			return sendSystemKey(conn, &indexEntry)
+			elements := algebra.ParsePath(name)
+			if pi.primary {
+				if !spanEvaluator.evaluate(name) {
+					return true
+				}
+			} else if len(elements) == 4 && !bucketFilter(elements[1]) {
+				return true
+			}
+			if !canAccess(elements) {
+				return true
+			}
+			return send(name)
 		}, func(warn errors.Error) {
 			conn.Warning(warn)
 		}, creds, "")
+	}
+
+	sort.Strings(primaryKeys)
+	for _, key := range primaryKeys {
+		if limit <= 0 || !sendSystemKey(conn, &datastore.IndexEntry{PrimaryKey: key}) {
+			return
+		}
+		limit--
 	}
 }

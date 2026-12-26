@@ -705,6 +705,7 @@ type IndexConnection struct {
 	primary      bool
 	skipNewKeys  bool
 	skipMetering bool
+	keyFilter    func(string) bool
 }
 
 type Sender interface {
@@ -794,6 +795,15 @@ func (this *IndexConnection) Reset() {
 	this.sender.reset()
 }
 
+// Used by indexes that can only list all of their keys, to send the keys of the span only
+func (this *IndexConnection) SetKeyFilter(filter func(string) bool) {
+	this.keyFilter = filter
+}
+
+func (this *IndexConnection) AcceptKey(key string) bool {
+	return this.keyFilter == nil || this.keyFilter(key)
+}
+
 func (this *IndexConnection) Sender() Sender {
 	return &this.sender
 }
@@ -839,6 +849,10 @@ func (this *IndexConnection) GetReqDeadline() time.Time {
 
 func (this *IndexConnection) SetPrimary() {
 	this.primary = true
+}
+
+func (this *IndexConnection) Primary() bool {
+	return this.primary
 }
 
 func (this *IndexConnection) Timeout() bool {

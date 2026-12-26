@@ -186,13 +186,23 @@ func (pi *myUserInfoIndex) Drop(requestId string) errors.Error {
 
 func (pi *myUserInfoIndex) Scan(requestId string, span *datastore.Span, distinct bool, limit int64,
 	cons datastore.ScanConsistency, vector timestamp.Vector, conn *datastore.IndexConnection) {
-
-	pi.ScanEntries(requestId, limit, cons, vector, conn)
+	pi.doScanEntries(span, limit, conn)
 }
 
 func (pi *myUserInfoIndex) ScanEntries(requestId string, limit int64, cons datastore.ScanConsistency,
 	vector timestamp.Vector, conn *datastore.IndexConnection) {
+	pi.doScanEntries(nil, limit, conn)
+}
+
+func (pi *myUserInfoIndex) doScanEntries(span *datastore.Span, limit int64, conn *datastore.IndexConnection) {
 	defer conn.Sender().Close()
+
+	spanEvaluator, err := compileOptionalSpan(span)
+	if err != nil {
+		conn.Error(err)
+		return
+	}
+
 	sliceOfUsers, err := getUserInfoList(pi.keyspace.namespace.store)
 	if err != nil {
 		conn.Fatal(err)
@@ -204,10 +214,27 @@ func (pi *myUserInfoIndex) ScanEntries(requestId string, limit int64, cons datas
 		return
 	}
 
+	// fetch only returns the authenticated users: others must not count against the limit
+	var authUsers []string
+	if context := conn.QueryContext(); context != nil && context.Credentials() != nil {
+		authUsers = []string(context.Credentials().AuthenticatedUsers)
+	}
+	isAuthenticated := func(id string) bool {
+		for _, v := range authUsers {
+			if id == v {
+				return true
+			}
+		}
+		return false
+	}
+
 	var numProduced int64
-	for k, _ := range mapOfUsers {
-		if limit > 0 && numProduced > limit {
+	for _, k := range sortedKeys(mapOfUsers) {
+		if limit > 0 && numProduced >= limit {
 			break
+		}
+		if !spanEvaluator.evaluate(k) || !isAuthenticated(k) {
+			continue
 		}
 
 		entry := datastore.IndexEntry{PrimaryKey: k}
@@ -216,5 +243,4 @@ func (pi *myUserInfoIndex) ScanEntries(requestId string, limit int64, cons datas
 		}
 		numProduced++
 	}
-
 }
