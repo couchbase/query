@@ -22,6 +22,7 @@ import (
 )
 
 type RankFusionValue struct {
+	id    string
 	val   value.Value
 	score float64
 }
@@ -279,7 +280,7 @@ func (this *FusionBase) Aggregator(aggType string, mrv map[string][]float64) map
 			}
 			ascores[0] = minScore
 		case _FUSION_MAX:
-			maxScore := float64(math.SmallestNonzeroFloat64)
+			maxScore := -float64(math.MaxFloat64)
 			for _, score := range ascores[1:] {
 				if score > maxScore {
 					maxScore = score
@@ -354,32 +355,27 @@ func (this *FusionBase) GetResults(index int, item value.Value) (map[string]floa
 		}
 		if !isScore {
 			// convert distance to score max normalization (1 minus normalized value)
-			maxScore := float64(math.SmallestNonzeroFloat64)
-			negative := false
-			for i, score := range scores {
-				if score < 0 {
-					negative = true
-					score = -score
-					scores[i] = score
+			// lower distance is better. When there are negative ones (i.e. dot) the score is the negated distance
+			maxDistance := float64(0)
+			base := float64(1)
+			for _, distance := range scores {
+				if distance < 0 {
+					base = 0
 				}
-				if score > maxScore {
-					maxScore = score
-				}
+				maxDistance = math.Max(maxDistance, math.Abs(distance))
 			}
 			for i, _ := range scores {
-				if maxScore > 0 {
-					scores[i] = scores[i] / maxScore
+				if maxDistance > 0 {
+					scores[i] = scores[i] / maxDistance
 				}
-				if !negative {
-					scores[i] = 1.0 - scores[i]
-				}
+				scores[i] = base - scores[i]
 			}
 		}
 		switch argOptions.normalization {
 		case _FUSION_NORMALIZATION_NONE:
 		case _FUSION_NORMALIZATION_MINMAXSCALER, _FUSION_NORMALIZATION_SIGMOID:
 			minScore := float64(math.MaxFloat64)
-			maxScore := float64(math.SmallestNonzeroFloat64)
+			maxScore := -float64(math.MaxFloat64)
 			for _, score := range scores {
 				if score < minScore {
 					minScore = score
@@ -389,16 +385,15 @@ func (this *FusionBase) GetResults(index int, item value.Value) (map[string]floa
 				}
 			}
 			divScore := maxScore - minScore
-			if divScore == 0 {
-				divScore = maxScore
-			}
 			if argOptions.normalization == _FUSION_NORMALIZATION_SIGMOID {
-				divScore = maxScore
+				divScore = math.Max(math.Abs(minScore), math.Abs(maxScore))
 				minScore = 0
 			}
 			for i, _ := range scores {
 				if divScore > 0 {
 					scores[i] = (scores[i] - minScore) / divScore
+				} else if argOptions.normalization == _FUSION_NORMALIZATION_MINMAXSCALER {
+					scores[i] = 0 // all scores are equal
 				}
 				if argOptions.normalization == _FUSION_NORMALIZATION_SIGMOID {
 					score := scores[i]
@@ -553,14 +548,15 @@ func (this *ReciprocalFusion) Evaluate(item value.Value, context Context) (value
 				}
 			}
 		}
-		rfvs = append(rfvs, &RankFusionValue{val: value.NewValue(obj), score: score})
+		rfvs = append(rfvs, &RankFusionValue{id: id, val: value.NewValue(obj), score: score})
 	}
 
-	scoreFn := func(p1, p2 *RankFusionValue) bool {
-		return p1.score < p2.score
-	}
+	// same score: order by id, the results come from a map in random order
 	decreasingScoreFn := func(p1, p2 *RankFusionValue) bool {
-		return scoreFn(p2, p1)
+		if p1.score != p2.score {
+			return p1.score > p2.score
+		}
+		return p1.id < p2.id
 	}
 	By(decreasingScoreFn).Sort(rfvs)
 

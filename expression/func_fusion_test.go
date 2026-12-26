@@ -10,6 +10,7 @@ package expression_test
 
 import (
 	"fmt"
+	"math"
 	"sync"
 	"testing"
 
@@ -144,6 +145,113 @@ func TestReciprocalFusionLimit(t *testing.T) {
 		rv, err := evalFusion(parseFusion(t, fmt.Sprintf("RECIPROCAL_FUSION({'limit': %d}, a, b)", limit)), item)
 		if err != nil || len(fusionFields(rv, "id")) != expected {
 			t.Errorf("limit %d: got %v, %v", limit, rv, err)
+		}
+	}
+}
+
+func TestReciprocalFusionScores(t *testing.T) {
+	sigmoid := func(v float64) float64 { return 1.0 / (1.0 + math.Exp(-v)) }
+	tests := []struct {
+		scorer, arg string
+		scores      []interface{} // of a, b, c, ...
+		expected    []float64     // in the order of the result
+		ids         string
+	}{
+		{"max", "", array(-5, -1, -3), []float64{-1, -3, -5}, "bca"},
+		{"max", "", array(0, -1), []float64{0, -1}, "ab"},
+		{"max", "", array(1, 5, -3), []float64{5, 1, -3}, "bac"},
+		{"min", "", array(-5, -1, -3), []float64{-1, -3, -5}, "bca"},
+		{"sum", "'normalization': 'minMaxScaler'", array(-1, -3, -5), []float64{1, 0.5, 0}, "abc"},
+		{"sum", "'normalization': 'minMaxScaler'", array(5, 3, 1), []float64{1, 0.5, 0}, "abc"},
+		{"sum", "'normalization': 'minMaxScaler'", array(1, 0, -1), []float64{1, 0.5, 0}, "abc"},
+		{"sum", "'normalization': 'minMaxScaler'", array(-3, -3), []float64{0, 0}, ""},
+		{"sum", "'normalization': 'minMaxScaler'", array(0, 0), []float64{0, 0}, ""},
+		{"sum", "'normalization': 'minMaxScaler'", array(3, 3), []float64{0, 0}, ""},
+		{"sum", "'normalization': 'sigmoid'", array(-4, -1), []float64{sigmoid(-0.25), sigmoid(-1)}, "ba"},
+		{"sum", "'normalization': 'sigmoid'", array(1, -4), []float64{sigmoid(0.25), sigmoid(-1)}, "ab"},
+		// no jump when the largest score changes sign
+		{"sum", "'normalization': 'sigmoid'", array(0, -5), []float64{0.5, sigmoid(-1)}, "ab"},
+		{"sum", "'normalization': 'sigmoid'", array(1e-12, -5), []float64{0.5, sigmoid(-1)}, "ab"},
+		{"sum", "'normalization': 'sigmoid'", array(4, 2), []float64{sigmoid(1), sigmoid(0.5)}, "ab"},
+		{"sum", "'normalization': 'sigmoid'", array(0, 0), []float64{0.5, 0.5}, ""},
+	}
+	for _, test := range tests {
+		rows := make([]interface{}, len(test.scores))
+		for i, s := range test.scores {
+			rows[i] = map[string]interface{}{"id": string(rune('a' + i)), "score": s}
+		}
+		arg := "{'isScore': true, " + test.arg + "}"
+		if test.arg == "" {
+			arg = "{'isScore': true}"
+		}
+		text := fmt.Sprintf("RECIPROCAL_FUSION({'scorer': '%s', 'score': true, 'args': [%s]}, a, [])", test.scorer, arg)
+		rv, err := evalFusion(parseFusion(t, text), map[string]interface{}{"a": rows})
+		if err != nil {
+			t.Errorf("%s %v: %v", text, test.scores, err)
+			continue
+		}
+		scores := fusionFields(rv, "score")
+		ids := fmt.Sprint(fusionFields(rv, "id")...)
+		if len(scores) != len(test.expected) || (test.ids != "" && ids != test.ids) {
+			t.Errorf("%s %v: got %v", text, test.scores, rv)
+			continue
+		}
+		for i, s := range scores {
+			if math.Abs(value.AsNumberValue(value.NewValue(s)).Float64()-test.expected[i]) > 1e-9 {
+				t.Errorf("%s %v: got %v, expected %v", text, test.scores, scores, test.expected)
+				break
+			}
+		}
+	}
+
+	// aggregator: same id more than once in a result
+	expr := parseFusion(t, "RECIPROCAL_FUSION({'scorer': 'sum', 'score': true, "+
+		"'args': [{'isScore': true, 'aggregator': 'max'}]}, a, [])")
+	rv, err := evalFusion(expr, map[string]interface{}{"a": array(map[string]interface{}{"id": "a", "score": -4},
+		map[string]interface{}{"id": "a", "score": -2})})
+	if err != nil || fmt.Sprint(fusionFields(rv, "score")...) != "-2" {
+		t.Errorf("aggregator: got %v, %v", rv, err)
+	}
+}
+
+// the order must not depend on the evaluation, e.g. with limit the ids would change
+func TestReciprocalFusionTies(t *testing.T) {
+	// all have the same score
+	expr := parseFusion(t, "RECIPROCAL_FUSION({'scorer': 'sum', 'limit': 3}, a, [])")
+	rows := make([]interface{}, 0, 10)
+	for i := 9; i >= 0; i-- {
+		rows = append(rows, map[string]interface{}{"id": fmt.Sprintf("a%d", i), "score": 1})
+	}
+	for i := 0; i < 50; i++ {
+		rv, err := evalFusion(expr, map[string]interface{}{"a": rows})
+		if err != nil {
+			t.Fatalf("%v", err)
+		}
+		if ids := fusionFields(rv, "id"); fmt.Sprint(ids) != "[a0 a1 a2]" {
+			t.Fatalf("got %v", ids)
+		}
+	}
+}
+
+// lower distance is better, dot is negative for similar vectors
+func TestReciprocalFusionDistances(t *testing.T) {
+	expr := parseFusion(t, "RECIPROCAL_FUSION({'scorer': 'sum', 'score': true}, a, [])")
+	for _, test := range []struct{ distances, scores []interface{} }{
+		{array(0, 1, 4), array(1, 0.75, 0)},
+		{array(0, 0), array(1, 1)},
+		{array(-4, -2, -1), array(1, 0.5, 0.25)},
+		{array(-4, 0), array(1, 0)},
+		{array(-1, 0, 4), array(0.25, 0, -1)},
+		{array(-4, 1, 2), array(1, -0.25, -0.5)},
+	} {
+		rows := make([]interface{}, len(test.distances))
+		for i, d := range test.distances {
+			rows[i] = map[string]interface{}{"id": string(rune('a' + i)), "score": d}
+		}
+		rv, err := evalFusion(expr, map[string]interface{}{"a": rows})
+		if err != nil || fmt.Sprint(fusionFields(rv, "score")) != fmt.Sprint(test.scores) ||
+			fmt.Sprint(fusionFields(rv, "id")...) != "abc"[:len(rows)] {
+			t.Errorf("%v: got %v, %v", test.distances, rv, err)
 		}
 	}
 }
