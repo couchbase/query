@@ -81,7 +81,7 @@ func (this *Unnest) processItem(item value.AnnotatedValue, context *Context) boo
 
 	// not an array, treat as outer unnest
 	if ev.Type() != value.ARRAY {
-		return !this.plan.Term().Outer() || this.sendItem(item)
+		return !this.plan.Term().Outer() || this.sendOuterItem(item, item, context)
 	}
 
 	idx := 0
@@ -89,7 +89,7 @@ func (this *Unnest) processItem(item value.AnnotatedValue, context *Context) boo
 	// empty, treat as outer unnest
 	act, ok := ev.Index(idx)
 	if act.Type() == value.MISSING && !ok {
-		return !this.plan.Term().Outer() || this.sendItem(item)
+		return !this.plan.Term().Outer() || this.sendOuterItem(item, item, context)
 	}
 
 	filter := this.plan.Filter()
@@ -191,6 +191,30 @@ func (this *Unnest) processItem(item value.AnnotatedValue, context *Context) boo
 	return true
 }
 
+// MB-76605: for an outer unnest, an item without array elements (the UNNEST expression is
+// not an array, or is an empty array) is sent on without the unnest alias. The unnest filter
+// comes from the WHERE clause (UNNEST has no ON clause), so it applies to such an item as well,
+// with the unnest alias MISSING.
+// 'tracked' is the value whose size is tracked against the request quota: the same as 'item',
+// except for a time series unnest that strips the time series data from a copy of the document.
+func (this *Unnest) sendOuterItem(item, tracked value.AnnotatedValue, context *Context) bool {
+	if filter := this.plan.Filter(); filter != nil {
+		result, err := filter.Evaluate(item, &this.operatorCtx)
+		if err != nil {
+			context.Error(errors.NewEvaluationError(err, "unnest filter"))
+			return false
+		}
+		if !result.Truth() {
+			if context.UseRequestQuota() {
+				context.ReleaseValueSize(tracked.Size())
+			}
+			item.Recycle()
+			return true
+		}
+	}
+	return this.sendItem(item)
+}
+
 func (this *Unnest) processTimeSeriesItem(item value.AnnotatedValue, context *Context) bool {
 	texpr, ok := this.plan.Term().Expression().(*expression.TimeSeries)
 	if !ok {
@@ -251,20 +275,21 @@ func (this *Unnest) processTimeSeriesItem(item value.AnnotatedValue, context *Co
 
 	if this.plan.Term().Outer() && this.timeSeriesData.AllData() {
 		if rv != nil && rv.Type() <= value.NULL {
-			return this.sendItem(nitem)
+			return this.sendOuterItem(nitem, item, context)
 		}
 	}
 
 	if this.plan.Term().Outer() {
 		if qok, qokOuter := this.timeSeriesData.Qualified(true); !qok {
-			return !qokOuter || this.sendItem(nitem)
+			return !qokOuter || this.sendOuterItem(nitem, item, context)
 		}
 	}
 
 	// empty, treat as outer unnest
 	act, idx, ok := this.timeSeriesData.GetNextValue(0)
 	if !ok {
-		return !this.plan.Term().Outer() || (idx != 0) || !this.timeSeriesData.AllData() || this.sendItem(nitem)
+		return !this.plan.Term().Outer() || (idx != 0) || !this.timeSeriesData.AllData() ||
+			this.sendOuterItem(nitem, item, context)
 	}
 
 	filter := this.plan.Filter()
