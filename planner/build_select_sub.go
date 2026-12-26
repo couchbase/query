@@ -89,17 +89,9 @@ func (this *builder) VisitSubselect(node *algebra.Subselect) (interface{}, error
 		this.setBuilderFlag(BUILDER_HAS_ORDER)
 
 		if node.Let() != nil {
-			identifiers := node.Let().Identifiers()
-			// check whether ORDER expressions depends on LET bindings
-			depends := false
-		outer:
-			for _, term := range this.order.Expressions() {
-				for _, id := range identifiers {
-					if term.DependsOn(id) {
-						depends = true
-						break outer
-					}
-				}
+			depends, err := orderDependsOnLet(this.order.Expressions(), node.Let(), node.Projection())
+			if err != nil {
+				return nil, err
 			}
 			if depends {
 				this.setBuilderFlag(BUILDER_ORDER_DEPENDS_ON_LET)
@@ -1132,4 +1124,37 @@ func dereferenceLet(expr expression.Expression, inliner *expression.Inliner, lev
 		expr = expr_new
 	}
 	return expr, nil
+}
+
+// check whether ORDER expressions depend on LET bindings; an ORDER expression can refer to
+// a LET binding through a projection alias (MB-76604), e.g.
+//
+//	SELECT total AS t ... LET total = ... ORDER BY t
+//
+// (the alias is replaced with the projection expression when the ORDER is evaluated early,
+// see getIndexFilters())
+func orderDependsOnLet(orderExprs expression.Expressions, let expression.Bindings,
+	projection *algebra.Projection) (bool, error) {
+
+	identifiers := let.Identifiers()
+	depends := func(exprs expression.Expressions) bool {
+		for _, expr := range exprs {
+			for _, id := range identifiers {
+				if expr.DependsOn(id) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+
+	if depends(orderExprs) {
+		return true, nil
+	}
+
+	newExprs, found, err := algebra.ReplaceProjectionAlias(orderExprs, projection)
+	if err != nil || !found {
+		return false, err
+	}
+	return depends(newExprs), nil
 }
