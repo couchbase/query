@@ -119,6 +119,10 @@ func (this *UserDefinedFunction) Indexable() bool {
 	return functions.Indexable(this.name) != value.FALSE
 }
 
+func (this *UserDefinedFunction) FunctionName() functions.FunctionName {
+	return this.name
+}
+
 // Full name of the function with appropriate backticks
 func (this *UserDefinedFunction) ProtectedName() string {
 	return this.name.ProtectedKey()

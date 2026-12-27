@@ -157,7 +157,7 @@ func (pi *namespaceIndex) Drop(requestId string) errors.Error {
 
 func (pi *namespaceIndex) Scan(requestId string, span *datastore.Span, distinct bool, limit int64,
 	cons datastore.ScanConsistency, vector timestamp.Vector, conn *datastore.IndexConnection) {
-	if span == nil || len(span.Seek) == 0 {
+	if span == nil {
 		pi.ScanEntries(requestId, limit, cons, vector, conn)
 	} else {
 		defer conn.Sender().Close()
@@ -195,7 +195,7 @@ func (pi *namespaceIndex) ScanEntries(requestId string, limit int64, cons datast
 	namespaceIds, err := pi.keyspace.namespace.store.actualStore.NamespaceIds()
 	if err == nil {
 		for i, namespaceId := range namespaceIds {
-			if limit > 0 && int64(i) > limit {
+			if limit > 0 && int64(i) >= limit {
 				break
 			}
 

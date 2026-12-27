@@ -1,11 +1,13 @@
 [
 	{
-	"statements": "select errorCount, resultCount, resultSize, statement from system:completed_requests",
+	"userArgs": {"testAdmin": "testAdminpass"},
+	"statements": "select errorCount, resultCount, resultSize, statement from system:completed_requests where statement not like \"%completed_requests%\"",
 	"results": [
 	]
 	},
   {
-	"statements": "select errorCount, resultCount, resultSize, statement from system:completed_requests order by statement",
+	"userArgs": {"testAdmin": "testAdminpass"},
+	"statements": "select errorCount, resultCount, resultSize, statement from system:completed_requests where statement not like \"%completed_requests%\" order by statement",
 	"results": [
 	]
 	}

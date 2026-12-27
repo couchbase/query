@@ -2,9 +2,133 @@
 	{
 	"statements": "select * from system:user_info where id = foo",
         "userArgs": {
-            "userAdminLocal": "userAdminLocalpass"
+            "testAdmin": "testAdminpass"
         },
 	"results": [
 	]
-	}
+	},
+    {
+        "testcase": "MB-76679",
+        "userArgs": {"testAdmin": "testAdminpass"},
+        "statements": "SELECT META(u).id FROM system:user_info AS u WHERE META(u).id IN [\"local:ordersowner\", \"local:reviewowner\", \"local:none\"] ORDER BY META(u).id",
+        "results": [{"id": "local:ordersowner"}, {"id": "local:reviewowner"}]
+    },
+    {
+        "testcase": "MB-76679",
+        "userArgs": {"testAdmin": "testAdminpass"},
+        "statements": "SELECT META(n).id FROM system:namespaces AS n WHERE META(n).id IN [\"default\", \"other\"]",
+        "results": [{"id": "default"}]
+    },
+    {
+        "testcase": "MB-76679",
+        "userArgs": {"testAdmin": "testAdminpass"},
+        "statements": "SELECT META(d).id FROM system:dual AS d WHERE META(d).id IN [\"dual\", \"other\"]",
+        "results": [{"id": "dual"}]
+    },
+    {
+        "testcase": "MB-76677",
+        "userArgs": {"testAdmin": "testAdminpass"},
+        "statements": "SELECT META(n).id FROM system:namespaces AS n WHERE META(n).id LIKE \"%fault\"",
+        "results": [{"id": "default"}]
+    },
+    {
+        "testcase": "MB-76677",
+        "userArgs": {"testAdmin": "testAdminpass"},
+        "statements": "SELECT META(u).id FROM system:user_info AS u WHERE META(u).id LIKE \"%rdersown%\"",
+        "results": [{"id": "local:ordersowner"}]
+    },
+    {
+        "testcase": "MB-76677",
+        "userArgs": {"testAdmin": "testAdminpass"},
+        "statements": "SELECT META(n).id FROM system:namespaces AS n WHERE META(n).id IN [\"default\", 1]",
+        "results": [{"id": "default"}]
+    },
+    {
+        "testcase": "MB-76679",
+        "userArgs": {"testAdmin": "testAdminpass"},
+        "statements": "SELECT META(a).id FROM system:awr AS a WHERE META(a).id = \"other\"",
+        "results": []
+    },
+    {
+        "testcase": "MB-76679",
+        "userArgs": {"testAdmin": "testAdminpass"},
+        "statements": "SELECT META(a).id FROM system:aus AS a WHERE META(a).id = \"other\"",
+        "results": []
+    },
+    {
+        "testcase": "MB-76679",
+        "userArgs": {"testAdmin": "testAdminpass"},
+        "statements": "SELECT META(a).id FROM system:aus_settings AS a WHERE META(a).id IN [\"other\", \"another\"]",
+        "results": []
+    },
+    {
+        "testcase": "MB-76679",
+        "userArgs": {"testAdmin": "testAdminpass"},
+        "statements": "SELECT META(b).id FROM system:bucket_info AS b WHERE META(b).id IN [\"orders\", \"review\", \"other\"] ORDER BY META(b).id",
+        "results": [{"id": "orders"}, {"id": "review"}]
+    },
+    {
+        "testcase": "MB-76679",
+        "userArgs": {"testAdmin": "testAdminpass"},
+        "statements": "SELECT META(b).id FROM system:bucket_info AS b WHERE META(b).id LIKE \"%rder%\"",
+        "results": [{"id": "orders"}]
+    },
+    {
+        "testcase": "MB-76679",
+        "userArgs": {"testAdmin": "testAdminpass"},
+        "statements": "SELECT META(g).id FROM system:group_info AS g WHERE META(g).id IN [\"other\", \"another\"]",
+        "results": []
+    },
+    {
+        "testcase": "MB-76679",
+        "userArgs": {
+            "testAdmin": "testAdminpass"
+        },
+        "statements": "SELECT META(s).id FROM system:settings AS s WHERE META(s).id IN [\"global_settings\", \"other\"]",
+        "results": [
+            {
+                "id": "global_settings"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76679",
+        "userArgs": {
+            "testAdmin": "testAdminpass"
+        },
+        "statements": "SELECT META(s).id FROM system:settings AS s WHERE META(s).id = \"other\"",
+        "results": []
+    },
+    {
+        "testcase": "MB-76679",
+        "userArgs": {
+            "testAdmin": "testAdminpass"
+        },
+        "statements": "SELECT META(c).id FROM system:catalogs AS c WHERE META(c).id IN [\"other\", \"another\"]",
+        "results": []
+    },
+    {
+        "testcase": "MB-76679",
+        "userArgs": {
+            "testAdmin": "testAdminpass"
+        },
+        "statements": "SELECT META(c).id FROM system:catalogs_info AS c WHERE META(c).id IN [\"other\", \"another\"]",
+        "results": []
+    },
+    {
+        "testcase": "MB-76679",
+        "userArgs": {
+            "testAdmin": "testAdminpass"
+        },
+        "statements": "SELECT META(n).id FROM system:natural_chats AS n WHERE META(n).id IN [\"other\", \"another\"]",
+        "results": []
+    },
+    {
+        "testcase": "MB-76679",
+        "userArgs": {
+            "testAdmin": "testAdminpass"
+        },
+        "statements": "SELECT META(k).id FROM system:natural_knowledge AS k WHERE META(k).id LIKE \"%other%\"",
+        "results": []
+    }
 ]

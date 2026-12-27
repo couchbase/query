@@ -136,14 +136,12 @@ func (this *UpdateStatistics) Privileges() (*auth.Privileges, errors.Error) {
 		return privs, err
 	}
 
-	for _, term := range this.terms {
-		privs.AddAll(term.Privileges())
+	eprivs, err := expressionPrivileges(this.Expressions()...)
+	if err != nil {
+		return nil, err
 	}
 
-	for _, index := range this.indexes {
-		privs.AddAll(index.Privileges())
-	}
-
+	privs.AddAll(eprivs)
 	return privs, nil
 }
 

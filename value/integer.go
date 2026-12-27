@@ -361,6 +361,8 @@ func (this intValue) IDiv(n NumberValue) Value {
 
 	if n1 == 0 {
 		return NULL_VALUE
+	} else if n1 == -1 {
+		return this.Neg()
 	} else {
 		return this / n1
 	}
@@ -389,7 +391,9 @@ func (this intValue) Mult(n NumberValue) NumberValue {
 	switch n := n.(type) {
 	case intValue:
 		rv := this * n
-		if this == 0 || rv/this == n {
+
+		// -1 * MinInt64 overflows to MinInt64, as does the division that checks for it
+		if this == 0 || (rv/this == n && !(this == -1 && n == math.MinInt64)) {
 			return rv
 		}
 	}

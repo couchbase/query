@@ -165,10 +165,15 @@ func (b *keyspaceKeyspace) Fetch(keys []string, keysMap map[string]value.Annotat
 	var e errors.Error
 	var item value.AnnotatedValue
 
+	canAccess := fetchAccess(context, b.store, canRead)
 	for _, k := range keys {
 		err, elems := splitId(k)
 		if err != nil {
 			errs = append(errs, err)
+			continue
+		}
+		if !canAccess(elems...) {
+			context.Warning(errors.NewSystemFilteredRowsWarning("system:" + b.Name()))
 			continue
 		}
 		if len(elems) == 2 {

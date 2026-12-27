@@ -166,8 +166,7 @@ func (pi *groupInfoIndex) Drop(requestId string) errors.Error {
 
 func (pi *groupInfoIndex) Scan(requestId string, span *datastore.Span, distinct bool, limit int64,
 	cons datastore.ScanConsistency, vector timestamp.Vector, conn *datastore.IndexConnection) {
-
-	pi.ScanEntries(requestId, limit, cons, vector, conn)
+	pi.doScanEntries(span, limit, conn)
 }
 
 func groupInfoListToMap(sliceOfGroups []any) (map[string]value.Value, errors.Error) {
@@ -194,7 +193,17 @@ func groupInfoListToMap(sliceOfGroups []any) (map[string]value.Value, errors.Err
 
 func (pi *groupInfoIndex) ScanEntries(requestId string, limit int64, cons datastore.ScanConsistency,
 	vector timestamp.Vector, conn *datastore.IndexConnection) {
+	pi.doScanEntries(nil, limit, conn)
+}
+
+func (pi *groupInfoIndex) doScanEntries(span *datastore.Span, limit int64, conn *datastore.IndexConnection) {
 	defer conn.Sender().Close()
+
+	spanEvaluator, err := compileOptionalSpan(span)
+	if err != nil {
+		conn.Error(err)
+		return
+	}
 
 	ctx := conn.QueryContext()
 	if ctx == nil {
@@ -212,9 +221,12 @@ func (pi *groupInfoIndex) ScanEntries(requestId string, limit int64, cons datast
 	}
 
 	var numProduced int64
-	for k, _ := range mapOfGroups {
-		if limit > 0 && numProduced > limit {
+	for _, k := range sortedKeys(mapOfGroups) {
+		if limit > 0 && numProduced >= limit {
 			break
+		}
+		if !spanEvaluator.evaluate(k) {
+			continue
 		}
 
 		entry := datastore.IndexEntry{PrimaryKey: k}

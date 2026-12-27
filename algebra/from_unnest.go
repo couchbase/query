@@ -70,7 +70,13 @@ func (this *Unnest) Privileges() (*auth.Privileges, errors.Error) {
 	if err != nil {
 		return lPrivs, err
 	}
-	lPrivs.AddAll(this.expr.Privileges())
+
+	privs, err := expressionPrivileges(this.expr)
+	if err != nil {
+		return nil, err
+	}
+
+	lPrivs.AddAll(privs)
 	return lPrivs, nil
 }
 

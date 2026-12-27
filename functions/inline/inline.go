@@ -25,6 +25,13 @@ import (
 	"github.com/couchbase/query/value"
 )
 
+// Limit of nested inline UDF calls. An inline UDF that calls itself without end would otherwise overflow the stack, which can't be
+// recovered from and terminates the process.
+const _MAX_LEVELS = 1024
+
+// The stack used by a call depends on how deep the expression of the body is: a body counts as one call for each of these
+const _LEVEL_EXPR_DEPTH = 64
+
 type inline struct {
 }
 
@@ -34,6 +41,7 @@ type inlineBody struct {
 	text          string
 	subqueryPlans *algebra.SubqueryPlans // subquery plans
 	mutex         sync.RWMutex           // mutex
+	levels        int                    // nested calls that a call counts as
 }
 
 func Init() {
@@ -72,6 +80,13 @@ func (this *inline) Execute(name functions.FunctionName, body functions.Function
 		return nil, errors.NewInternalFunctionError(goerrors.New("Wrong language being executed"), name.Name())
 	}
 
+	levels := context.IncInlineUdfDepth(funcBody.levels)
+	defer context.IncInlineUdfDepth(-funcBody.levels)
+	if levels-funcBody.levels >= _MAX_LEVELS || context.InlineUdfsStopped() {
+		context.StopInlineUdfs()
+		return nil, errors.NewFunctionNestedLimitError(name.Name())
+	}
+
 	// all subquery plans setup appropriate place
 	var val value.Value
 	expr, varNames, err := funcBody.GetPlans(name.Key(), context)
@@ -97,13 +112,30 @@ func (this *inline) Execute(name functions.FunctionName, body functions.Function
 		val, err = expr.Evaluate(value.NewValue(parent), context)
 	}
 	if err != nil {
+		if e, ok := err.(errors.Error); ok && e.Code() == errors.E_TOO_MANY_NESTED_FUNCTIONS {
+			// don't add a cause for each level
+			return nil, e
+		}
 		return nil, errors.NewFunctionExecutionError("", name.Name(), err)
 	}
 	return val, nil
 }
 
 func NewInlineBody(expr expression.Expression, text string) (functions.FunctionBody, errors.Error) {
-	return &inlineBody{expr: expr, text: strings.TrimSuffix(text, ";")}, nil
+	return &inlineBody{expr: expr, text: strings.TrimSuffix(text, ";"), levels: 1 + exprDepth(expr)/_LEVEL_EXPR_DEPTH}, nil
+}
+
+func exprDepth(expr expression.Expression) int {
+	if _, ok := expr.(expression.Subquery); ok || expr == nil {
+		return 0 // evaluated by other operators
+	}
+	depth := 0
+	for _, child := range expr.Children() {
+		if d := exprDepth(child); d > depth {
+			depth = d
+		}
+	}
+	return depth + 1
 }
 
 func (this *inlineBody) SetVarNames(vars []string) errors.Error {
@@ -169,12 +201,41 @@ func (this *inlineBody) Body(object map[string]any) {
 }
 
 func (this *inlineBody) Indexable() value.Tristate {
-	ix := this.expr.Indexable()
+	// a recursive function would be checked without end
+	ix := !isRecursive(this.expr, make(map[string]bool)) && this.expr.Indexable()
 	if ix {
 		return value.TRUE
 	} else {
 		return value.FALSE
 	}
+}
+
+// Whether evaluating the expression, other than its subqueries, can call an inline UDF that calls itself.
+// seen: the functions already seen, true while their bodies are being checked
+func isRecursive(expr expression.Expression, seen map[string]bool) bool {
+	if _, ok := expr.(expression.Subquery); ok || expr == nil {
+		return false // not indexable
+	}
+	if udf, ok := expr.(*expression.UserDefinedFunction); ok {
+		key := udf.FunctionName().Key()
+		if active, found := seen[key]; active {
+			return true
+		} else if !found {
+			if body, ok := functions.Body(udf.FunctionName()).(*inlineBody); ok {
+				seen[key] = true
+				if isRecursive(body.expr, seen) {
+					return true
+				}
+			}
+			seen[key] = false
+		}
+	}
+	for _, child := range expr.Children() {
+		if isRecursive(child, seen) {
+			return true
+		}
+	}
+	return false
 }
 
 // inline only allows selects and all objects are already qualified

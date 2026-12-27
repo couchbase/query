@@ -34,5 +34,15 @@
                 "depth": 4
             }
         ]
+    },
+    {
+        "testcase": "MB-76676 a subquery in a cycle field is not run: as it returns the same value for each row, it would stop at the first",
+        "statements": "SELECT RAW r.n FROM RECURSIVE_CTE('SELECT 1 AS n', 'SELECT a.n + 1 AS n FROM $anchor AS a WHERE a.n < 4', {'cycle':['(SELECT 1 AS x FROM system:dual AS c)[0].x']}) AS r ORDER BY r.n",
+        "results": [ 1, 2, 3, 4 ]
+    },
+    {
+        "testcase": "MB-76676 other cycle fields work as before",
+        "statements": "SELECT RAW r.n FROM RECURSIVE_CTE('SELECT 1 AS n', 'SELECT IMOD(a.n, 3) + 1 AS n FROM $anchor AS a', {'cycle':['n', '(SELECT 1 AS x FROM system:dual AS c)[0].x']}) AS r ORDER BY r.n",
+        "results": [ 1, 2, 3 ]
     }
 ]

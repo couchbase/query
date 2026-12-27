@@ -520,6 +520,9 @@ func (si *systemIndexer) SetConnectionSecurityConfig(conSecConfig *datastore.Con
 }
 
 func sendSystemKey(conn *datastore.IndexConnection, entry *datastore.IndexEntry) bool {
+	if !conn.AcceptKey(entry.PrimaryKey) {
+		return true
+	}
 	stop := time.AfterFunc(scanTimeout, func() { conn.SendTimeout() })
 	rv := conn.Sender().SendEntry(entry)
 	stop.Stop()

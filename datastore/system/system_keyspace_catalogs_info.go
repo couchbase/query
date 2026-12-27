@@ -234,8 +234,16 @@ func (pi *catalogsInfoIndex) Drop(requestId string) errors.Error {
 func (pi *catalogsInfoIndex) Scan(requestId string, span *datastore.Span, distinct bool, limit int64,
 	cons datastore.ScanConsistency, vector timestamp.Vector, conn *datastore.IndexConnection) {
 
-	if span == nil || pi.primary {
+	if span == nil {
 		pi.ScanEntries(requestId, limit, cons, vector, conn)
+	} else if pi.primary {
+		if err := setPrimaryKeyFilter(span, conn); err != nil {
+			conn.Error(err)
+			conn.Sender().Close()
+			return
+		}
+		// the limit is on the keys of the span
+		pi.ScanEntries(requestId, 0, cons, vector, conn)
 	} else {
 		defer conn.Sender().Close()
 

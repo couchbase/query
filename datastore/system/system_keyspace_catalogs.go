@@ -216,13 +216,22 @@ func (pi *catalogsIndex) Drop(requestId string) errors.Error {
 
 func (pi *catalogsIndex) Scan(requestId string, span *datastore.Span, distinct bool, limit int64,
 	cons datastore.ScanConsistency, vector timestamp.Vector, conn *datastore.IndexConnection) {
-
-	pi.ScanEntries(requestId, limit, cons, vector, conn)
+	pi.doScanEntries(span, limit, conn)
 }
 
 func (pi *catalogsIndex) ScanEntries(requestId string, limit int64, cons datastore.ScanConsistency,
 	vector timestamp.Vector, conn *datastore.IndexConnection) {
+	pi.doScanEntries(nil, limit, conn)
+}
+
+func (pi *catalogsIndex) doScanEntries(span *datastore.Span, limit int64, conn *datastore.IndexConnection) {
 	defer conn.Sender().Close()
+
+	spanEvaluator, err := compileOptionalSpan(span)
+	if err != nil {
+		conn.Error(err)
+		return
+	}
 
 	sliceOfCatalogs, err := getCatalogList(conn.QueryContext(), pi.keyspace.namespace.store, "", 0)
 	if err != nil {
@@ -234,9 +243,12 @@ func (pi *catalogsIndex) ScanEntries(requestId string, limit int64, cons datasto
 	canAccessAll := canAccessSystemTables(conn.QueryContext(), false)
 
 	var numProduced int64
-	for k := range mapOfCatalogs {
+	for _, k := range sortedKeys(mapOfCatalogs) {
 		if limit > 0 && numProduced >= limit {
 			break
+		}
+		if !spanEvaluator.evaluate(k) {
+			continue
 		}
 
 		excludeResult := !canAccessAll && !canReadCatalog(conn.QueryContext(), k)

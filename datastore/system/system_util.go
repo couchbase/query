@@ -10,6 +10,7 @@ package system
 
 import (
 	"fmt"
+	"sort"
 
 	"github.com/couchbase/query/auth"
 	"github.com/couchbase/query/datastore"
@@ -268,6 +269,38 @@ func compileSpan(span *datastore.Span) (compiledSpans, errors.Error) {
 	return cSpans, nil
 }
 
+// A primary scan that timed out resumes after the last key it received, so keys have to be sent in order
+func sortedKeys(m map[string]value.Value) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// No span means all keys qualify
+func compileOptionalSpan(span *datastore.Span) (compiledSpans, errors.Error) {
+	if span == nil {
+		return compiledSpans{{evalLow: noop, evalHigh: noop}}, nil
+	}
+	return compileSpan(span)
+}
+
+// Send only the keys of the span, for primary indexes whose ScanEntries() lists all keys.
+// The keys are not listed in order: when a primary scan resumes after a timeout all of them have to be sent again.
+func setPrimaryKeyFilter(span *datastore.Span, conn *datastore.IndexConnection) errors.Error {
+	if span == nil || conn.Primary() {
+		return nil
+	}
+	spanEvaluator, err := compileSpan(span)
+	if err != nil {
+		return err
+	}
+	conn.SetKeyFilter(spanEvaluator.evaluate)
+	return nil
+}
+
 func compileSpan2(spans datastore.Spans2) (compiledSpans, errors.Error) {
 	var err errors.Error
 	var isLowValued, isHighValued bool
@@ -365,10 +398,17 @@ func compileRange2(in value.Value, incl, side datastore.Inclusion) (string, func
 				return "", fail, false, nil
 			}
 		}
-		fallthrough
-	default:
 		return "", nil, false, errors.NewSystemDatastoreError(nil, fmt.Sprintf("Invalid seek value %v of type %v.", val,
 			t.String()))
+	default:
+
+		// all keys are strings: they are either all inside or all outside of a bound of another type
+		if (t > value.STRING) == (side == datastore.HIGH) {
+			return "", noop, side == datastore.LOW, nil
+		}
+
+		// a low bound counts as a value, without one the span is a test for missing
+		return "", fail, side == datastore.LOW, nil
 	}
 	retVal := val.(string)
 	op := (incl & side) > 0
@@ -492,4 +532,33 @@ func mutationResult(count int, mutated value.Pairs, preserveMutations bool, errs
 		return count, mutated, errs
 	}
 	return count, nil, errs
+}
+
+type accessCheck func(context datastore.QueryContext, ds datastore.Datastore, elems ...string) bool
+
+// Keys to fetch do not always come from a scan, e.g. USE KEYS: fetch has to apply the access check of the scan.
+// Returns a function that checks if the user has access to any level of a path, from the bucket down.
+func fetchAccess(context datastore.QueryContext, store datastore.Datastore, check accessCheck) func(elems ...string) bool {
+	if canAccessSystemTables(context, true) {
+		return func(...string) bool { return true }
+	}
+	checked := make(map[string]bool)
+	return func(elems ...string) bool {
+		namespace, err := store.NamespaceById(elems[0])
+		if err != nil {
+			return false
+		}
+		for i := 2; i <= len(elems); i++ {
+			id := makeId(elems[:i]...)
+			res, ok := checked[id]
+			if !ok {
+				res = check(context, namespace.Datastore(), elems[:i]...)
+				checked[id] = res
+			}
+			if res {
+				return true
+			}
+		}
+		return false
+	}
 }

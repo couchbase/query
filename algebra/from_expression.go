@@ -76,7 +76,7 @@ func (this *ExpressionTerm) Privileges() (*auth.Privileges, errors.Error) {
 	if this.isKeyspace {
 		return this.keyspaceTerm.Privileges()
 	}
-	return this.fromExpr.Privileges(), nil
+	return expressionPrivileges(this.fromExpr)
 }
 
 /*

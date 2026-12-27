@@ -184,14 +184,25 @@ func (pi *awrIndex) Drop(requestId string) errors.Error {
 
 func (pi *awrIndex) Scan(requestId string, span *datastore.Span, distinct bool, limit int64,
 	cons datastore.ScanConsistency, vector timestamp.Vector, conn *datastore.IndexConnection) {
-
-	// no fields to compare - we just do a primary scan of one
-	pi.ScanEntries(requestId, limit, cons, vector, conn)
+	pi.doScanEntries(span, conn)
 }
 
 func (pi *awrIndex) ScanEntries(requestId string, limit int64, cons datastore.ScanConsistency,
 	vector timestamp.Vector, conn *datastore.IndexConnection) {
+	pi.doScanEntries(nil, conn)
+}
+
+func (pi *awrIndex) doScanEntries(span *datastore.Span, conn *datastore.IndexConnection) {
 	defer conn.Sender().Close()
+
+	spanEvaluator, err := compileOptionalSpan(span)
+	if err != nil {
+		conn.Error(err)
+		return
+	}
+	if !spanEvaluator.evaluate(_DOC_KEY) {
+		return
+	}
 
 	entry := datastore.IndexEntry{PrimaryKey: _DOC_KEY}
 	sendSystemKey(conn, &entry)
