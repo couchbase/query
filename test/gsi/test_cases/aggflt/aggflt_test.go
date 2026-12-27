@@ -37,6 +37,12 @@ func TestWindow(t *testing.T) {
 	runMatch("testcases.json", true, true, qc, t)  // prepared, explain
 	runStmt(qc, "DROP INDEX orders.aggfltix1")
 
+	// Index with compound index condition
+	runStmt(qc, "CREATE INDEX aggfltix2 ON orders (c3) WHERE test_id = \"aggflt\" AND c2 = \"X\"")
+	runMatch("testcases2.json", false, true, qc, t) // non-prepared, explain
+	runMatch("testcases2.json", true, true, qc, t)  // prepared, explain
+	runStmt(qc, "DROP INDEX orders.aggfltix2")
+
 	runStmt(qc, "CREATE PRIMARY INDEX ON orders")
 	rr := runStmt(qc, "delete from orders where test_id IN [\"aggflt\"]")
 	if rr.Err != nil {

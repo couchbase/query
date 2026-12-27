@@ -334,6 +334,8 @@ const (
 	E_SUBQUERY_BUILD                             ErrorCode = 5370
 	E_INDEX_LEADING_KEY_MISSING_NOT_SUPPORTED    ErrorCode = 5380
 	E_INDEX_NOT_IN_MEMORY                        ErrorCode = 5390
+	W_INDEX_STATS_UNAVAILABLE                    ErrorCode = 5391
+	W_INDEX_STATS_PARTIAL                        ErrorCode = 5392
 	E_MISSING_SYSTEMCBO_STATS                    ErrorCode = 5400
 	E_INVALID_INDEX_NAME                         ErrorCode = 5410
 	E_INDEX_NOT_FOUND                            ErrorCode = 5411

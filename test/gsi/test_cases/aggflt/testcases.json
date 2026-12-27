@@ -142,5 +142,85 @@
                 "c": 0
             }
         ]
+    },
+    {
+        "testcase": "MB-76642, part 1, condition on index condition field not implied by index condition",
+        "ignore": "index_id",
+        "ordered": false,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'Filter' END"
+        },
+        "statements": "SELECT COUNT(*) AS n FROM orders AS d WHERE d.test_id = 'aggflt' AND d.c1 = 'A' AND d.test_id = 'bill'",
+        "results": [
+            {
+                "n": 0
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76642, part 2, MAX with condition on index condition field not implied by index condition",
+        "ignore": "index_id",
+        "ordered": false,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'Filter' END"
+        },
+        "statements": "SELECT MAX(d.c1) AS mx FROM orders AS d WHERE d.test_id = 'aggflt' AND d.c1 = 'A' AND d.test_id = 'bill'",
+        "results": [
+            {
+                "mx": null
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76642, part 3, aggregate pushdown with partial index",
+        "ignore": "index_id",
+        "ordered": false,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.index_group_aggs IS NOT MISSING END"
+        },
+        "statements": "SELECT COUNT(*) AS n FROM orders AS d WHERE d.test_id = 'aggflt' AND d.c1 = 'A'",
+        "results": [
+            {
+                "n": 12
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76642, part 4, term implied by index condition, not identical to it",
+        "ignore": "index_id",
+        "ordered": false,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.index_group_aggs IS NOT MISSING END"
+        },
+        "statements": "SELECT COUNT(*) AS n FROM orders AS d WHERE d.test_id = 'aggflt' AND d.c1 = 'A' AND d.test_id IN ['aggflt', 'x']",
+        "results": [
+            {
+                "n": 12
+            }
+        ]
     }
 ]

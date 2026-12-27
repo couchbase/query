@@ -564,6 +564,20 @@ func NewIndexNotInMemory(msg string) Error {
 		InternalCaller: CallerN(1)}
 }
 
+func NewIndexStatsUnavailableWarning(name string, reason interface{}) Error {
+	return &err{level: WARNING, ICode: W_INDEX_STATS_UNAVAILABLE, IKey: "execution.update_statistics.index_stats_unavailable",
+		InternalMsg: fmt.Sprintf("Storage statistics for index %s could not be retrieved: %v. "+
+			"Existing statistics for the index are not updated.", name, reason),
+		InternalCaller: CallerN(1)}
+}
+
+func NewIndexStatsPartialWarning(name string, available, total int) Error {
+	return &err{level: WARNING, ICode: W_INDEX_STATS_PARTIAL, IKey: "execution.update_statistics.index_stats_partial",
+		InternalMsg: fmt.Sprintf("Storage statistics for index %s are available for only %d of %d partitions. "+
+			"Statistics for the missing partitions are estimated.", name, available, total),
+		InternalCaller: CallerN(1)}
+}
+
 func NewMissingSystemCBOStatsError() Error {
 	return &err{level: EXCEPTION, ICode: E_MISSING_SYSTEMCBO_STATS, IKey: "execution.update_statistics.missing_system_cbostats",
 		InternalMsg:    "System Collection 'N1QL_CBO_STATS' is required for UPDATE STATISTICS (ANALYZE)",
