@@ -167,8 +167,7 @@ func (pi *userInfoIndex) Drop(requestId string) errors.Error {
 
 func (pi *userInfoIndex) Scan(requestId string, span *datastore.Span, distinct bool, limit int64,
 	cons datastore.ScanConsistency, vector timestamp.Vector, conn *datastore.IndexConnection) {
-
-	pi.ScanEntries(requestId, limit, cons, vector, conn)
+	pi.doScanEntries(span, limit, conn)
 }
 
 func userInfoListToMap(sliceOfUsers []interface{}) (map[string]value.Value, errors.Error) {
@@ -205,7 +204,17 @@ func userInfoListToMap(sliceOfUsers []interface{}) (map[string]value.Value, erro
 
 func (pi *userInfoIndex) ScanEntries(requestId string, limit int64, cons datastore.ScanConsistency,
 	vector timestamp.Vector, conn *datastore.IndexConnection) {
+	pi.doScanEntries(nil, limit, conn)
+}
+
+func (pi *userInfoIndex) doScanEntries(span *datastore.Span, limit int64, conn *datastore.IndexConnection) {
 	defer conn.Sender().Close()
+
+	spanEvaluator, err := compileOptionalSpan(span)
+	if err != nil {
+		conn.Error(err)
+		return
+	}
 
 	sliceOfUsers, err := getUserInfoList(pi.keyspace.namespace.store)
 	if err != nil {
@@ -219,9 +228,12 @@ func (pi *userInfoIndex) ScanEntries(requestId string, limit int64, cons datasto
 	}
 
 	var numProduced int64
-	for k, _ := range mapOfUsers {
-		if limit > 0 && numProduced > limit {
+	for _, k := range sortedKeys(mapOfUsers) {
+		if limit > 0 && numProduced >= limit {
 			break
+		}
+		if !spanEvaluator.evaluate(k) {
+			continue
 		}
 
 		entry := datastore.IndexEntry{PrimaryKey: k}

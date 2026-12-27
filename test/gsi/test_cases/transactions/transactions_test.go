@@ -37,6 +37,9 @@ func TestTransactions(t *testing.T) {
 	runStmt(qc, "CREATE PRIMARY INDEX ON orders")
 	runStmt(qc, "DELETE FROM orders AS d WHERE IS_BINARY(d)")
 	runStmt(qc, "DROP PRIMARY INDEX ON orders")
+	if err := gsi.DeleteTransactionDocs(qc, "orders"); err != nil {
+		t.Errorf("did not expect err %s", err.Error())
+	}
 }
 
 func runStmt(mockServer *gsi.MockServer, q string) *gsi.RunResult {

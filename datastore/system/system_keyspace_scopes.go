@@ -78,6 +78,9 @@ func (b *scopeKeyspace) Count(context datastore.QueryContext) (int64, errors.Err
 
 						scopeIds, _ := bucket.ScopeIds()
 						for _, scopeId := range scopeIds {
+							if b.skipSystem && scopeId[0] == '_' {
+								continue
+							}
 							scope, _ := bucket.ScopeById(scopeId)
 							if scope != nil {
 
@@ -120,10 +123,15 @@ func (b *scopeKeyspace) Fetch(keys []string, keysMap map[string]value.AnnotatedV
 	var e errors.Error
 	var item value.AnnotatedValue
 
+	canAccess := fetchAccess(context, b.store, canRead)
 	for _, k := range keys {
 		err, elems := splitScopeId(k)
 		if err != nil {
 			errs = append(errs, err)
+			continue
+		}
+		if !canAccess(elems...) && !b.canAccessCollection(canAccess, elems[0], elems[1], elems[2]) {
+			context.Warning(errors.NewSystemFilteredRowsWarning("system:" + b.Name()))
 			continue
 		}
 		item, e = b.fetchOne(elems[0], elems[1], elems[2])
@@ -142,6 +150,32 @@ func (b *scopeKeyspace) Fetch(keys []string, keysMap map[string]value.AnnotatedV
 	}
 
 	return
+}
+
+// A scope is also shown to users that only have access to one of its collections
+func (b *scopeKeyspace) canAccessCollection(canAccess func(elems ...string) bool, ns, bn, sn string) bool {
+	namespace, err := b.store.NamespaceById(ns)
+	if err != nil {
+		return false
+	}
+	bucket, err := namespace.BucketById(bn)
+	if err != nil {
+		return false
+	}
+	scope, err := bucket.ScopeById(sn)
+	if err != nil {
+		return false
+	}
+	keyspaceIds, _ := scope.KeyspaceIds()
+	for _, keyspaceId := range keyspaceIds {
+		if b.skipSystem && keyspaceId[0] == '_' {
+			continue
+		}
+		if canAccess(ns, bn, sn, keyspaceId) {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *scopeKeyspace) fetchOne(ns, bn, sn string) (value.AnnotatedValue, errors.Error) {
@@ -330,6 +364,9 @@ func (pi *scopeIndex) Scan(requestId string, span *datastore.Span, distinct bool
 								canRead(conn.QueryContext(), namespace.Datastore(), namespaceId, object.Id)
 							scopeIds, _ := bucket.ScopeIds()
 							for _, scopeId := range scopeIds {
+								if pi.keyspace.skipSystem && scopeId[0] == '_' {
+									continue
+								}
 								scope, _ := bucket.ScopeById(scopeId)
 								if scope != nil {
 									id := makeId(namespaceId, object.Id, scopeId)
@@ -419,6 +456,9 @@ func (pi *scopeIndex) ScanEntries(requestId string, limit int64, cons datastore.
 
 						scopeIds, _ := bucket.ScopeIds()
 						for _, scopeId := range scopeIds {
+							if pi.keyspace.skipSystem && scopeId[0] == '_' {
+								continue
+							}
 							scope, _ := bucket.ScopeById(scopeId)
 							if scope != nil {
 								if !(includeDefaultKeyspace ||

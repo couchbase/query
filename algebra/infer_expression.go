@@ -67,7 +67,7 @@ func (this *InferExpression) Expressions() expression.Expressions {
 Returns all required privileges.
 */
 func (this *InferExpression) Privileges() (*auth.Privileges, errors.Error) {
-	return nil, nil
+	return expressionPrivileges(this.expr)
 }
 
 func (this *InferExpression) Expression() expression.Expression {

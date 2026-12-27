@@ -5285,7 +5285,7 @@ var errData = []ErrData{
 	{
 		Code:        E_TOO_MANY_NESTED_FUNCTIONS, // 10112
 		symbol:      "E_TOO_MANY_NESTED_FUNCTIONS",
-		Description: "Error executing function: «name»: «num» nested javascript calls",
+		Description: "Error executing function: «name»: too many nested calls",
 		Reason: []string{
 			"Function execution reached the maximum permitted number of nested calls and was halted.",
 		},

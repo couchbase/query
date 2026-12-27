@@ -97,6 +97,9 @@ type ParkableContext interface {
 	Context
 	Park(stop func(bool), changeCallerState bool)
 	Resume(changeCallerState bool)
+	IncInlineUdfDepth(inc int) int
+	StopInlineUdfs()
+	InlineUdfsStopped() bool
 	ParkableEvaluateStatement(statement string, namedArgs map[string]value.Value, positionalArgs value.Values, subquery bool,
 		readonly bool, profileUdfExecTrees bool, funcKey string) (value.Value, uint64, error)
 	ParkableOpenStatement(statement string, namedArgs map[string]value.Value, positionalArgs value.Values, subquery bool,

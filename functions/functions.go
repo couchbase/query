@@ -459,6 +459,15 @@ func CheckDelete(name FunctionName, context Context) errors.Error {
 	return e
 }
 
+// Body of the function, or nil if the function does not exist
+func Body(name FunctionName) FunctionBody {
+	f := preLoad(name)
+	if f == nil {
+		return nil
+	}
+	return f.FunctionBody
+}
+
 func Indexable(name FunctionName) value.Tristate {
 	f := preLoad(name)
 	if f == nil {

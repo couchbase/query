@@ -106,10 +106,29 @@ func (b *bucketKeyspace) Fetch(keys []string, keysMap map[string]value.Annotated
 	var e errors.Error
 	var item value.AnnotatedValue
 
+	// the scan returns all the buckets listed for the user; only get them if they have to be checked
+	var userBuckets []string
+	listed := false
+	canAccess := fetchAccess(context, b.store, func(context datastore.QueryContext, ds datastore.Datastore, elems ...string) bool {
+		if !listed {
+			listed = true
+			userBuckets = datastore.GetDatastore().GetUserBuckets(context.Credentials())
+		}
+		for _, name := range userBuckets {
+			if name == elems[1] {
+				return true
+			}
+		}
+		return canRead(context, ds, elems...)
+	})
 	for _, k := range keys {
 		err, elems := splitBucketId(k)
 		if err != nil {
 			errs = append(errs, err)
+			continue
+		}
+		if !canAccess(elems...) {
+			context.Warning(errors.NewSystemFilteredRowsWarning("system:" + b.Name()))
 			continue
 		}
 		item, e = b.fetchOne(elems[0], elems[1])
