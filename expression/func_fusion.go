@@ -22,6 +22,7 @@ import (
 )
 
 type RankFusionValue struct {
+	id    string
 	val   value.Value
 	score float64
 }
@@ -36,16 +37,16 @@ type FusionArgOptions struct {
 	isScore       bool
 }
 
+// State of one evaluation. The function is part of the plan, which is shared by concurrent executions
+// (prepared statements, parallel operators), so this must never be kept in the function.
 type FusionBase struct {
-	sync.Mutex
 	fusion      string
 	scorer      string
 	limit       int
 	score       bool
 	argsOptions []*FusionArgOptions
 	args        []map[string]float64
-	index       int
-	errs        []error
+	errs        []error // by argument, same as args
 }
 
 const (
@@ -167,6 +168,9 @@ func (this *FusionBase) GetOptions(nargs int, item value.Value) error {
 				idx := 0
 				av, avok := v.Index(idx)
 				for avok {
+					if idx >= nargs {
+						return fmt.Errorf("'%s' must not have more than %v entries, one for each result", f, nargs)
+					}
 					if av.Type() != value.OBJECT {
 						return fmt.Errorf("'%s' must be ARRAY of objects", f)
 					}
@@ -276,7 +280,7 @@ func (this *FusionBase) Aggregator(aggType string, mrv map[string][]float64) map
 			}
 			ascores[0] = minScore
 		case _FUSION_MAX:
-			maxScore := float64(math.SmallestNonzeroFloat64)
+			maxScore := -float64(math.MaxFloat64)
 			for _, score := range ascores[1:] {
 				if score > maxScore {
 					maxScore = score
@@ -351,32 +355,27 @@ func (this *FusionBase) GetResults(index int, item value.Value) (map[string]floa
 		}
 		if !isScore {
 			// convert distance to score max normalization (1 minus normalized value)
-			maxScore := float64(math.SmallestNonzeroFloat64)
-			negative := false
-			for i, score := range scores {
-				if score < 0 {
-					negative = true
-					score = -score
-					scores[i] = score
+			// lower distance is better. When there are negative ones (i.e. dot) the score is the negated distance
+			maxDistance := float64(0)
+			base := float64(1)
+			for _, distance := range scores {
+				if distance < 0 {
+					base = 0
 				}
-				if score > maxScore {
-					maxScore = score
-				}
+				maxDistance = math.Max(maxDistance, math.Abs(distance))
 			}
 			for i, _ := range scores {
-				if maxScore > 0 {
-					scores[i] = scores[i] / maxScore
+				if maxDistance > 0 {
+					scores[i] = scores[i] / maxDistance
 				}
-				if !negative {
-					scores[i] = 1.0 - scores[i]
-				}
+				scores[i] = base - scores[i]
 			}
 		}
 		switch argOptions.normalization {
 		case _FUSION_NORMALIZATION_NONE:
 		case _FUSION_NORMALIZATION_MINMAXSCALER, _FUSION_NORMALIZATION_SIGMOID:
 			minScore := float64(math.MaxFloat64)
-			maxScore := float64(math.SmallestNonzeroFloat64)
+			maxScore := -float64(math.MaxFloat64)
 			for _, score := range scores {
 				if score < minScore {
 					minScore = score
@@ -386,16 +385,15 @@ func (this *FusionBase) GetResults(index int, item value.Value) (map[string]floa
 				}
 			}
 			divScore := maxScore - minScore
-			if divScore == 0 {
-				divScore = maxScore
-			}
 			if argOptions.normalization == _FUSION_NORMALIZATION_SIGMOID {
-				divScore = maxScore
+				divScore = math.Max(math.Abs(minScore), math.Abs(maxScore))
 				minScore = 0
 			}
 			for i, _ := range scores {
 				if divScore > 0 {
 					scores[i] = (scores[i] - minScore) / divScore
+				} else if argOptions.normalization == _FUSION_NORMALIZATION_MINMAXSCALER {
+					scores[i] = 0 // all scores are equal
 				}
 				if argOptions.normalization == _FUSION_NORMALIZATION_SIGMOID {
 					score := scores[i]
@@ -416,62 +414,77 @@ func (this *FusionBase) GetResults(index int, item value.Value) (map[string]floa
 	return this.Aggregator(argOptions.aggregator, rv), nil
 }
 
+// context that supports evaluation in parallel
+type parallelContext interface {
+	Context
+	CopyOpContext() any
+	StopOpContext(stop bool)
+	Park(stop func(bool), changeCallerState bool)
+	Resume(changeCallerState bool)
+}
+
 func (this *FusionBase) parallelArgEvaluate(index int, wg *sync.WaitGroup, operand Expression,
 	item value.Value, context Context) {
+	defer wg.Done()
 	defer func() {
 		r := recover()
 		if r != nil {
 			logging.Stackf(logging.ERROR, "Parallel execution of ReciprocalFusion Panic: %v", r)
+			this.errs[index] = errors.NewExecutionPanicError(nil, fmt.Sprintf("Panic: %v", r))
 		}
 	}()
-	defer wg.Done()
-	var mrv map[string]float64
-	if ctx, ok := context.(interface{ CopyOpContext() any }); ok {
-		// context
-		if lctx, ok := ctx.CopyOpContext().(Context); ok {
-			context = lctx
-		}
-	}
-
 	rv, err := operand.Evaluate(item, context)
 	if err == nil {
-		mrv, err = this.GetResults(index, rv)
+		// each goroutine sets only its own entry
+		this.args[index], err = this.GetResults(index, rv)
 	}
-	if err != nil {
-		this.Lock()
-		defer this.Unlock()
-		this.errs = append(this.errs, err)
-		return
-	}
-
-	this.Lock()
-	defer this.Unlock()
-	this.args[index] = mrv
+	this.errs[index] = err
 }
 
 func (this *FusionBase) evaluate(operands Expressions, item value.Value, context Context) (value.Value, error) {
-	wg := &sync.WaitGroup{}
 	this.args = make([]map[string]float64, len(operands)-1)
-	for i, op := range operands {
-		if i == 0 {
-			optionsVal, err := op.Evaluate(item, context)
-			if err != nil {
-				return nil, err
-			} else if optionsVal.Type() == value.MISSING {
-				return value.MISSING_VALUE, nil
-			} else if optionsVal.Type() != value.OBJECT {
-				return value.NULL_VALUE, nil
-			} else if err1 := this.GetOptions(len(operands)-1, optionsVal); err1 != nil {
-				return nil, errors.NewEvaluationWithCauseError(err1, _RECIPROCAL_FUSION_FN_NAME)
-			}
-		} else {
-			wg.Add(1)
-			go this.parallelArgEvaluate(i-1, wg, op, item, context)
+	this.errs = make([]error, len(operands)-1)
+	optionsVal, err := operands[0].Evaluate(item, context)
+	if err != nil {
+		return nil, err
+	} else if optionsVal.Type() == value.MISSING {
+		return value.MISSING_VALUE, nil
+	} else if optionsVal.Type() != value.OBJECT {
+		return value.NULL_VALUE, nil
+	} else if err1 := this.GetOptions(len(operands)-1, optionsVal); err1 != nil {
+		return nil, errors.NewEvaluationWithCauseError(err1, _RECIPROCAL_FUSION_FN_NAME)
+	}
+
+	// each argument has its own context, stop all of them when the operator is stopped
+	contexts := make([]Context, len(operands)-1)
+	pctx, parallel := context.(parallelContext)
+	for i := range contexts {
+		contexts[i] = context
+		if parallel {
+			contexts[i] = pctx.CopyOpContext().(Context)
 		}
 	}
+	if parallel {
+		// Don't change the state of the operator: time of the copies is not reported, so the time spent in
+		// the arguments has to be counted as execution time of the operator
+		pctx.Park(func(stop bool) {
+			for _, ctx := range contexts {
+				ctx.(parallelContext).StopOpContext(stop)
+			}
+		}, false)
+		defer pctx.Resume(false)
+	}
+
+	wg := &sync.WaitGroup{}
+	for i, op := range operands[1:] {
+		wg.Add(1)
+		go this.parallelArgEvaluate(i, wg, op, item, contexts[i])
+	}
 	wg.Wait()
-	if len(this.errs) > 0 {
-		return nil, this.errs[0]
+	for _, err := range this.errs {
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	return nil, nil
@@ -479,7 +492,6 @@ func (this *FusionBase) evaluate(operands Expressions, item value.Value, context
 
 type ReciprocalFusion struct {
 	FunctionBase
-	FusionBase
 }
 
 func NewReciprocalFusion(operands ...Expression) Function {
@@ -513,42 +525,43 @@ func (this *ReciprocalFusion) Constructor() FunctionConstructor {
 }
 
 func (this *ReciprocalFusion) Evaluate(item value.Value, context Context) (value.Value, error) {
-
-	rv, err := this.evaluate(this.operands, item, context)
+	fusion := &FusionBase{}
+	rv, err := fusion.evaluate(this.operands, item, context)
 	if err != nil || rv != nil {
 		return rv, err
 	}
-	msv := this.TransformResult(this.args)
-	mv := this.Aggregator(this.scorer, msv)
+	msv := fusion.TransformResult(fusion.args)
+	mv := fusion.Aggregator(fusion.scorer, msv)
 	rfvs := make([]*RankFusionValue, 0, len(mv))
 	l := 1
-	if this.score {
-		l += len(this.args) + 1
+	if fusion.score {
+		l += len(fusion.args) + 1
 	}
 	for id, score := range mv {
 		obj := make(map[string]any, l)
 		obj[_FUSION_PATHID] = id
-		if this.score {
+		if fusion.score {
 			obj[_FUSION_PATHSCORE] = score
-			for i, amv := range this.args {
+			for i, amv := range fusion.args {
 				if vscore, ok := amv[id]; ok {
 					obj[_FUSION_PATHSCORE+"_"+strconv.Itoa(i)] = vscore
 				}
 			}
 		}
-		rfvs = append(rfvs, &RankFusionValue{val: value.NewValue(obj), score: score})
+		rfvs = append(rfvs, &RankFusionValue{id: id, val: value.NewValue(obj), score: score})
 	}
 
-	scoreFn := func(p1, p2 *RankFusionValue) bool {
-		return p1.score < p2.score
-	}
+	// same score: order by id, the results come from a map in random order
 	decreasingScoreFn := func(p1, p2 *RankFusionValue) bool {
-		return scoreFn(p2, p1)
+		if p1.score != p2.score {
+			return p1.score > p2.score
+		}
+		return p1.id < p2.id
 	}
 	By(decreasingScoreFn).Sort(rfvs)
 
-	limit := this.limit
-	if limit == 0 {
+	limit := fusion.limit
+	if limit == 0 || limit > len(rfvs) {
 		limit = len(rfvs)
 	}
 	srv := make(value.Values, 0, limit)

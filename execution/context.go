@@ -301,8 +301,24 @@ func (this *opContext) AdminContext() (any, error) {
 func (this *opContext) CopyOpContext() any {
 	b := &base{}
 	ctx := this.Context.Copy()
+	// the copy evaluates expressions of the same statement
+	ctx.namedArgs = this.namedArgs
+	ctx.positionalArgs = this.positionalArgs
+	ctx.prepared = this.prepared
+	ctx.isPrepared = this.isPrepared
+	ctx.SetReqDeadline(this.GetReqDeadline())
 	newBase(b, ctx)
 	return &opContext{b, ctx}
+}
+
+// Stops what is executed under a context returned by CopyOpContext(). The copy is not known to the calling
+// operator, so the caller has to Park() the original context with a function that stops the copies.
+func (this *opContext) StopOpContext(stop bool) {
+	if stop {
+		this.base.SendAction(_ACTION_STOP)
+	} else {
+		this.base.SendAction(_ACTION_PAUSE)
+	}
 }
 
 // Per request context
