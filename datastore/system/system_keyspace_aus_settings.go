@@ -194,18 +194,31 @@ func (asi *ausSettingsIndex) Drop(requestId string) errors.Error {
 
 func (asi *ausSettingsIndex) Scan(requestId string, span *datastore.Span, distinct bool, limit int64, cons datastore.ScanConsistency,
 	vector timestamp.Vector, conn *datastore.IndexConnection) {
-	asi.ScanEntries(requestId, limit, cons, vector, conn)
+	asi.doScanEntries(span, conn)
 }
 
 func (asi *ausSettingsIndex) ScanEntries(requestId string, limit int64, cons datastore.ScanConsistency,
 	vector timestamp.Vector, conn *datastore.IndexConnection) {
+	asi.doScanEntries(nil, conn)
+}
 
+func (asi *ausSettingsIndex) doScanEntries(span *datastore.Span, conn *datastore.IndexConnection) {
 	defer conn.Sender().Close()
+
+	spanEvaluator, err := compileOptionalSpan(span)
+	if err != nil {
+		conn.Error(err)
+		return
+	}
+
 	context := conn.QueryContext()
 	buckets := datastore.GetDatastore().GetUserBuckets(context.Credentials())
 
 	for _, b := range buckets {
 		err := aus.ScanAusSettings(b, func(path string) error {
+			if !spanEvaluator.evaluate(path) {
+				return nil
+			}
 			entry := datastore.IndexEntry{PrimaryKey: path}
 			sendSystemKey(conn, &entry)
 			return nil

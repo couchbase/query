@@ -593,5 +593,25 @@
     "testcase": "MB-76672",
     "statements": "SELECT RAW ARRAY_AGG((SELECT c.* EXCLUDE SEARCH(c, \"x\") FROM customer AS c)) FROM [1] AS x",
     "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW APPROX_VECTOR_DISTANCE([CASE WHEN SEARCH(t, \"txt:apple\") THEN 1 ELSE 0 END], [1], \"L2\") FROM customer AS t",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW APPROX_VECTOR_DISTANCE((SELECT RAW SEARCH(c, \"txt:apple\") FROM customer AS c WHERE c.x = t.x), [1], \"L2\") FROM customer AS t",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW ISVECTOR([CASE WHEN SEARCH(t, \"txt:apple\") THEN 1 ELSE 0 END], 1, \"float32\") FROM customer AS t",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW ISVECTOR((SELECT RAW MAX(q) FROM [[1,2]] AS q)[0], 2, \"float32\") FROM [1] AS x",
+    "results": [ true ]
   }
 ]
