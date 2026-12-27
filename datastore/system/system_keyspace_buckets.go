@@ -9,6 +9,7 @@
 package system
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/couchbase/query/datastore"
@@ -114,10 +115,8 @@ func (b *bucketKeyspace) Fetch(keys []string, keysMap map[string]value.Annotated
 			listed = true
 			userBuckets = datastore.GetDatastore().GetUserBuckets(context.Credentials())
 		}
-		for _, name := range userBuckets {
-			if name == elems[1] {
-				return true
-			}
+		if slices.Contains(userBuckets, elems[1]) {
+			return true
 		}
 		return canRead(context, ds, elems...)
 	})

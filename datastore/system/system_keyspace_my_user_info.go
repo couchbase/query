@@ -216,12 +216,7 @@ func (pi *myUserInfoIndex) doScanEntries(span *datastore.Span, limit int64, conn
 		authUsers = []string(context.Credentials().AuthenticatedUsers)
 	}
 	isAuthenticated := func(id string) bool {
-		for _, v := range authUsers {
-			if id == v {
-				return true
-			}
-		}
-		return false
+		return slices.Contains(authUsers, id)
 	}
 
 	var numProduced int64

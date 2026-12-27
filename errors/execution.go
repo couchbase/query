@@ -563,7 +563,7 @@ func NewIndexNotInMemory(msg string) Error {
 		InternalCaller: CallerN(1)}
 }
 
-func NewIndexStatsUnavailableWarning(name string, reason interface{}) Error {
+func NewIndexStatsUnavailableWarning(name string, reason any) Error {
 	return &err{level: WARNING, ICode: W_INDEX_STATS_UNAVAILABLE, IKey: "execution.update_statistics.index_stats_unavailable",
 		InternalMsg: fmt.Sprintf("Storage statistics for index %s could not be retrieved: %v. "+
 			"Existing statistics for the index are not updated.", name, reason),

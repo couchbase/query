@@ -290,7 +290,7 @@ func (this *opContext) IncInlineUdfDepth(inc int) int {
 	if this.base == nil {
 		return 0
 	}
-	return int(atomic.LoadInt32(&this.base.inlineUdfStart) + atomic.AddInt32(&this.base.inlineUdfDepth, int32(inc)))
+	return int(this.base.inlineUdfStart.Load() + this.base.inlineUdfDepth.Add(int32(inc)))
 }
 
 func NewOpContext(context *Context) *opContext {
@@ -389,7 +389,7 @@ type Context struct {
 	preserveExpiry            bool
 	flags                     uint32
 	recursionCount            int32
-	inlineUdfsStopped         int32 // not copied
+	inlineUdfsStopped         atomic.Int32 // not copied
 	result                    func(context *Context, item value.AnnotatedValue) bool
 	likeRegexMap              map[*expression.Like]*expression.LikeRegex
 	queryVectors              sync.Map // vector function (expression.Expression) -> *expression.QueryVector
@@ -1046,11 +1046,11 @@ func (this *Context) IncRecursionCount(inc int) int {
 // Once the limit of nested inline UDF calls has been reached, no further call is made: the levels above would otherwise carry on
 // with their next row, and reach the limit again
 func (this *Context) StopInlineUdfs() {
-	atomic.StoreInt32(&this.inlineUdfsStopped, 1)
+	this.inlineUdfsStopped.Store(1)
 }
 
 func (this *Context) InlineUdfsStopped() bool {
-	return atomic.LoadInt32(&this.inlineUdfsStopped) != 0
+	return this.inlineUdfsStopped.Load() != 0
 }
 
 type eventError struct {
@@ -1884,7 +1884,7 @@ func (this *opContext) EvaluateSubquery(query *algebra.Select, parent value.Valu
 	if depth > 0 {
 		depth += _INLINE_UDF_SUBQUERY_LEVELS
 	}
-	atomic.StoreInt32(&sequence.inlineUdfStart, int32(depth))
+	sequence.inlineUdfStart.Store(int32(depth))
 	sequence.RunOnce(this.Context, parent)
 
 	// Await completion

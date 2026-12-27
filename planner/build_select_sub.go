@@ -1199,10 +1199,8 @@ func orderDependsOnLet(orderExprs expression.Expressions, let expression.Binding
 	identifiers := let.Identifiers()
 	depends := func(exprs expression.Expressions) bool {
 		for _, expr := range exprs {
-			for _, id := range identifiers {
-				if expr.DependsOn(id) {
-					return true
-				}
+			if slices.ContainsFunc(identifiers, expr.DependsOn) {
+				return true
 			}
 		}
 		return false

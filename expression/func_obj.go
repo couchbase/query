@@ -2457,7 +2457,7 @@ func splitStrings(src string) []string {
 /*
 Parses text that is only known when the request runs, such as a field path held in a string.
 */
-func parsePath(context Context, text string) (interface{}, error) {
+func parsePath(context Context, text string) (any, error) {
 	parsed, err := context.Parse(text)
 	if err != nil {
 		return nil, err

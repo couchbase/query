@@ -9,6 +9,8 @@
 package planner
 
 import (
+	"slices"
+
 	"github.com/couchbase/query/algebra"
 	"github.com/couchbase/query/datastore"
 	"github.com/couchbase/query/expression"
@@ -562,10 +564,8 @@ func (this *builder) exactCovered(entry *indexEntry, pred expression.Expression,
 	}
 	keys = append(keys, entry.includes...)
 	isCondCover := func(expr expression.Expression) bool {
-		for _, key := range keys {
-			if expr.EquivalentTo(key) {
-				return false
-			}
+		if slices.ContainsFunc(keys, expr.EquivalentTo) {
+			return false
 		}
 		for c, _ := range fc {
 			if expr.EquivalentTo(c) {

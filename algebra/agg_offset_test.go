@@ -17,7 +17,7 @@ import (
 
 // Memory must not depend on the offset, only on the rows. Limits are small to not exhaust memory when it fails
 func TestWindowOffsetAllocation(t *testing.T) {
-	item := value.NewAnnotatedValue(map[string]interface{}{"x": 1})
+	item := value.NewAnnotatedValue(map[string]any{"x": 1})
 	aggs := map[string]func(expression.Expressions) Aggregate{
 		"lag":       func(ops expression.Expressions) Aggregate { return NewLag(ops, 0, nil, nil) },
 		"lead":      func(ops expression.Expressions) Aggregate { return NewLead(ops, 0, nil, nil) },

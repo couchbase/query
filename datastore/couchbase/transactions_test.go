@@ -314,7 +314,7 @@ func newTxTester(t *testing.T) *txTester {
 	return &txTester{t, tm}
 }
 
-func (this *txTester) add(key string, val interface{}) {
+func (this *txTester) add(key string, val any) {
 	this.Helper()
 	_, err := this.tm.Add(MOP_UPDATE, _TEST_KS, "b", "s", "c", "", 8, key, val, 1, MV_FLAGS_WRITE, 0, nil, nil, nil, 8)
 	if err != nil {
@@ -323,7 +323,7 @@ func (this *txTester) add(key string, val interface{}) {
 }
 
 // successful statement
-func (this *txTester) update(key string, val interface{}) {
+func (this *txTester) update(key string, val any) {
 	this.Helper()
 	this.add(key, val)
 	if err := this.tm.MergeDeltaKeyspace(); err != nil {
@@ -332,7 +332,7 @@ func (this *txTester) update(key string, val interface{}) {
 }
 
 // statement that fails after mutating the key
-func (this *txTester) failedUpdate(key string, val interface{}) {
+func (this *txTester) failedUpdate(key string, val any) {
 	this.Helper()
 	this.add(key, val)
 	this.rollback("")
@@ -364,13 +364,13 @@ func (this *txTester) noSavepoint(name string) {
 }
 
 // nil val means key must not be in the delta keyspace
-func (this *txTester) expect(key string, val interface{}) {
+func (this *txTester) expect(key string, val any) {
 	this.Helper()
 	mvs := make(map[string]*MutationValue, 1)
 	if _, _, err := this.tm.Fetch(_TEST_KS, []string{key}, mvs); err != nil {
 		this.Fatalf("Fetch(%v): %v", key, err)
 	}
-	var got interface{}
+	var got any
 	if mv := mvs[key]; mv != nil {
 		got = mv.Val
 	}
@@ -439,8 +439,8 @@ func TestSavepointLogBoundary(t *testing.T) {
 				t.Fatalf("marker expected at %d, got %d", n, pos)
 			}
 			tx.rollback("a") // marker is the last entry
-			for r := 0; r < 3; r++ {
-				for i := 0; i < _TM_DEF_LOGSIZE; i++ {
+			for range 3 {
+				for i := range _TM_DEF_LOGSIZE {
 					tx.update("k1", i)
 				}
 				tx.failedUpdate("k1", -1)
@@ -489,7 +489,7 @@ func (this *txTester) setAvailable(size int64) {
 	this.tm.memoryQuota = uint64(this.tm.TransactionUsedMemory() + size)
 }
 
-func (this *txTester) addSize(key string, val interface{}, size int64) errors.Error {
+func (this *txTester) addSize(key string, val any, size int64) errors.Error {
 	_, err := this.tm.Add(MOP_UPDATE, _TEST_KS, "b", "s", "c", "", 8, key, val, 1, MV_FLAGS_WRITE, 0, nil, nil, nil, size)
 	return err
 }
@@ -525,7 +525,7 @@ func TestQuotaRejectedMutation(t *testing.T) {
 		}
 		tx.update("k1", 1)
 		tx.setAvailable(5000)
-		for i := 0; i < 3; i++ {
+		for range 3 {
 			tx.quotaError(tx.addSize("k2", 1, 10000))
 			tx.rollback("")
 			tx.expect("k2", nil)
@@ -601,11 +601,11 @@ func (this *txTester) checkMemory(base int64, msg string) {
 
 func TestTransactionMemoryAccounting(t *testing.T) {
 	ops := []MutateOp{MOP_INSERT, MOP_UPSERT, MOP_UPDATE, MOP_DELETE}
-	for seed := int64(0); seed < 200; seed++ {
+	for seed := range int64(200) {
 		rnd := rand.New(rand.NewSource(seed))
 		tx := newTxTester(t)
 		base := tx.tm.TransactionUsedMemory()
-		for i := 0; i < 200; i++ {
+		for i := range 200 {
 			msg := fmt.Sprintf("seed %d step %d", seed, i)
 			// half of the seeds have no savepoints
 			if n := rnd.Intn(10); n == 0 && seed%2 == 0 {
@@ -656,7 +656,7 @@ func TestTransactionMemoryQuota(t *testing.T) {
 		}
 		tx.tm.memoryQuota = 10000
 		tx.update("k1", 1)
-		for i := 0; i < 100; i++ {
+		for range 100 {
 			tx.failedUpdate("k1", 2)
 		}
 		_, err := tx.tm.Add(MOP_UPDATE, _TEST_KS, "b", "s", "c", "", 8, "k2", 1, 1, MV_FLAGS_WRITE, 0, nil, nil, nil, 10000)
@@ -680,7 +680,7 @@ func TestQuotaReplace(t *testing.T) {
 
 	tx := newTxTester(t)
 	tx.tm.memoryQuota = 40000
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		if err := update(tx, 10000); err != nil {
 			t.Fatalf("update %d: %v", i, err)
 		}

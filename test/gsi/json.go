@@ -1285,7 +1285,7 @@ in it. The indexer doesn't index these documents, so they can only be deleted by
 */
 func DeleteTransactionDocs(mockServer *MockServer, bucket string) error {
 	last := ""
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		// the server does not allow for skipping more than 1000 documents: always get the first page of those left
 		keys, err := listTransactionDocs(bucket)
 		if err != nil || len(keys) == 0 {

@@ -16,12 +16,12 @@ import (
 // MB-76409: EXPLAIN output carries the type of the statement being explained
 func TestExplainStatementType(t *testing.T) {
 	// returns the marshalled EXPLAIN output and the same output decoded
-	explainOutput := func(t *testing.T, e *Explain) ([]byte, map[string]interface{}) {
+	explainOutput := func(t *testing.T, e *Explain) ([]byte, map[string]any) {
 		b, err := e.MarshalJSON()
 		if err != nil {
 			t.Fatalf("marshal: %v", err)
 		}
-		var m map[string]interface{}
+		var m map[string]any
 		if err = json.Unmarshal(b, &m); err != nil {
 			t.Fatalf("unmarshal output %s: %v", b, err)
 		}

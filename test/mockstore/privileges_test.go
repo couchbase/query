@@ -444,7 +444,7 @@ func TestSubqueryPrivileges(t *testing.T) {
 		t.Fatalf("failed to create system store: %v", err)
 	}
 	datastore.SetSystemstore(ss)
-	n1ql.SetNamespaces(map[string]interface{}{"default": true, "system": true})
+	n1ql.SetNamespaces(map[string]any{"default": true, "system": true})
 
 	const sub = "(SELECT RAW s FROM b.s.secret AS s)"
 	const keys = "(SELECT RAW META(s).id FROM b.s.secret AS s)"
@@ -579,7 +579,7 @@ func TestSubqueryPrivileges(t *testing.T) {
 	// nested subqueries must not be visited more than once for each level: the work must not double with each of them
 	allocs := func(levels int) float64 {
 		text := "SELECT 1"
-		for i := 0; i < levels; i++ {
+		for i := range levels {
 			text = fmt.Sprintf("SELECT RAW 1 FROM (SELECT 1 FROM [1] AS a%d WHERE 1 IN (%s)) AS f%d", i, text, i)
 		}
 		stmt, err := n1ql.ParseStatement2(text, "default", "")

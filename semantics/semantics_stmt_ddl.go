@@ -10,6 +10,7 @@ package semantics
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/couchbase/query/algebra"
@@ -564,10 +565,5 @@ func hasUserDefinedFunction(expr expression.Expression) bool {
 	if _, ok := expr.(*expression.UserDefinedFunction); ok {
 		return true
 	}
-	for _, child := range expr.Children() {
-		if hasUserDefinedFunction(child) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(expr.Children(), hasUserDefinedFunction)
 }

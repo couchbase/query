@@ -183,8 +183,8 @@ type base struct {
 	handlesInActive bool                      // whether new handles can be created under this operator
 	handles         map[*executionHandle]bool // stores all the currently active handles created under this operator
 	phaseSwitching  uint32                    // for serialising phase switching
-	inlineUdfStart  int32                     // depth of the inline UDF calls that started this operator, through subqueries
-	inlineUdfDepth  int32                     // depth of the inline UDF calls in progress in this operator
+	inlineUdfStart  go_atomic.Int32           // depth of the inline UDF calls that started this operator, through subqueries
+	inlineUdfDepth  go_atomic.Int32           // depth of the inline UDF calls in progress in this operator
 }
 
 const _ITEM_CAP = 512
@@ -584,7 +584,7 @@ func opFork(p any) {
 
 func (this *base) fork(op Operator, context *Context, parent value.Value) {
 	base := op.getBase()
-	go_atomic.StoreInt32(&base.inlineUdfStart, go_atomic.LoadInt32(&this.inlineUdfStart))
+	base.inlineUdfStart.Store(this.inlineUdfStart.Load())
 	if base.inline || base.serialized {
 		phase := this.switchPhase(_NOTIME)
 		op.RunOnce(context, parent)

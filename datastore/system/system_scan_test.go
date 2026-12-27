@@ -85,11 +85,11 @@ func TestScanSpans(t *testing.T) {
 		return &datastore.Span{Range: datastore.Range{Low: value.Values{value.NewValue(s)}}}
 	}
 
-	rng := func(low, high interface{}, incl datastore.Inclusion) *datastore.Span {
+	rng := func(low, high any, incl datastore.Inclusion) *datastore.Span {
 		return &datastore.Span{Range: datastore.Range{Low: value.Values{value.NewValue(low)},
 			High: value.Values{value.NewValue(high)}, Inclusion: incl}}
 	}
-	empty := []interface{}{}
+	empty := []any{}
 
 	for _, c := range []struct {
 		keyspace string
@@ -293,7 +293,7 @@ func TestSpanMissing(t *testing.T) {
 		low      value.Value
 		expected bool
 	}{
-		{value.NewValue([]interface{}{}), false},
+		{value.NewValue([]any{}), false},
 		{value.NewValue(5), false},
 		{value.NewValue("b1"), false},
 		{nil, true},
@@ -413,7 +413,7 @@ func TestFetchAccess(t *testing.T) {
 		store := &authStore{Datastore: m, allowed: map[string]auth.Privilege{c.target: c.priv}}
 		datastore.SetDatastore(store)
 		canAccess := fetchAccess(context, store, canRead)
-		for i := 0; i < 2; i++ {
+		for range 2 {
 			if res := canAccess(c.elems...); res != c.expected {
 				t.Errorf("%v on %v: %v: expected %v, got %v", c.priv, c.target, c.elems, c.expected, res)
 			}

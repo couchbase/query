@@ -160,7 +160,7 @@ func (this *slidingFrame) setOlder(i int, val value.Value) {
 func (this *slidingFrame) getOlder(i int) value.Value {
 	val := this.older[i]
 	if len(this.counts) > 0 && val.Type() == value.NUMBER {
-		return value.NewValue(map[string]interface{}{"sum": val, "count": value.NewValue(this.counts[i])})
+		return value.NewValue(map[string]any{"sum": val, "count": value.NewValue(this.counts[i])})
 	}
 	return val
 }
