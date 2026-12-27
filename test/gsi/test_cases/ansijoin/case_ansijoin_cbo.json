@@ -569,5 +569,322 @@
                 "id": 2
             }
         ]
+    },
+    {
+        "testcase": "MB-76607, part 1: UNNEST of a constant array after a join",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true,
+                    "cost": true
+                }
+            ],
+            "statement": "SELECT true AS present, p.cost IS NOT MISSING AS cost FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'Unnest' AND v.`as` = 'u' END"
+        },
+        "queryParams": {"use_cbo": true},
+        "ordered": true,
+        "statements": "SELECT l.c11, u FROM shellTest AS l JOIN shellTest AS r ON l.c12 = r.c22 AND r.type = \"right\" UNNEST [1, 2] AS u WHERE l.type = \"left\" ORDER BY l.c11, u",
+        "results": [
+            {
+                "c11": 1,
+                "u": 1
+            },
+            {
+                "c11": 1,
+                "u": 2
+            },
+            {
+                "c11": 2,
+                "u": 1
+            },
+            {
+                "c11": 2,
+                "u": 2
+            },
+            {
+                "c11": 3,
+                "u": 1
+            },
+            {
+                "c11": 3,
+                "u": 2
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76607, part 2: LEFT UNNEST of a constant array after a join",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true,
+                    "cost": true
+                }
+            ],
+            "statement": "SELECT true AS present, p.cost IS NOT MISSING AS cost FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'Unnest' AND v.`as` = 'u' END"
+        },
+        "queryParams": {"use_cbo": true},
+        "ordered": true,
+        "statements": "SELECT l.c11, u FROM shellTest AS l JOIN shellTest AS r ON l.c12 = r.c22 AND r.type = \"right\" LEFT UNNEST [1, 2] AS u WHERE l.type = \"left\" ORDER BY l.c11, u",
+        "results": [
+            {
+                "c11": 1,
+                "u": 1
+            },
+            {
+                "c11": 1,
+                "u": 2
+            },
+            {
+                "c11": 2,
+                "u": 1
+            },
+            {
+                "c11": 2,
+                "u": 2
+            },
+            {
+                "c11": 3,
+                "u": 1
+            },
+            {
+                "c11": 3,
+                "u": 2
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76607, part 3: UNNEST of ARRAY_RANGE() after a join",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true,
+                    "cost": true
+                }
+            ],
+            "statement": "SELECT true AS present, p.cost IS NOT MISSING AS cost FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'Unnest' AND v.`as` = 'u' END"
+        },
+        "queryParams": {"use_cbo": true},
+        "ordered": true,
+        "statements": "SELECT l.c11, u FROM shellTest AS l JOIN shellTest AS r ON l.c12 = r.c22 AND r.type = \"right\" UNNEST ARRAY_RANGE(0, 2) AS u WHERE l.type = \"left\" ORDER BY l.c11, u",
+        "results": [
+            {
+                "c11": 1,
+                "u": 0
+            },
+            {
+                "c11": 1,
+                "u": 1
+            },
+            {
+                "c11": 2,
+                "u": 0
+            },
+            {
+                "c11": 2,
+                "u": 1
+            },
+            {
+                "c11": 3,
+                "u": 0
+            },
+            {
+                "c11": 3,
+                "u": 1
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76607, part 4: UNNEST expression references both keyspaces of the join",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true,
+                    "cost": true
+                }
+            ],
+            "statement": "SELECT true AS present, p.cost IS NOT MISSING AS cost FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'Unnest' AND v.`as` = 'u' END"
+        },
+        "queryParams": {"use_cbo": true},
+        "ordered": true,
+        "statements": "SELECT l.c11, u FROM shellTest AS l JOIN shellTest AS r ON l.c12 = r.c22 AND r.type = \"right\" UNNEST [l.c11, r.c22] AS u WHERE l.type = \"left\" ORDER BY l.c11, u",
+        "results": [
+            {
+                "c11": 1,
+                "u": 1
+            },
+            {
+                "c11": 1,
+                "u": 10
+            },
+            {
+                "c11": 2,
+                "u": 2
+            },
+            {
+                "c11": 2,
+                "u": 20
+            },
+            {
+                "c11": 3,
+                "u": 3
+            },
+            {
+                "c11": 3,
+                "u": 30
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76607, part 5: join on the alias of an UNNEST of a constant array",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true,
+                    "cost": true
+                }
+            ],
+            "statement": "SELECT true AS present, p.cost IS NOT MISSING AS cost FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'Unnest' AND v.`as` = 'u' END"
+        },
+        "queryParams": {"use_cbo": true},
+        "ordered": true,
+        "statements": "SELECT l.c11, u, r.c22 FROM shellTest AS l UNNEST [1, 2] AS u JOIN shellTest AS r ON r.c21 = u AND r.type = \"right\" WHERE l.type = \"left\" AND l.c11 <= 2 ORDER BY l.c11, u, r.c22",
+        "results": [
+            {
+                "c11": 1,
+                "u": 1,
+                "c22": 10
+            },
+            {
+                "c11": 1,
+                "u": 2,
+                "c22": 20
+            },
+            {
+                "c11": 1,
+                "u": 2,
+                "c22": 21
+            },
+            {
+                "c11": 2,
+                "u": 1,
+                "c22": 10
+            },
+            {
+                "c11": 2,
+                "u": 2,
+                "c22": 20
+            },
+            {
+                "c11": 2,
+                "u": 2,
+                "c22": 21
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76607, part 6: WHERE clause filter on the alias of an UNNEST of a constant array and a keyspace",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true,
+                    "cost": true
+                }
+            ],
+            "statement": "SELECT true AS present, p.cost IS NOT MISSING AS cost FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'Unnest' AND v.`as` = 'u' END"
+        },
+        "queryParams": {"use_cbo": true},
+        "ordered": true,
+        "statements": "SELECT l.c11, r.c22, u FROM shellTest AS l JOIN shellTest AS r ON l.c12 = r.c22 AND r.type = \"right\" UNNEST [1, 2, 3] AS u WHERE l.type = \"left\" AND u = l.c11 ORDER BY l.c11",
+        "results": [
+            {
+                "c11": 1,
+                "c22": 10,
+                "u": 1
+            },
+            {
+                "c11": 2,
+                "c22": 20,
+                "u": 2
+            },
+            {
+                "c11": 3,
+                "c22": 30,
+                "u": 3
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76607, part 7: two UNNESTs of constant arrays",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true,
+                    "cost": true
+                }
+            ],
+            "statement": "SELECT true AS present, p.cost IS NOT MISSING AS cost FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'Unnest' AND v.`as` = 'v' END"
+        },
+        "queryParams": {"use_cbo": true},
+        "ordered": true,
+        "statements": "SELECT l.c11, u, v FROM shellTest AS l JOIN shellTest AS r ON l.c12 = r.c22 AND r.type = \"right\" UNNEST [1, 2] AS u UNNEST [\"a\", \"b\"] AS v WHERE l.type = \"left\" AND l.c11 = 1 ORDER BY u, v",
+        "results": [
+            {
+                "c11": 1,
+                "u": 1,
+                "v": "a"
+            },
+            {
+                "c11": 1,
+                "u": 1,
+                "v": "b"
+            },
+            {
+                "c11": 1,
+                "u": 2,
+                "v": "a"
+            },
+            {
+                "c11": 1,
+                "u": 2,
+                "v": "b"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76607, part 8: nested UNNEST of an UNNEST of a constant array",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true,
+                    "cost": true
+                }
+            ],
+            "statement": "SELECT true AS present, p.cost IS NOT MISSING AS cost FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'Unnest' AND v.`as` = 'v' END"
+        },
+        "queryParams": {"use_cbo": true},
+        "ordered": true,
+        "statements": "SELECT l.c11, v FROM shellTest AS l JOIN shellTest AS r ON l.c12 = r.c22 AND r.type = \"right\" UNNEST [[1, 2], [3]] AS u UNNEST u AS v WHERE l.type = \"left\" AND l.c11 = 1 ORDER BY v",
+        "results": [
+            {
+                "c11": 1,
+                "v": 1
+            },
+            {
+                "c11": 1,
+                "v": 2
+            },
+            {
+                "c11": 1,
+                "v": 3
+            }
+        ]
     }
 ]
