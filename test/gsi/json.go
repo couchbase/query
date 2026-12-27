@@ -1125,6 +1125,67 @@ func RunStmt(mockServer *MockServer, q string) *RunResult {
 	return Run(mockServer, nil, q, Namespace_CBS, nil, nil, nil)
 }
 
+/*
+Removes the transaction metadata documents from the default collection of the bucket, for the tests that count all the documents
+in it. The indexer doesn't index these documents, so they can only be deleted by key. There can be more than one page of them:
+1024 active transaction records and the client record.
+*/
+func DeleteTransactionDocs(mockServer *MockServer, bucket string) error {
+	last := ""
+	for i := 0; i < 100; i++ {
+		// the server does not allow for skipping more than 1000 documents: always get the first page of those left
+		keys, err := listTransactionDocs(bucket)
+		if err != nil || len(keys) == 0 {
+			return err
+		}
+		if keys[0] == last {
+			time.Sleep(100 * time.Millisecond) // deleted documents may still be listed for a while
+		}
+		last = keys[0]
+		b, err := json.Marshal(keys)
+		if err != nil {
+			return err
+		}
+		if rr := RunStmt(mockServer, "DELETE FROM `"+bucket+"` USE KEYS "+string(b)); rr.Err != nil {
+			return rr.Err
+		}
+	}
+	return fmt.Errorf("unable to delete all of the transaction documents of %s", bucket)
+}
+
+func listTransactionDocs(bucket string) ([]string, error) {
+	// keys from "_txn:" up to, but not including, "_txn;"
+	req, err := go_http.NewRequest("GET", fmt.Sprintf("%s%spools/default/buckets/%s/docs?limit=1000&include_docs=false"+
+		"&startkey=%%22_txn%%3A%%22&endkey=%%22_txn%%3B%%22", Site_CBS, Pool_CBS, bucket), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.SetBasicAuth(Username, Password)
+	client := go_http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != go_http.StatusOK {
+		return nil, fmt.Errorf("listing the documents of %s: %s", bucket, resp.Status)
+	}
+
+	var docs struct {
+		Rows []struct {
+			Id string `json:"id"`
+		} `json:"rows"`
+	}
+	if err = json.NewDecoder(resp.Body).Decode(&docs); err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(docs.Rows))
+	for _, row := range docs.Rows {
+		ids = append(ids, row.Id)
+	}
+	return ids, nil
+}
+
 // Run a statement with Full Admin credentials
 func RunAdminStmt(mockServer *MockServer, q string) *RunResult {
 	return Run(mockServer, nil, q, Namespace_CBS, nil, nil, _TEST_ADMIN_USER)

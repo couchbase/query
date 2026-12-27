@@ -12,6 +12,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/couchbase/query/test/gsi"
 )
 
 func TestSequences(t *testing.T) {
@@ -22,4 +24,8 @@ func TestSequences(t *testing.T) {
 	qc := start_cs()
 
 	runMatch("case_seq.json", false, false, qc, t)
+
+	if err := gsi.DeleteTransactionDocs(qc, "orders"); err != nil {
+		t.Errorf("did not expect err %s", err.Error())
+	}
 }
