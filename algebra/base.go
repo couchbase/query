@@ -60,6 +60,21 @@ func subqueryPrivileges(exprs expression.Expressions) (*auth.Privileges, errors.
 }
 
 /*
+Returns all privileges required to evaluate the expressions, including those of the subqueries in them:
+expression.Privileges() doesn't return the privileges of subqueries.
+*/
+func expressionPrivileges(exprs ...expression.Expression) (*auth.Privileges, errors.Error) {
+	privileges, err := subqueryPrivileges(exprs)
+	if err != nil {
+		return nil, err
+	}
+	for _, expr := range exprs {
+		privileges.AddAll(expr.Privileges())
+	}
+	return privileges, nil
+}
+
+/*
 unclassified statement
 */
 func (this *statementBase) Type() string {

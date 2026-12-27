@@ -84,7 +84,13 @@ func (this *AnsiNest) Privileges() (*auth.Privileges, errors.Error) {
 	}
 
 	privs.AddAll(rprivs)
-	privs.AddAll(this.onclause.Privileges())
+
+	oprivs, err := expressionPrivileges(this.onclause)
+	if err != nil {
+		return nil, err
+	}
+
+	privs.AddAll(oprivs)
 	return privs, nil
 }
 

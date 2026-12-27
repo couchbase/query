@@ -76,6 +76,12 @@ func (this *BuildIndexes) Privileges() (*auth.Privileges, errors.Error) {
 	privs := auth.NewPrivileges()
 	fullName := this.keyspace.FullName()
 	privs.Add(fullName, auth.PRIV_QUERY_BUILD_INDEX, auth.PRIV_PROPS_NONE)
+
+	exprPrivs, err := expressionPrivileges(this.names...)
+	if err != nil {
+		return nil, err
+	}
+	privs.AddAll(exprPrivs)
 	return privs, nil
 }
 

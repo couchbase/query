@@ -94,9 +94,9 @@ func (this *ExecuteFunction) Expressions() expression.Expressions {
 Returns all required privileges.
 */
 func (this *ExecuteFunction) Privileges() (*auth.Privileges, errors.Error) {
-	// we can't determine privileges here because we need to know the
-	// function type, which we get reliably only at execution time
-	return auth.NewPrivileges(), nil
+	// we can't determine the privileges of the function here because we need to know the
+	// function type, which we get reliably only at execution time: only add those of the arguments
+	return expressionPrivileges(this.exprs...)
 }
 
 func (this *ExecuteFunction) Type() string {
