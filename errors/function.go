@@ -125,6 +125,12 @@ func NewFunctionExecutionNestedError(levels int, name string) Error {
 		InternalCaller: CallerN(1)}
 }
 
+func NewFunctionNestedLimitError(name string) Error {
+	return &err{level: EXCEPTION, ICode: E_TOO_MANY_NESTED_FUNCTIONS, IKey: "function.nested.error",
+		InternalMsg:    fmt.Sprintf("Error executing function '%v': nested call limit reached", name),
+		InternalCaller: CallerN(1)}
+}
+
 func NewFunctionLibraryPathError(path string) Error {
 	return &err{level: EXCEPTION, ICode: E_LIBRARY_PATH_ERROR, IKey: "function.library.path.error",
 		InternalMsg: fmt.Sprintf("Invalid javascript library path: %v. Use a root level path, the same path as the "+

@@ -39,6 +39,9 @@ type Context interface {
 	SetAdvisor()
 	IncRecursionCount(inc int) int
 	RecursionCount() int
+	IncInlineUdfDepth(inc int) int
+	StopInlineUdfs()
+	InlineUdfsStopped() bool
 	StoreValue(key string, val interface{})
 	RetrieveValue(key string) interface{}
 	ReleaseValue(key string)
