@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/couchbase/query/value"
@@ -274,6 +275,28 @@ func likeLiteralPrefix(s string, escape rune) (string, bool) {
 		res = append(res, r)
 	}
 	return string(res), true
+}
+
+/*
+The lowest string that sorts after every string starting with the prefix: the end, not included,
+of the range of strings a LIKE "prefix%" matches. It is made by replacing the last character with
+the next valid one. (Adding one to the last byte can give invalid UTF-8, which turns into U+FFFD
+once the string is written as JSON.) The last possible character has no next one: it is removed
+and the character before it is replaced instead. Returns false if there is no such string.
+*/
+func LikePrefixEnd(prefix string) (string, bool) {
+	for len(prefix) > 0 {
+		r, size := utf8.DecodeLastRuneInString(prefix)
+		prefix = prefix[:len(prefix)-size]
+		if r < unicode.MaxRune {
+			r++
+			if !utf8.ValidRune(r) {
+				r = 0xE000 // the first character after the surrogates
+			}
+			return prefix + string(r), true
+		}
+	}
+	return "", false
 }
 
 /*

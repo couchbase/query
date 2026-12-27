@@ -9,8 +9,6 @@
 package planner
 
 import (
-	"math"
-
 	"github.com/couchbase/query/datastore"
 	"github.com/couchbase/query/expression"
 	"github.com/couchbase/query/plan"
@@ -69,16 +67,13 @@ func (this *sarg) visitLike(pred expression.LikeFunction) (interface{}, error) {
 	range2 := &plan.Range2{}
 	range2.Low = expression.NewConstant(prefix)
 
-	last := len(prefix) - 1
-	if last >= 0 && prefix[last] < math.MaxUint8 {
-		bytes := []byte(prefix)
-		bytes[last]++
-		range2.High = expression.NewConstant(string(bytes))
+	if end, ok := expression.LikePrefixEnd(prefix); ok {
+		range2.High = expression.NewConstant(end)
 		if re.NumSubexp() == 1 && re.String()[len(prefix):] == "(.*)" {
 			exact = true
 		}
 	} else {
-		if last < 0 {
+		if prefix == "" {
 			range2.SetFlag(plan.RANGE_DEFAULT_LIKE)
 		}
 		range2.High = expression.EMPTY_ARRAY_EXPR
