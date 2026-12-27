@@ -169,5 +169,9 @@
              }
         ]
     },
-    { "statements": "DELETE FROM orders USE KEYS ['ttlk100', 'ttlk101', 'ttlk50', 'ttlk01', 'ttlk02', 'ttlk03', 'ttlk11', 'ttlk12', 'ttlk13', 'ttlk14']"}
+    { "statements": "DELETE FROM orders USE KEYS ['ttlk100', 'ttlk101', 'ttlk50', 'ttlk01', 'ttlk02', 'ttlk03', 'ttlk11', 'ttlk12', 'ttlk13', 'ttlk14']"},
+    {"statements": "DELETE FROM orders USE KEYS [\"ttlk31\", \"ttlk32\", \"ttlk33\", \"ttlk34\", \"ttlk35\", \"ttlk36\", \"ttlk37\"]"},
+    {"testcase": "MB-76666, MERGE, options from the source", "statements": "MERGE INTO orders AS o USING [{\"k\": \"ttlk36\", \"opt\": {\"expiration\": 1000}}] AS s ON META(o).id = s.k WHEN NOT MATCHED THEN INSERT (KEY s.k, VALUE {\"opts\": s.opt}, OPTIONS s.opt)", "results": []},
+    {"testcase": "MB-76666, MERGE, options from the source, document", "statements": "SELECT META(o).id, o.opts, META(o).expiration > 1700000000 AS abs FROM orders AS o USE KEYS [\"ttlk36\"] ORDER BY META(o).id", "results": [{"id": "ttlk36", "opts": {"expiration": 1000}, "abs": true}]},
+    {"statements": "DELETE FROM orders USE KEYS [\"ttlk31\", \"ttlk32\", \"ttlk33\", \"ttlk34\", \"ttlk35\", \"ttlk36\", \"ttlk37\"]"}
 ]

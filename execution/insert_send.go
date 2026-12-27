@@ -137,11 +137,10 @@ func (this *SendInsert) flushBatch(context *Context) bool {
 	valExpr := this.plan.Value()
 	optionsExpr := this.plan.Options()
 	var err error
-	var ok, copyOptions bool
+	var ok bool
 	i := 0
 
 	for _, av := range this.batch {
-		copyOptions = true
 		dpairs = dpairs[0 : i+1]
 		dpair := &dpairs[i]
 		var key, val, options value.Value
@@ -178,9 +177,6 @@ func (this *SendInsert) flushBatch(context *Context) bool {
 						fmt.Sprintf("INSERT value for %v", av.GetValue())))
 					continue
 				}
-				if optionsExpr.Value() == nil || options.Equals(optionsExpr.Value()) != value.TRUE_VALUE {
-					copyOptions = false
-				}
 			}
 		} else {
 			// INSERT ... VALUES
@@ -213,7 +209,9 @@ func (this *SendInsert) flushBatch(context *Context) bool {
 			continue
 		}
 
-		dpair.Options = adjustExpiration(options, copyOptions)
+		// the options may be shared: with the plan if they come from a constant (including one in the SELECT list,
+		// LET or FROM), or with the document
+		dpair.Options = adjustExpiration(options, true)
 		expiration, _ := getExpiration(dpair.Options)
 		dpair.Value = this.setDocumentKey(dpair.Name, value.NewAnnotatedValue(val), expiration, context)
 		i++
