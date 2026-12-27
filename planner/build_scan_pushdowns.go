@@ -478,8 +478,8 @@ func (this *builder) checkExactSpans(entry *indexEntry, pred, origPred expressio
 		exprs = append(exprs, unnestFiletrs...)
 	}
 
-	if !expression.IsCovered(pred, alias, exprs, implicitAny) {
-		if origPred == nil || !expression.IsCovered(origPred, alias, exprs, implicitAny) {
+	if !this.exactCovered(entry, pred, alias, exprs, implicitAny) {
+		if origPred == nil || !this.exactCovered(entry, origPred, alias, exprs, implicitAny) {
 			return false
 		}
 	}
@@ -522,6 +522,85 @@ func (this *builder) inlineFilterPushDown(entry *indexEntry, alias string) bool 
 		return false
 	}
 	return this.inlineFilterHasAllFilters(entry, alias)
+}
+
+// MB-76642: whether the predicate is covered such that no false positives are possible.
+// An expression covered only by the index condition (the WHERE clause of a partial index,
+// e.g. type for WHERE type = "order") has a known value in the index, but a predicate term on it
+// is not part of the spans; with exact spans there is no Filter to evaluate such a term
+// (e.g. type = "bill"), so the term must be implied by the index condition.
+func (this *builder) exactCovered(entry *indexEntry, pred expression.Expression, alias string,
+	exprs expression.Expressions, implicitAny bool) bool {
+
+	if !expression.IsCovered(pred, alias, exprs, implicitAny) {
+		return false
+	}
+	if entry.cond == nil {
+		return true
+	}
+
+	// expressions covered by the index condition only (not index keys)
+	fc := make(map[expression.Expression]value.Value, 2)
+	fc = entry.cond.FilterExpressionCovers(fc)
+	fc = entry.origCond.FilterExpressionCovers(fc)
+	// index keys as in indexCoverExpressions(): flattened array keys are represented by
+	// the array key, vector keys are not covering keys, include columns are covering
+	flatten := entry.arrayKey != nil && entry.arrayKey.Flatten()
+	keys := make(expression.Expressions, 0, len(entry.idxSargKeys)+len(entry.includes))
+	arrayKeyAdded := false
+	for _, key := range entry.idxSargKeys {
+		if key.HasAttribute(datastore.IK_VECTORS) {
+			continue
+		} else if _, ok := key.Expr.(*expression.All); ok && flatten {
+			if !arrayKeyAdded {
+				keys = append(keys, entry.arrayKey)
+				arrayKeyAdded = true
+			}
+		} else {
+			keys = append(keys, key.Expr)
+		}
+	}
+	keys = append(keys, entry.includes...)
+	isCondCover := func(expr expression.Expression) bool {
+		for _, key := range keys {
+			if expr.EquivalentTo(key) {
+				return false
+			}
+		}
+		for c, _ := range fc {
+			if expr.EquivalentTo(c) {
+				return true
+			}
+		}
+		return false
+	}
+
+	keyExprs := make(expression.Expressions, 0, len(exprs))
+	for _, expr := range exprs {
+		if !isCondCover(expr) {
+			keyExprs = append(keyExprs, expr)
+		}
+	}
+	if len(keyExprs) == len(exprs) || expression.IsCovered(pred, alias, keyExprs, implicitAny) {
+		return true
+	}
+
+	terms := expression.Expressions{pred}
+	if and, ok := pred.(*expression.And); ok {
+		if fand, _ := expression.FlattenAndNoDedup(and); fand != nil {
+			terms = fand.Operands()
+		}
+	}
+	for _, term := range terms {
+		if expression.IsCovered(term, alias, keyExprs, implicitAny) {
+			continue
+		}
+		if !base.SubsetOf(entry.cond, term) &&
+			(entry.origCond == nil || !base.SubsetOf(entry.origCond, term)) {
+			return false
+		}
+	}
+	return true
 }
 
 func (this *builder) canPushDownCount(entry *indexEntry, op expression.Expression,

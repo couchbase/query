@@ -942,7 +942,7 @@ func (this *builder) CoverSubSelect(sub *algebra.Subselect, subqUnderJoin bool) 
 			}
 			// use the covering scans from the same planning as the plan being transformed,
 			// since the SubqueryTerm may be planned multiple times with different scans
-			err = this.DoCoveringTransformation([]plan.Operator{subqTermPlan.Operator()},
+			err = this.DoCoveringTransformation(subqTermPlan.Operators(),
 				subqTermPlan.CoveringScans(), subqTermPlan.Aggregates())
 			if err != nil {
 				return err

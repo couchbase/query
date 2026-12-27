@@ -4501,6 +4501,38 @@ var errData = []ErrData{
 		},
 	},
 	{
+		Code:        W_INDEX_STATS_UNAVAILABLE, // 5391
+		symbol:      "W_INDEX_STATS_UNAVAILABLE",
+		Description: "Storage statistics for index «name» could not be retrieved: «reason». Existing statistics for the index are not updated.",
+		Reason: []string{
+			"Storage statistics for the index could not be retrieved from the indexer nodes, e.g. an indexer node did not respond, or the statistics for a new index are not yet available.",
+		},
+		Action: []string{
+			"Re-submit the request when all indexer nodes are available.",
+			"Contact support.",
+		},
+		IsWarning: true,
+		AppliesTo: []string{
+			"Server",
+		},
+	},
+	{
+		Code:        W_INDEX_STATS_PARTIAL, // 5392
+		symbol:      "W_INDEX_STATS_PARTIAL",
+		Description: "Storage statistics for index «name» are available for only «available» of «total» partitions. Statistics for the missing partitions are estimated.",
+		Reason: []string{
+			"No replica of a partitioned index returned storage statistics for some of its partitions, e.g. storage statistics for the partitions are not yet available, partitions are being moved by a rebalance, or an indexer node hosting the partitions is not known to the query service.",
+		},
+		Action: []string{
+			"Re-submit the request later, e.g. when a rebalance has completed.",
+			"Contact support.",
+		},
+		IsWarning: true,
+		AppliesTo: []string{
+			"Server",
+		},
+	},
+	{
 		Code:        E_MISSING_SYSTEMCBO_STATS, // 5400
 		symbol:      "E_MISSING_SYSTEMCBO_STATS",
 		Description: "System Collection 'N1QL_CBO_STATS' is required for UPDATE STATISTICS (ANALYZE)",

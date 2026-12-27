@@ -26,6 +26,7 @@ type With struct {
 	plan  *plan.With
 	child Operator
 	wv    value.AnnotatedValue
+	nset  int // number of WITH bindings set in wv
 }
 
 func NewWith(plan *plan.With, context *Context, child Operator) *With {
@@ -92,6 +93,7 @@ func (this *With) RunOnce(context *Context, parent value.Value) {
 		}
 
 		withs := this.plan.Bindings()
+		nset := 0
 
 		for _, with := range withs.Bindings() {
 			if !this.isRunning() {
@@ -108,6 +110,7 @@ func (this *With) RunOnce(context *Context, parent value.Value) {
 				break
 			}
 			wv.SetField(with.Alias(), v)
+			nset++
 			if with.IsRecursive() {
 
 				// read options
@@ -249,6 +252,7 @@ func (this *With) RunOnce(context *Context, parent value.Value) {
 			}
 		}
 		this.wv = wv // keep a copy for later recycling
+		this.nset = nset
 
 		this.fork(this.child, context, wv)
 	})
@@ -302,10 +306,14 @@ func (this *With) recycleBindings() {
 		return
 	}
 
+	// MB-76675: only recycle the values of the WITH bindings that are set; for a correlated
+	// subquery wv is a (shallow) copy of the parent, and its other fields (e.g. the outer
+	// document) are shared with the parent and not owned by wv; this includes a field with the
+	// same name as a WITH binding that is not set (evaluation stopped before it)
 	m := this.wv.Fields()
 	if m != nil {
-		for _, v := range m {
-			if val, ok := v.(value.Value); ok {
+		for _, with := range this.plan.Bindings().Bindings()[:this.nset] {
+			if val, ok := m[with.Alias()].(value.Value); ok {
 				// double recycle here to account for SetField's tracking
 				val.Recycle()
 				val.Recycle()
@@ -314,6 +322,7 @@ func (this *With) recycleBindings() {
 	}
 	this.wv.Recycle()
 	this.wv = nil
+	this.nset = 0
 }
 
 type wMap struct {

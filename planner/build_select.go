@@ -101,6 +101,7 @@ func (this *builder) VisitSelect(stmt *algebra.Select) (any, error) {
 		return nil, err
 	}
 	subOp := sub.(plan.Operator)
+	subresultOp := subOp
 
 	addFromSubqueries(qp, stmt.OptimHints(), subOp)
 
@@ -203,6 +204,12 @@ func (this *builder) VisitSelect(stmt *algebra.Select) (any, error) {
 		order := plan.NewOrder(stmtOrder, this.partialSortTermCount, offset, limit, cost, cardinality, size, frCost, true, true)
 		children = append(children, order)
 		lastOp = order
+
+		if this.subquery && len(this.subqCoveringInfo) > 0 {
+			if subselect, ok := stmt.Subresult().(*algebra.Subselect); ok {
+				this.addSubqCoveringOrder(subselect, subresultOp, order)
+			}
+		}
 	}
 
 	if stmtOffset != nil && this.offset == nil && !offsetHandled {

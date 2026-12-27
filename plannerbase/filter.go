@@ -43,6 +43,7 @@ const (
 	FLTR_ORIG_UDF                         // original expression has UDF references
 	FLTR_ORIG_VOLATILE                    // original expression has volatile expression
 	FLTR_ORIG_NON_NOW_VOL                 // original expression has volatile expression not starting with NOW
+	FLTR_HAS_ADJ_RANGE_SELEC              // selectivity adjusted as part of a range pair (baseSelec saved)
 )
 
 const TEMP_PLAN_FLAGS = (FLTR_IN_INDEX_SPAN | FLTR_IN_HASH_JOIN)
@@ -52,14 +53,15 @@ type Filter struct {
 	origExpr      expression.Expression // original filter expression
 	keyspaces     map[string]string     // keyspace references
 	origKeyspaces map[string]string     // original keyspace references
-	optBits       int32                 // keyspace references in bits
-	fltrFlags     uint32                // filter flags
+	fltrFlags     uint64                // filter flags
 	selec         float64               // filter selectivity
 	arrSelec      float64               // filter selectivity for array index
 	adjSelec      float64               // selectivity adjustment
+	baseSelec     float64               // selectivity before range pair adjustment (FLTR_HAS_ADJ_RANGE_SELEC)
+	optBits       int32                 // keyspace references in bits
+	eqfId         int32                 // equivalent filter id
 	eqLeft        EqElem                // left-hand-side equivalent class element
 	eqRight       EqElem                // right-hand-side equivalent class element
-	eqfId         int32                 // equivalent filter id
 	origGroup     uint64                // non-zero: one of the filters split from one original predicate
 }
 
@@ -105,6 +107,7 @@ func (this *Filter) Copy() *Filter {
 		selec:     this.selec,
 		arrSelec:  this.arrSelec,
 		adjSelec:  this.adjSelec,
+		baseSelec: this.baseSelec,
 		eqLeft:    this.eqLeft,
 		eqRight:   this.eqRight,
 		eqfId:     this.eqfId,
@@ -381,6 +384,26 @@ func (this *Filter) Selec() float64 {
 
 func (this *Filter) SetSelec(selec float64) {
 	this.selec = selec
+	// a new selectivity replaces any earlier range pair adjustment
+	this.fltrFlags &^= FLTR_HAS_ADJ_RANGE_SELEC
+}
+
+// set the selectivity resulting from a range pair adjustment, saving the
+// unadjusted selectivity such that the adjustment can be undone (MB-76479)
+func (this *Filter) SetRangeAdjSelec(selec float64) {
+	if (this.fltrFlags & FLTR_HAS_ADJ_RANGE_SELEC) == 0 {
+		this.baseSelec = this.selec
+		this.fltrFlags |= FLTR_HAS_ADJ_RANGE_SELEC
+	}
+	this.selec = selec
+}
+
+// undo any range pair adjustment, restoring the selectivity of the filter by itself
+func (this *Filter) ResetRangeAdjSelec() {
+	if (this.fltrFlags & FLTR_HAS_ADJ_RANGE_SELEC) != 0 {
+		this.selec = this.baseSelec
+		this.fltrFlags &^= FLTR_HAS_ADJ_RANGE_SELEC
+	}
 }
 
 func (this *Filter) ArraySelec() float64 {

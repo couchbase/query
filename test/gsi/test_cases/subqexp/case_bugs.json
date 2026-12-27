@@ -130,5 +130,59 @@
             "21",
             "22"
         ]
+    },
+    {
+        "testcase": "MB-76675, part 1, two LET subqueries with a WITH clause on the outer document",
+        "statements": "SELECT o.id, a, b FROM orders AS o USE KEYS [\"subqexp_1235\", \"subqexp_1236\"] LET a = (WITH x AS (o.custId) SELECT RAW x)[0], b = (WITH y AS (o.type) SELECT RAW y)[0] ORDER BY o.id",
+        "ordered": true,
+        "results": [
+            {
+                "id": "1235",
+                "a": "customer12",
+                "b": "order"
+            },
+            {
+                "id": "1236",
+                "a": "customer12",
+                "b": "order"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76675, part 2, subquery with a WITH clause on the outer document, after UNNEST",
+        "statements": "SELECT o.id, x, (WITH w AS (o.custId) SELECT RAW w)[0] AS c FROM orders AS o USE KEYS [\"subqexp_1235\", \"subqexp_1236\"] UNNEST [1, 2, 3] AS x ORDER BY o.id, x",
+        "ordered": true,
+        "results": [
+            {
+                "id": "1235",
+                "x": 1,
+                "c": "customer12"
+            },
+            {
+                "id": "1235",
+                "x": 2,
+                "c": "customer12"
+            },
+            {
+                "id": "1235",
+                "x": 3,
+                "c": "customer12"
+            },
+            {
+                "id": "1236",
+                "x": 1,
+                "c": "customer12"
+            },
+            {
+                "id": "1236",
+                "x": 2,
+                "c": "customer12"
+            },
+            {
+                "id": "1236",
+                "x": 3,
+                "c": "customer12"
+            }
+        ]
     }
 ]

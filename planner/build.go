@@ -723,6 +723,7 @@ const (
 
 type subqTermPlan struct {
 	op            plan.Operator
+	extraOps      []plan.Operator
 	flags         int32
 	coveringScans []plan.CoveringOperator
 	aggs          algebra.Aggregates
@@ -730,6 +731,17 @@ type subqTermPlan struct {
 
 func (this *subqTermPlan) Operator() plan.Operator {
 	return this.op
+}
+
+// the operator for the subselect, and operators added for the subquery on top of it
+// (e.g. Order for ORDER BY, see addSubqCoveringOrder())
+func (this *subqTermPlan) Operators() []plan.Operator {
+	if len(this.extraOps) == 0 {
+		return []plan.Operator{this.op}
+	}
+	ops := make([]plan.Operator, 0, 1+len(this.extraOps))
+	ops = append(ops, this.op)
+	return append(ops, this.extraOps...)
 }
 
 // covering scans and aggregates from the planning that generated this plan
@@ -823,6 +835,20 @@ func (this *builder) addSubqCoveringInfo(node *algebra.Subselect, op plan.Operat
 	}
 	this.subqCoveringInfo[node].AddSubqTermPlan(subqTermPlan)
 	return nil
+}
+
+// MB-76603: when the cover transformation for a subquery is deferred (see addSubqCoveringInfo()),
+// only the operator for the subselect is recorded. The Order operator for the ORDER BY of the
+// subquery is added on top of it later (in VisitSelect()), and must be transformed as well,
+// otherwise it sorts on the original expressions, which are MISSING with a covering index.
+func (this *builder) addSubqCoveringOrder(node *algebra.Subselect, subOp, order plan.Operator) {
+	if info, ok := this.subqCoveringInfo[node]; ok && info != nil {
+		for _, subqTermPlan := range info.SubqTermPlans() {
+			if subqTermPlan.op == subOp {
+				subqTermPlan.extraOps = append(subqTermPlan.extraOps, order)
+			}
+		}
+	}
 }
 
 // Inherit the subqCoveringInfo entries that's marked as SubqUnderJoin from builderCopy (used during
