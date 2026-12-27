@@ -11,5 +11,6 @@
 {"statements":"INSERT INTO orders (KEY,VALUE) VALUES(\"5_orderby_limit\",{\"custId\":\"c2\", \"shipped-on\":\"2022-01-03\", \"orderId\": 1, \"test_id\" : \"order_limit_prune_sort\" })" },
 {"statements":"INSERT INTO orders (KEY,VALUE) VALUES(\"6_orderby_limit\",{\"custId\":\"c3\", \"shipped-on\":\"2022-01-01\", \"orderId\": 1, \"test_id\" : \"order_limit_prune_sort\" })" },
 {"statements":"INSERT INTO orders (KEY,VALUE) VALUES(\"7_orderby_limit\",{\"custId\":\"c3\", \"shipped-on\":\"2022-01-02\", \"orderId\": 1, \"test_id\" : \"order_limit_prune_sort\" })" },
-{"statements":"INSERT INTO orders (KEY,VALUE) VALUES(\"8_orderby_limit\",{\"custId\":\"c3\", \"shipped-on\":\"2022-01-03\", \"orderId\": 1, \"test_id\" : \"order_limit_prune_sort\" })" }
+{"statements":"INSERT INTO orders (KEY,VALUE) VALUES(\"8_orderby_limit\",{\"custId\":\"c3\", \"shipped-on\":\"2022-01-03\", \"orderId\": 1, \"test_id\" : \"order_limit_prune_sort\" })" },
+{"statements":"INSERT INTO orders (KEY,VALUE) VALUES(\"oal1\", {\"a\": 1, \"b\": 3, \"x\": {\"a\": 1}, \"test_id\": \"order_alias\"}), (\"oal2\", {\"a\": 2, \"b\": 2, \"x\": {\"a\": 2}, \"test_id\": \"order_alias\"}), (\"oal3\", {\"a\": 3, \"b\": 1, \"x\": {\"a\": 3}, \"test_id\": \"order_alias\"})" }
 ]

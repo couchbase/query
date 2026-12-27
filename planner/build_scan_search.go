@@ -195,7 +195,7 @@ func (this *builder) searchPagination(searchSargables []*indexEntry, pred expres
 
 		orderTerm := this.order.Terms()[0]
 		oExpr := orderTerm.Expression()
-		if projexpr, projalias := hashProj[oExpr.Alias()]; projalias {
+		if projexpr, projalias := projectionAliasExpr(oExpr, hashProj); projalias {
 			oExpr = projexpr
 		}
 
