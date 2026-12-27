@@ -700,5 +700,15 @@
               "char_rpad": "日本語で日本で日本で日本で日本で日本で日本で日本で"
           }
       ]
+    },
+    {
+        "testcase": "MB-76588 REGEXP_LIKE matches the whole string with an alternation",
+        "statements": "SELECT RAW d.s FROM [{\"s\":\"xcd\"},{\"s\":\"cd\"},{\"s\":\"abx\"},{\"s\":\"ab\"}] AS d WHERE REGEXP_LIKE(d.s, \"ab|cd\") ORDER BY d.s",
+        "results": [ "ab", "cd" ]
+    },
+    {
+        "testcase": "MB-76524 REGEXP_MATCHES and REGEXP_SPLIT without a match, and with a separator at the end",
+        "statements": "SELECT RAW [REGEXP_MATCHES(\"abc\",\"x\"), REGEXP_SPLIT(\"abc\",\"x\"), REGEXP_SPLIT(\"a,b,\",\",\"), REGEXP_SPLIT(\"ab\",\"\")]",
+        "results": [ [ [], [], [ "a", "b", "" ], [ "a", "b" ] ] ]
     }
 ]

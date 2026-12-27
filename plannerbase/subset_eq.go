@@ -19,6 +19,23 @@ import (
 func (this *subset) VisitEq(expr *expression.Eq) (any, error) {
 	switch expr2 := this.expr2.(type) {
 
+	case expression.LikeFunction:
+		var val expression.Expression
+		if expr.First().EquivalentTo(expr2.First()) {
+			val = expr.Second()
+		} else if expr.Second().EquivalentTo(expr2.First()) {
+			val = expr.First()
+		}
+		if val == nil || val.Value() == nil || val.Value().Type() != value.STRING {
+			return this.visitDefault(expr)
+		}
+
+		// whether the string matches
+		operands := expr2.Operands().Copy()
+		operands[0] = val
+		rv := expr2.Constructor()(operands...).Value()
+		return rv != nil && rv.Truth(), nil
+
 	case *expression.LE:
 		if expr.First().EquivalentTo(expr2.First()) {
 			return LessThanOrEquals(expr.Second(), expr2.Second()), nil

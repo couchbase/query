@@ -319,7 +319,7 @@ func (this *ContainsTokenRegexp) Evaluate(item value.Value, context Context) (va
 		if err != nil {
 			return nil, err
 		}
-		fullRe, err = regexp.Compile("^" + s + "$")
+		fullRe, err = compileFullRegexp(s)
 		if err != nil {
 			return nil, err
 		}

@@ -94,9 +94,23 @@ func likeSubset(expr1, expr2 expression.LikeFunction, re1 *regexp.Regexp, prefix
 	}
 
 	// make sure rest of pattern (excluding the prefix) is identical
-	sub1 := strings.Replace(re1.String(), prefix1, "", 1)
-	sub2 := strings.Replace(re2.String(), prefix2, "", 1)
-	if sub1 != sub2 {
+	sub1, ok1 := strings.CutPrefix(re1.String(), regexp.QuoteMeta(prefix1))
+	sub2, ok2 := strings.CutPrefix(re2.String(), regexp.QuoteMeta(prefix2))
+	if ok1 != ok2 || sub1 != sub2 {
+		return false, nil
+	}
+
+	if len1 == len2 {
+		return true, nil
+	}
+
+	// the rest of the longer prefix has to match the start of the rest of re2: only .* matches any string
+	// (and not with a repeat count, which can be 0)
+	if !ok1 || !(strings.HasPrefix(sub2, "(.*)") || strings.HasPrefix(sub2, ".*")) || strings.HasPrefix(sub2, "(.*){") {
+		return false, nil
+	}
+	if _, ok := expr2.(*expression.Like); !ok && strings.Contains(prefix1[len2:], "\n") {
+		// the . of a REGEXP_LIKE doesn't match a newline
 		return false, nil
 	}
 

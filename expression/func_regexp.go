@@ -179,7 +179,7 @@ func (this *RegexpLike) Evaluate(item value.Value, context Context) (value.Value
 		if err != nil {
 			return nil, err
 		}
-		fullRe, err = regexp.Compile("^" + s + "$")
+		fullRe, err = compileFullRegexp(s)
 		if err != nil {
 			return nil, err
 		}
@@ -493,11 +493,26 @@ func precompileRegexp(rexpr value.Value, full bool) (re *regexp.Regexp, err erro
 
 	s := rexpr.ToString()
 	if full {
-		s = "^" + s + "$"
+		return compileFullRegexp(s)
 	}
 
 	re, err = regexp.Compile(s)
 	return
+}
+
+/*
+The regular expression that only matches all of a string. The group is for an alternation: ^a|b$ matches a string that
+starts with a, or ends with b (MB-76588).
+*/
+func compileFullRegexp(s string) (*regexp.Regexp, error) {
+	re, err := regexp.Compile("^(?:" + s + ")$")
+	if err != nil {
+		// a \Q without \E is up to the end of the pattern
+		if re2, err2 := regexp.Compile("^(?:" + s + "\\E)$"); err2 == nil {
+			return re2, nil
+		}
+	}
+	return re, err
 }
 
 func regexpPositionApply(first, second value.Value, re *regexp.Regexp, startPos int) (value.Value, error) {
@@ -585,8 +600,8 @@ func (this *RegexpMatches) Evaluate(item value.Value, context Context) (value.Va
 		}
 	}
 
-	var res []any
 	matches := re.FindAll([]byte(first.ToString()), -1)
+	res := make([]any, 0, len(matches)) // not nil, which is written as null
 	for _, v := range matches {
 		res = append(res, string(v))
 	}
@@ -661,10 +676,11 @@ func (this *RegexpSplit) Evaluate(item value.Value, context Context) (value.Valu
 		}
 	}
 
-	var res []any
 	f := []byte(first.ToString())
 	matches := re.FindAllIndex(f, -1)
+	res := make([]any, 0, len(matches)+1) // not nil, which is written as null
 	start := 0
+	separator := false
 	for _, v := range matches {
 		// align with string split and don't return empty match before first rune
 		if v[0] == v[1] && v[0] == 0 {
@@ -672,8 +688,10 @@ func (this *RegexpSplit) Evaluate(item value.Value, context Context) (value.Valu
 		}
 		res = append(res, string(f[start:v[0]]))
 		start = v[1]
+		separator = v[0] < v[1]
 	}
-	if len(res) > 0 && start < len(f) {
+	// like string split, the last part can be empty, but not after an empty match at the end
+	if len(res) > 0 && (start < len(f) || separator) {
 		res = append(res, string(f[start:]))
 	}
 	return value.NewValue(res), nil

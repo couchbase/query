@@ -10,12 +10,14 @@ package planner
 
 import (
 	"fmt"
+	"regexp"
 
 	"github.com/couchbase/query/datastore"
 	"github.com/couchbase/query/errors"
 	"github.com/couchbase/query/expression"
 	base "github.com/couchbase/query/plannerbase"
 	"github.com/couchbase/query/util"
+	"github.com/couchbase/query/value"
 )
 
 func (this *builder) PatternFor(baseKeyspace *base.BaseKeyspace, indexes []datastore.Index,
@@ -44,7 +46,7 @@ func (this *builder) PatternFor(baseKeyspace *base.BaseKeyspace, indexes []datas
 		return err
 	}
 
-	pat := newPattern(suffixes, tokens)
+	pat := newPattern(suffixes, tokens, this.context)
 	rv, err := pred.Accept(pat)
 	if err != nil {
 		return err
@@ -81,22 +83,51 @@ type pattern struct {
 
 	suffixes map[string]string
 	tokens   map[string]string
+	context  *PrepareContext
 }
 
-func newPattern(suffixes, tokens map[string]string) *pattern {
+func newPattern(suffixes, tokens map[string]string, context *PrepareContext) *pattern {
 	rv := &pattern{
 		suffixes: suffixes,
 		tokens:   tokens,
+		context:  context,
 	}
 
 	rv.SetMapper(rv)
 	return rv
 }
 
+/*
+SUFFIXES() doesn't include the empty string, so a SUFFIXES() index doesn't have the documents where the source is an empty string,
+and can't be used if the predicate is TRUE for those. The first operand of the predicate here is the empty string.
+
+The value of the pattern may not be known when planning, e.g. a parameter of a statement that is prepared, a WITH alias, or a field
+of the outer query in a correlated subquery. The index is still used then, as otherwise no such pattern could use it. If the pattern
+turns out to match the empty string, e.g. "%", the documents where the source is an empty string are missed.
+*/
+func (this *pattern) matchesEmpty(pred expression.Expression) bool {
+	if this.context != nil {
+		if replaced, err := this.context.ReplaceParameters(pred, false); err == nil {
+			pred = replaced
+		}
+	}
+	for _, child := range pred.Children() {
+		if child.Value() == nil {
+			return false
+		}
+	}
+	rv, err := pred.Evaluate(nil, nil)
+	return err != nil || rv.Truth()
+}
+
 func (this *pattern) VisitLike(expr *expression.Like) (any, error) {
 	source := expr.First()
 	variable, ok := this.suffixes[source.String()]
 	if !ok {
+		return expr, nil
+	}
+
+	if this.matchesEmpty(expression.NewLike(expression.EMPTY_STRING_EXPR, expr.Second(), expr.Escape())) {
 		return expr, nil
 	}
 
@@ -134,9 +165,16 @@ func (this *pattern) visitContains(expr *expression.Contains) (any, error) {
 		return expr, nil
 	}
 
+	if this.matchesEmpty(expression.NewContains(expression.EMPTY_STRING_EXPR, expr.Second())) {
+		return expr, nil
+	}
+
 	suffixes := expression.NewSuffixes(source)
 	binding := expression.NewSimpleBinding(variable, suffixes)
-	suffix := expression.NewConcat(expr.Second(), expression.NewConstant("%"))
+	// a \ is the escape character of LIKE; a % or _ can stay as it matches itself too
+	backslash := expression.NewConstant("\\")
+	escaped := expression.NewReplace(expr.Second(), backslash, expression.NewConstant("\\\\"))
+	suffix := expression.NewConcat(escaped, expression.NewConstant("%"))
 	sat := expression.NewLike(expression.NewIdentifier(variable), suffix, expression.DEFAULT_ESCAPE_EXPR)
 	any := expression.NewAny(expression.Bindings{binding}, sat)
 	return expression.NewAnd(expr, any), nil
@@ -212,18 +250,52 @@ func (this *pattern) visitRegexpContains(expr *expression.RegexpContains) (any, 
 		return expr, nil
 	}
 
+	if this.matchesEmpty(expression.NewRegexpContains(expression.EMPTY_STRING_EXPR, expr.Second())) {
+		return expr, nil
+	}
+
 	suffixes := expression.NewSuffixes(source)
 	binding := expression.NewSimpleBinding(variable, suffixes)
-	suffix := expression.NewConcat(expr.Second(), expression.NewConstant("(.*)"))
+	// what is before the match can matter for \b and \B: use the suffix of the pattern that matches all of the string
+	all := expression.NewConstant("(?s:.*)")
+	var suffix expression.Expression
+	if group := regexpGroup(expr.Second().Value()); group != nil {
+		suffix = expression.NewRegexpSuffix(expression.NewConcat(all, group, all))
+	} else {
+		suffix = expression.NewRegexpSuffix(expression.NewConcat(all, expr.Second(), all))
+	}
 	sat := expression.NewRegexpLike(expression.NewIdentifier(variable), suffix)
 	any := expression.NewAny(expression.Bindings{binding}, sat)
 	return expression.NewAnd(expr, any), nil
+}
+
+/*
+The pattern as a group, so that all of an alternation is between what is added before and after it. This needs the value: it
+is not valid after a \Q without \E.
+*/
+func regexpGroup(pattern value.Value) expression.Expression {
+	if pattern == nil || pattern.Type() != value.STRING {
+		return nil
+	}
+	s := pattern.ToString()
+	if _, err := regexp.Compile(s); err != nil {
+		return nil
+	}
+	group := "(?:" + s + ")"
+	if _, err := regexp.Compile(group); err != nil {
+		return nil
+	}
+	return expression.NewConstant(group)
 }
 
 func (this *pattern) visitRegexpLike(expr *expression.RegexpLike) (any, error) {
 	source := expr.First()
 	variable, ok := this.suffixes[source.String()]
 	if !ok {
+		return expr, nil
+	}
+
+	if this.matchesEmpty(expression.NewRegexpLike(expression.EMPTY_STRING_EXPR, expr.Second())) {
 		return expr, nil
 	}
 

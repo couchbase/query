@@ -10,6 +10,7 @@ package expression
 
 import (
 	"regexp"
+	"regexp/syntax"
 
 	"github.com/couchbase/query/value"
 )
@@ -237,7 +238,8 @@ func (this *LikeSuffix) Evaluate(item value.Value, context Context) (value.Value
 		}
 	}
 
-	return value.EMPTY_STRING_VALUE, nil
+	// only wildcards, or nothing: any suffix
+	return value.NewValue("%"), nil
 }
 
 /*
@@ -412,19 +414,57 @@ func (this *RegexpSuffix) Evaluate(item value.Value, context Context) (value.Val
 		return value.NULL_VALUE, nil
 	}
 
-	for s := arg.ToString(); s != ""; s = s[1:] {
-		part, err := regexp.Compile(s)
-		if err != nil {
-			return value.NULL_VALUE, err
-		}
+	suffix, err := regexpSuffix(arg.ToString())
+	if err != nil {
+		return value.NULL_VALUE, err
+	}
+	return value.NewValue(suffix), nil
+}
 
-		prefix, _ := part.LiteralPrefix()
-		if prefix != "" {
-			return value.NewValue(s), nil
-		}
+/*
+Returns a pattern that starts with a literal, if there is one, and that REGEXP_LIKE() matches with one of the suffixes of
+every string (other than the empty one) that it matches with the pattern s. The elements before the first literal are removed.
+This is done with the parsed pattern: the text of a pattern can't be cut anywhere.
+*/
+func regexpSuffix(s string) (string, error) {
+	const all = "(?s:.*)"
+
+	if _, err := regexp.Compile(s); err != nil {
+		return "", err
 	}
 
-	return value.EMPTY_STRING_VALUE, nil
+	// the same group as in compileFullRegexp(). This is not valid after a \Q without \E: don't use the elements, what the caller
+	// added to the end of the pattern is a part of the literal
+	re, err := syntax.Parse("^(?:"+s+")$", syntax.Perl)
+	if err != nil || re.Op != syntax.OpConcat || re.Sub[0].Op != syntax.OpBeginText ||
+		re.Sub[len(re.Sub)-1].Op != syntax.OpEndText {
+		return all, nil
+	}
+
+	subs := re.Sub[1 : len(re.Sub)-1]
+	for i := range subs {
+		// only look at the rest when this element starts with a literal: the pattern can be long
+		part, err := regexp.Compile(subs[i].String())
+		if err != nil {
+			return "", err
+		}
+		if prefix, _ := part.LiteralPrefix(); prefix == "" {
+			continue
+		}
+
+		suffix := s
+		if i > 0 {
+			suffix = (&syntax.Regexp{Op: syntax.OpConcat, Flags: re.Flags, Sub: subs[i:]}).String()
+		}
+		part, err = regexp.Compile(suffix)
+		if err != nil {
+			return "", err
+		}
+		if prefix, _ := part.LiteralPrefix(); prefix != "" {
+			return suffix, nil
+		}
+	}
+	return all, nil
 }
 
 /*

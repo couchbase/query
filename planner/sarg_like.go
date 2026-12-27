@@ -73,7 +73,8 @@ func (this *sarg) visitLike(pred expression.LikeFunction) (any, error) {
 
 	if end, ok := expression.LikePrefixEnd(prefix); ok {
 		range2.High = expression.NewConstant(end)
-		if re.NumSubexp() == 1 && re.String()[len(prefix):] == "(.*)" {
+		if _, ok := pred.(*expression.Like); ok && re.NumSubexp() == 1 && re.String()[len(prefix):] == "(.*)" {
+			// not for REGEXP_LIKE: its . doesn't match a newline
 			exact = true
 		}
 	} else {

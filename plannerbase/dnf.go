@@ -623,6 +623,12 @@ func likeRange(expr expression.LikeFunction) expression.Expression {
 		return nil
 	}
 
+	if _, ok := expr.(*expression.Like); !ok {
+		// the . of a REGEXP_LIKE doesn't match a newline, which a string in the range may have
+		expr.SetExprFlag(expression.EXPR_DEFAULT_LIKE)
+		return nil
+	}
+
 	if re.NumSubexp() != 1 || re.String()[len(prefix):] != "(.*)" {
 		expr.SetExprFlag(expression.EXPR_DEFAULT_LIKE)
 		return nil
