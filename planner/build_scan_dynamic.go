@@ -67,7 +67,7 @@ outer:
 		return nil, 0, nil
 	}
 
-	newPred, err := DynamicFor(pred, dk.variable, dk.pairs)
+	newPred, err := DynamicFor(pred, node.Alias(), dk.variable, dk.pairs)
 	if err != nil || newPred.EquivalentTo(pred) {
 		return nil, 0, err
 	}
