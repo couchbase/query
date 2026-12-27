@@ -1406,6 +1406,9 @@ func (this *ObjectRemoveFields) Evaluate(item value.Value, context Context) (val
 							return nil, errors.NewInvalidExpressionError(n, err.Error())
 						}
 						if e, ok := exp.(Expression); ok {
+							if err := checkParsedPath(e, n); err != nil {
+								return nil, err
+							}
 							ref, err := getReference(e, obj, context)
 							if err != nil {
 								return nil, err
@@ -1439,6 +1442,9 @@ func (this *ObjectRemoveFields) Evaluate(item value.Value, context Context) (val
 								return nil, errors.NewInvalidExpressionError(n, err.Error())
 							}
 							if e, ok := exp.(Expression); ok {
+								if err := checkParsedPath(e, n); err != nil {
+									return nil, err
+								}
 								ref, err := getReference(e, obj, context)
 								if err != nil {
 									return nil, err
@@ -2006,7 +2012,14 @@ func (this *ObjectField) Evaluate(item value.Value, context Context) (value.Valu
 		if e != nil || r == nil {
 			return value.NULL_VALUE, nil
 		}
-		exp, _ = r.(Expression)
+		var ok bool
+		exp, ok = r.(Expression)
+		if !ok {
+			return value.NULL_VALUE, nil
+		}
+		if e := checkParsedPath(exp, fld.ToString()); e != nil {
+			return nil, e
+		}
 		if static {
 			this.cache = exp
 		}
@@ -2441,6 +2454,41 @@ func splitStrings(src string) []string {
 	return res
 }
 
+/*
+Parses text that is only known when the request runs, such as a field path held in a string.
+*/
+func parsePath(context Context, text string) (interface{}, error) {
+	parsed, err := context.Parse(text)
+	if err != nil {
+		return nil, err
+	}
+	if exp, ok := parsed.(Expression); ok {
+		if err := checkParsedPath(exp, text); err != nil {
+			return nil, err
+		}
+	}
+	return parsed, nil
+}
+
+/*
+The privileges of a request are checked before it runs, when the content of the string is not known: don't accept anything in it
+that needs a privilege. A subquery is always refused, since Privileges() doesn't return what it needs.
+*/
+func checkParsedPath(exp Expression, text string) error {
+	subqueries, err := ListSubqueries(Expressions{exp}, false)
+	if err != nil {
+		return err
+	}
+	if len(subqueries) > 0 {
+		return errors.NewUnsupportedExpressionError(text, "Subqueries are not allowed in a string expression")
+	}
+	if privs := exp.Privileges(); privs != nil && privs.Num() > 0 {
+		return errors.NewUnsupportedExpressionError(text,
+			"Functions that require privileges are not allowed in a string expression")
+	}
+	return nil
+}
+
 func getReference(ex Expression, item value.AnnotatedValue, context Context) ([]string, error) {
 	var res []string
 	switch e := ex.(type) {
@@ -2619,7 +2667,7 @@ func GetReferences(exs Expressions, item value.AnnotatedValue, context Context, 
 			if v.Type() == value.STRING {
 				strs := splitStrings(v.ToString())
 				for _, str := range strs {
-					exp, err := context.Parse(str)
+					exp, err := parsePath(context, str)
 					if err != nil {
 						if strings.Index(err.Error(), "syntax error") != -1 {
 							err = errors.NewParsingError(err, str)

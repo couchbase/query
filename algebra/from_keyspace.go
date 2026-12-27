@@ -153,10 +153,16 @@ func (this *KeyspaceTerm) Privileges() (privs *auth.Privileges, err errors.Error
 
 	privs.AddAll(this.externalPrivs)
 	if err == nil {
-		if this.joinKeys != nil {
-			privs.AddAll(this.joinKeys.Privileges())
-		} else if this.keys != nil {
-			privs.AddAll(this.keys.Privileges())
+		keys := this.joinKeys
+		if keys == nil {
+			keys = this.keys
+		}
+		if keys != nil {
+			kprivs, err := expressionPrivileges(keys)
+			if err != nil {
+				return nil, err
+			}
+			privs.AddAll(kprivs)
 		}
 	}
 	return privs, err

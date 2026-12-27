@@ -283,10 +283,17 @@ func (pi *functionsIndex) Scan(requestId string, span *datastore.Span, distinct 
 	var spanEvaluator compiledSpans
 	var err errors.Error
 
-	if span != nil && !pi.primary {
+	if pi.primary {
+		if err = setPrimaryKeyFilter(span, conn); err != nil {
+			conn.Error(err)
+			conn.Sender().Close()
+			return
+		}
+	} else if span != nil {
 		spanEvaluator, err = compileSpan(span)
 		if err != nil {
 			conn.Error(err)
+			conn.Sender().Close()
 			return
 		}
 	}
@@ -303,6 +310,7 @@ func (pi *functionsIndex) Scan2(requestId string, spans datastore.Spans2, revers
 		spanEvaluator, err = compileSpan2(spans)
 		if err != nil {
 			conn.Error(err)
+			conn.Sender().Close()
 			return
 		}
 	}

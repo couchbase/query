@@ -94,7 +94,11 @@ func (this *AnsiJoin) Privileges() (*auth.Privileges, errors.Error) {
 
 	privs.AddAll(rprivs)
 	if !this.IsCommaJoin() {
-		privs.AddAll(this.onclause.Privileges())
+		oprivs, err := expressionPrivileges(this.onclause)
+		if err != nil {
+			return nil, err
+		}
+		privs.AddAll(oprivs)
 	}
 
 	return privs, nil

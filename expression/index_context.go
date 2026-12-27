@@ -199,6 +199,18 @@ func (this *IndexContext) RecursionCount() int {
 	return 0
 }
 
+func (this *IndexContext) IncInlineUdfDepth(inc int) int {
+	return 0
+}
+
+func (this *IndexContext) StopInlineUdfs() {
+	// no-op
+}
+
+func (this *IndexContext) InlineUdfsStopped() bool {
+	return false
+}
+
 func (this *IndexContext) StoreValue(key string, val interface{}) {
 	// no-op
 }

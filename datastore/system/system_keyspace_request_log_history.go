@@ -327,6 +327,8 @@ func (pi *requestLogHistoryIndex) Scan(requestId string, span *datastore.Span, d
 	cons datastore.ScanConsistency, vector timestamp.Vector, conn *datastore.IndexConnection) {
 
 	if span == nil || pi.primary {
+
+		// the span is on META().id, which has the request id: it can't be applied to the keys, which are file positions
 		pi.ScanEntries(requestId, limit, cons, vector, conn)
 	} else {
 		var creds distributed.Creds

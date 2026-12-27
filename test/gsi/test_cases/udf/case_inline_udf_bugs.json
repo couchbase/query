@@ -462,5 +462,158 @@
         "description": "MB-67389 - DROP FUNCTION",
         "statements": "drop function i1",
         "results": []
+    },
+    {
+        "description": "MB-76683 - CREATE FUNCTION",
+        "statements": "CREATE OR REPLACE FUNCTION UDF_UT_rec1(x) LANGUAGE INLINE AS (x)",
+        "results": []
+    },
+    {
+        "description": "MB-76683 - CREATE FUNCTION",
+        "statements": "CREATE OR REPLACE FUNCTION UDF_UT_rec2(x) LANGUAGE INLINE AS (UDF_UT_rec1(x))",
+        "results": []
+    },
+    {
+        "description": "MB-76683 - CREATE FUNCTION that calls itself without end",
+        "statements": "CREATE OR REPLACE FUNCTION UDF_UT_rec1(x) LANGUAGE INLINE AS (UDF_UT_rec1(x))",
+        "results": []
+    },
+    {
+        "description": "MB-76683 - EXECUTE FUNCTION",
+        "statements": "EXECUTE FUNCTION UDF_UT_rec1(1)",
+        "error": "Error executing function 'UDF_UT_rec1': nested call limit reached"
+    },
+    {
+        "description": "MB-76683 - SELECT",
+        "statements": "SELECT RAW UDF_UT_rec1(1)",
+        "errorCode": 5010
+    },
+    {
+        "description": "MB-76683 - mutual recursion",
+        "statements": "CREATE OR REPLACE FUNCTION UDF_UT_rec1(x) LANGUAGE INLINE AS (UDF_UT_rec2(x))",
+        "results": []
+    },
+    {
+        "description": "MB-76683 - EXECUTE FUNCTION",
+        "statements": "EXECUTE FUNCTION UDF_UT_rec1(1)",
+        "error": "Error executing function 'UDF_UT_rec1': nested call limit reached"
+    },
+    {
+        "description": "MB-76683 - recursion in a subquery",
+        "statements": "CREATE OR REPLACE FUNCTION UDF_UT_rec1(x) LANGUAGE INLINE AS ((SELECT RAW UDF_UT_rec1(x))[0])",
+        "results": []
+    },
+    {
+        "description": "MB-76683 - EXECUTE FUNCTION",
+        "statements": "EXECUTE FUNCTION UDF_UT_rec1(1)",
+        "errorCode": 5010
+    },
+    {
+        "description": "MB-76683 - recursion that ends",
+        "statements": "CREATE OR REPLACE FUNCTION UDF_UT_rec1(x) LANGUAGE INLINE AS (CASE WHEN x <= 1 THEN 1 ELSE 1 + UDF_UT_rec1(x - 1) END)",
+        "results": []
+    },
+    {
+        "description": "MB-76683 - largest number of levels",
+        "statements": "SELECT RAW UDF_UT_rec1(1024)",
+        "results": [
+            1024
+        ]
+    },
+    {
+        "description": "MB-76683 - EXECUTE FUNCTION",
+        "statements": "EXECUTE FUNCTION UDF_UT_rec1(1025)",
+        "error": "Error executing function 'UDF_UT_rec1': nested call limit reached"
+    },
+    {
+        "description": "MB-76683 - not nested",
+        "statements": "SELECT RAW SUM(UDF_UT_rec1(5)) FROM ARRAY_RANGE(0, 3000) AS a",
+        "results": [
+            15000
+        ]
+    },
+    {
+        "description": "MB-76683 - recursion that ends in a subquery",
+        "statements": "CREATE OR REPLACE FUNCTION UDF_UT_rec1(x) LANGUAGE INLINE AS (CASE WHEN x <= 1 THEN 1 ELSE 1 + (SELECT RAW UDF_UT_rec1(x - 1))[0] END)",
+        "results": []
+    },
+    {
+        "description": "MB-76683 - largest number of levels in a subquery",
+        "statements": "SELECT RAW UDF_UT_rec1(128)",
+        "results": [
+            128
+        ]
+    },
+    {
+        "description": "MB-76683 - too many levels in a subquery",
+        "statements": "EXECUTE FUNCTION UDF_UT_rec1(129)",
+        "errorCode": 5010
+    },
+    {
+        "description": "MB-76683 - subquery with several rows",
+        "statements": "CREATE OR REPLACE FUNCTION UDF_UT_rec1(x) LANGUAGE INLINE AS ((SELECT RAW UDF_UT_rec1(x + y) FROM [1, 2] AS y))",
+        "results": []
+    },
+    {
+        "description": "MB-76683 - EXECUTE FUNCTION",
+        "statements": "EXECUTE FUNCTION UDF_UT_rec1(1)",
+        "errorCode": 5010
+    },
+    {
+        "description": "MB-76683 - large body",
+        "statements": "CREATE OR REPLACE FUNCTION UDF_UT_rec1(x) LANGUAGE INLINE AS (ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(ABS(UDF_UT_rec1(x))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))",
+        "results": []
+    },
+    {
+        "description": "MB-76683 - EXECUTE FUNCTION",
+        "statements": "EXECUTE FUNCTION UDF_UT_rec1(1)",
+        "error": "Error executing function 'UDF_UT_rec1': nested call limit reached"
+    },
+    {
+        "description": "MB-76683 - recursion that ends",
+        "statements": "CREATE OR REPLACE FUNCTION UDF_UT_rec1(x) LANGUAGE INLINE AS (CASE WHEN x <= 1 THEN [1] ELSE UDF_UT_rec1(x - 1) END)",
+        "results": []
+    },
+    {
+        "description": "MB-76683 - UNNEST",
+        "statements": "SELECT RAW u FROM [{\"a\": 3}] AS s UNNEST UDF_UT_rec1(s.a) AS u",
+        "results": [
+            1
+        ]
+    },
+    {
+        "description": "MB-76683 - UNNEST of a keyspace",
+        "statements": "SELECT RAW u FROM shellTest AS s USE KEYS [] UNNEST UDF_UT_rec1(s.c1) AS u",
+        "results": []
+    },
+    {
+        "description": "MB-76683 - CREATE INDEX key",
+        "statements": "CREATE INDEX UDF_UT_ix ON shellTest(UDF_UT_rec1(c1))",
+        "errorCode": 3280
+    },
+    {
+        "description": "MB-76683 - CREATE INDEX array key",
+        "statements": "CREATE INDEX UDF_UT_ix ON shellTest(DISTINCT ARRAY UDF_UT_rec1(v) FOR v IN a11 END)",
+        "errorCode": 3280
+    },
+    {
+        "description": "MB-76683 - CREATE INDEX WHERE",
+        "statements": "CREATE INDEX UDF_UT_ix ON shellTest(c1) WHERE UDF_UT_rec1(c1) = [1]",
+        "errorCode": 3280
+    },
+    {
+        "description": "MB-76683 - CREATE INDEX PARTITION BY",
+        "statements": "CREATE INDEX UDF_UT_ix ON shellTest(c1) PARTITION BY HASH(UDF_UT_rec1(c1))",
+        "errorCode": 3280
+    },
+    {
+        "description": "MB-76683 - DROP FUNCTION",
+        "statements": "DROP FUNCTION UDF_UT_rec1",
+        "results": []
+    },
+    {
+        "description": "MB-76683 - DROP FUNCTION",
+        "statements": "DROP FUNCTION UDF_UT_rec2",
+        "results": []
     }
 ]

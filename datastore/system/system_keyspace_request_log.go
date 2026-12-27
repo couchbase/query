@@ -328,6 +328,11 @@ func (pi *requestLogIndex) Scan(requestId string, span *datastore.Span, distinct
 	cons datastore.ScanConsistency, vector timestamp.Vector, conn *datastore.IndexConnection) {
 
 	if span == nil || pi.primary {
+		if err := setPrimaryKeyFilter(span, conn); err != nil {
+			conn.Error(err)
+			conn.Sender().Close()
+			return
+		}
 		pi.ScanEntries(requestId, limit, cons, vector, conn)
 	} else {
 		var entry *datastore.IndexEntry

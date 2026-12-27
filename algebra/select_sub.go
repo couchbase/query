@@ -268,6 +268,7 @@ func (this *Subselect) Privileges() (*auth.Privileges, errors.Error) {
 	}
 
 	exprs = append(exprs, this.projection.Expressions()...)
+	exprs = append(exprs, this.projection.Exclude()...)
 
 	subprivs, err := subqueryPrivileges(exprs)
 	if err != nil {

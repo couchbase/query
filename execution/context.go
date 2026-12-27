@@ -284,6 +284,15 @@ func (this *opContext) NewQueryContext(queryContext string, readonly bool) inter
 	return &opContext{this.base, this.Context.NewQueryContext(queryContext, readonly).(*Context)}
 }
 
+// Depth of the chain of inline UDF calls: a stream of a parallel section has its own, and a subquery carries on from the
+// call that evaluates it
+func (this *opContext) IncInlineUdfDepth(inc int) int {
+	if this.base == nil {
+		return 0
+	}
+	return int(atomic.LoadInt32(&this.base.inlineUdfStart) + atomic.AddInt32(&this.base.inlineUdfDepth, int32(inc)))
+}
+
 func NewOpContext(context *Context) *opContext {
 	b := &base{}
 	newBase(b, context)
@@ -380,6 +389,7 @@ type Context struct {
 	preserveExpiry            bool
 	flags                     uint32
 	recursionCount            int32
+	inlineUdfsStopped         int32 // not copied
 	result                    func(context *Context, item value.AnnotatedValue) bool
 	likeRegexMap              map[*expression.Like]*expression.LikeRegex
 	queryVectors              sync.Map // vector function (expression.Expression) -> *expression.QueryVector
@@ -1034,6 +1044,16 @@ func (this *Context) RecursionCount() int {
 
 func (this *Context) IncRecursionCount(inc int) int {
 	return int(atomic.AddInt32(&this.recursionCount, int32(inc)))
+}
+
+// Once the limit of nested inline UDF calls has been reached, no further call is made: the levels above would otherwise carry on
+// with their next row, and reach the limit again
+func (this *Context) StopInlineUdfs() {
+	atomic.StoreInt32(&this.inlineUdfsStopped, 1)
+}
+
+func (this *Context) InlineUdfsStopped() bool {
+	return atomic.LoadInt32(&this.inlineUdfsStopped) != 0
 }
 
 type eventError struct {
@@ -1716,6 +1736,10 @@ func (this *Context) SetInlineUdf(udf string, expr expression.Expression, varNam
 	this.queryMutex.Unlock()
 }
 
+// Each subquery evaluated by an inline UDF has its own operators, and counts as this many additional nested calls: the limit of
+// 1024 calls allows for 128 levels
+const _INLINE_UDF_SUBQUERY_LEVELS = 7
+
 // subquery evaluation
 
 func (this *opContext) EvaluateSubquery(query *algebra.Select, parent value.Value) (value.Value, error) {
@@ -1859,6 +1883,11 @@ func (this *opContext) EvaluateSubquery(query *algebra.Select, parent value.Valu
 			sequence.SendAction(_ACTION_PAUSE)
 		}
 	}, true)
+	depth := this.IncInlineUdfDepth(0)
+	if depth > 0 {
+		depth += _INLINE_UDF_SUBQUERY_LEVELS
+	}
+	atomic.StoreInt32(&sequence.inlineUdfStart, int32(depth))
 	sequence.RunOnce(this.Context, parent)
 
 	// Await completion

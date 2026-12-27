@@ -457,5 +457,161 @@
               "a1_len": 36
           }
        ]
-    }
+    },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW COUNT(*) FILTER (WHERE SEARCH(t, \"txt:apple\")) FROM customer AS t",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW COUNT(CASE WHEN SEARCH(t, \"txt:apple\") THEN 1 END) FROM customer AS t",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW ARRAY_AGG(DISTINCT SEARCH(t, \"txt:apple\")) FROM customer AS t",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT ROW_NUMBER() OVER (ORDER BY SEARCH(t, \"txt:apple\")) AS r FROM customer AS t",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT COUNT(1) OVER (PARTITION BY SEARCH(t, \"txt:apple\")) AS r FROM customer AS t",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT t.type FROM customer AS t GROUP BY t.type HAVING COUNT(*) FILTER (WHERE SEARCH(t, \"txt:apple\")) > 0",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT t.type FROM customer AS t GROUP BY t.type ORDER BY SUM(CASE WHEN SEARCH(t, \"txt:apple\") THEN 1 ELSE 0 END)",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW COUNT(*) FILTER (WHERE x > 1) FROM [1,2,3] AS x",
+    "results": [
+      2
+    ]
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW ARRAY_AGG((SELECT RAW y FROM [x] AS y)[0]) FROM [1,2] AS x",
+    "results": [
+      [
+        1,
+        2
+      ]
+    ]
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW VECTOR_DISTANCE([CASE WHEN SEARCH(t, \"txt:apple\") THEN 1 ELSE 0 END], [1], \"L2\") FROM customer AS t",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW _timeseries(t, {\"ts_ranges\": [CASE WHEN SEARCH(t, \"txt:apple\") THEN 1 ELSE 0 END, 2]}) FROM customer AS t",
+    "error": "_TIMESERIES() function operands are invalid."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW VECTOR_DISTANCE((SELECT RAW MAX(q) FROM [x.v] AS q)[0], [1,2], \"L2\") FROM [{\"v\":[1,2]}] AS x",
+    "results": [
+      0
+    ]
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW MIN(VECTOR_DISTANCE([1,2], x.v, \"L2\")) FROM [{\"v\":[1,2]}] AS x",
+    "results": [
+      0
+    ]
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW ARRAY_AGG((SELECT RAW SEARCH(c, \"txt:apple\") FROM customer AS c LIMIT 1)) FROM [1] AS x",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW ARRAY_AGG((SELECT RAW 1 FROM customer AS c ORDER BY SEARCH(c, \"txt:apple\"))) FROM [1] AS x",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW ARRAY_AGG((SELECT RAW 1 UNION SELECT RAW CASE WHEN SEARCH(c, \"txt:apple\") THEN 1 END FROM customer AS c)) FROM [1] AS x",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW VECTOR_DISTANCE((SELECT RAW SEARCH(c, \"txt:apple\") FROM customer AS c WHERE c.x = t.x), [1], \"L2\") FROM customer AS t",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW ADVISOR((SELECT RAW SEARCH(c, \"txt:apple\") FROM customer AS c))",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW ARRAY_AGG((SELECT RAW d.s FROM (SELECT SEARCH(c, \"x\") AS s FROM customer AS c) AS d)) FROM [1] AS x",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW ARRAY_AGG((SELECT RAW 1 FROM customer AS b WHERE true IN (SELECT RAW SEARCH(c, \"x\") FROM customer AS c))) FROM [1] AS x",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW ARRAY_AGG((SELECT RAW 1 UNION ALL (SELECT RAW 2 FROM customer AS c ORDER BY SEARCH(c, \"x\") LIMIT 1))) FROM [1] AS x",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW ARRAY_AGG((SELECT RAW 1 FROM customer AS c UNNEST [SEARCH(c, \"x\")] AS u)) FROM [1] AS x",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW ARRAY_AGG((SELECT RAW 1 FROM customer AS b JOIN (SELECT SEARCH(c, \"x\") AS s FROM customer AS c) AS d ON b.s = d.s)) FROM [1] AS x",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW ARRAY_AGG((SELECT RAW 1 FROM customer AS b JOIN customer AS d ON b.s IN (SELECT RAW SEARCH(c, \"x\") FROM customer AS c))) FROM [1] AS x",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW ARRAY_AGG((SELECT c.* EXCLUDE SEARCH(c, \"x\") FROM customer AS c)) FROM [1] AS x",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW APPROX_VECTOR_DISTANCE([CASE WHEN SEARCH(t, \"txt:apple\") THEN 1 ELSE 0 END], [1], \"L2\") FROM customer AS t",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW APPROX_VECTOR_DISTANCE((SELECT RAW SEARCH(c, \"txt:apple\") FROM customer AS c WHERE c.x = t.x), [1], \"L2\") FROM customer AS t",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW ISVECTOR([CASE WHEN SEARCH(t, \"txt:apple\") THEN 1 ELSE 0 END], 1, \"float32\") FROM customer AS t",
+    "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+  },
+  {
+    "testcase": "MB-76672",
+    "statements": "SELECT RAW ISVECTOR((SELECT RAW MAX(q) FROM [[1,2]] AS q)[0], 2, \"float32\") FROM [1] AS x",
+    "results": [ true ]
+  }
 ]

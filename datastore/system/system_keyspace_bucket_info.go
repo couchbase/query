@@ -177,8 +177,7 @@ func (pi *bucketInfoIndex) Drop(requestId string) errors.Error {
 
 func (pi *bucketInfoIndex) Scan(requestId string, span *datastore.Span, distinct bool, limit int64,
 	cons datastore.ScanConsistency, vector timestamp.Vector, conn *datastore.IndexConnection) {
-
-	pi.ScanEntries(requestId, limit, cons, vector, conn)
+	pi.doScanEntries(span, limit, conn)
 }
 
 func bucketInfoListToMap(sliceOfBuckets []interface{}) (map[string]value.Value, errors.Error) {
@@ -237,7 +236,17 @@ func bucketInfoListToMap(sliceOfBuckets []interface{}) (map[string]value.Value, 
 
 func (pi *bucketInfoIndex) ScanEntries(requestId string, limit int64, cons datastore.ScanConsistency,
 	vector timestamp.Vector, conn *datastore.IndexConnection) {
+	pi.doScanEntries(nil, limit, conn)
+}
+
+func (pi *bucketInfoIndex) doScanEntries(span *datastore.Span, limit int64, conn *datastore.IndexConnection) {
 	defer conn.Sender().Close()
+
+	spanEvaluator, err := compileOptionalSpan(span)
+	if err != nil {
+		conn.Error(err)
+		return
+	}
 
 	ctx := conn.QueryContext()
 	if ctx == nil {
@@ -255,9 +264,12 @@ func (pi *bucketInfoIndex) ScanEntries(requestId string, limit int64, cons datas
 	}
 
 	var numProduced int64
-	for k, _ := range mapOfBuckets {
-		if limit > 0 && numProduced > limit {
+	for _, k := range sortedKeys(mapOfBuckets) {
+		if limit > 0 && numProduced >= limit {
 			break
+		}
+		if !spanEvaluator.evaluate(k) {
+			continue
 		}
 
 		entry := datastore.IndexEntry{PrimaryKey: k}

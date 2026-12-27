@@ -33,6 +33,13 @@ func (this *SemChecker) VisitCreateIndex(stmt *algebra.CreateIndex) (interface{}
 	}
 
 	for _, expr := range stmt.Expressions() {
+		// the index service can't evaluate user defined functions
+		if hasUserDefinedFunction(expr) {
+			return nil, errors.NewCreateIndexNotIndexable(expr.String(), expr.ErrorContext())
+		}
+	}
+
+	for _, expr := range stmt.Expressions() {
 		if !expr.Indexable() || expr.Value() != nil {
 			return nil, errors.NewCreateIndexNotIndexable(expr.String(), expr.ErrorContext())
 		}
@@ -547,4 +554,19 @@ func (this *SemChecker) VisitDropCredentialStore(stmt *algebra.DropCredentialSto
 		return nil, errors.NewEnterpriseFeature(strings.ReplaceAll(stmt.Type(), "_", " "), "semantics.visit_drop_credentialstore")
 	}
 	return nil, stmt.MapExpressions(this)
+}
+
+func hasUserDefinedFunction(expr expression.Expression) bool {
+	if expr == nil {
+		return false
+	}
+	if _, ok := expr.(*expression.UserDefinedFunction); ok {
+		return true
+	}
+	for _, child := range expr.Children() {
+		if hasUserDefinedFunction(child) {
+			return true
+		}
+	}
+	return false
 }

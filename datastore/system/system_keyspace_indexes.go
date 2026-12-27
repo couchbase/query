@@ -195,10 +195,19 @@ func splitIndexId(id string) (errors.Error, []string) {
 func (b *indexKeyspace) Fetch(keys []string, keysMap map[string]value.AnnotatedValue,
 	context datastore.QueryContext, subPaths []string, projection []string, useSubDoc bool) (errs errors.Errors) {
 
+	canAccess := fetchAccess(context, b.store, func(context datastore.QueryContext, ds datastore.Datastore, elems ...string) bool {
+		return canRead(context, ds, elems...) && canListIndexes(context, ds, elems...)
+	})
 	for _, key := range keys {
 		err, elems := splitIndexId(key)
 		if err != nil {
 			errs = append(errs, err)
+			continue
+		}
+
+		// the last element is the index
+		if !canAccess(elems[:len(elems)-1]...) {
+			context.Warning(errors.NewSystemFilteredRowsWarning("system:" + b.Name()))
 			continue
 		}
 		if len(elems) == 3 {
@@ -452,6 +461,7 @@ func (pi *indexIndex) Scan(requestId string, span *datastore.Span, distinct bool
 		spanEvaluator, err = compileSpan(span)
 		if err != nil {
 			conn.Error(err)
+			conn.Sender().Close()
 			return
 		}
 	}
@@ -468,6 +478,7 @@ func (pi *indexIndex) Scan2(requestId string, spans datastore.Spans2, reverse, d
 		spanEvaluator, err = compileSpan2(spans)
 		if err != nil {
 			conn.Error(err)
+			conn.Sender().Close()
 			return
 		}
 	}

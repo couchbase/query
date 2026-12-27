@@ -9,6 +9,28 @@
     ]
     },
     {
+        "testcase": "MB-76682",
+        "statements" : "select tostring(-9223372036854775808) as s, tostring(0 + -9223372036854775808) as a, tostring(-9223372036854775807) as m",
+        "results": [
+        {
+            "s": "-9223372036854775808",
+            "a": "-9223372036854775808",
+            "m": "-9223372036854775807"
+        }
+    ]
+    },
+    {
+        "testcase": "MB-76682",
+        "statements" : "select -1 * -9223372036854775808 > 0 as l, -9223372036854775808 * -1 > 0 as r, idiv(-9223372036854775808, -1) > 0 as d",
+        "results": [
+        {
+            "l": true,
+            "r": true,
+            "d": true
+        }
+    ]
+    },
+    {
         "statements" : "select big, little from orders where test_id=\"select_big_int\" and type=\"value\"",
         "results": [
         {

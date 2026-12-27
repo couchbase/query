@@ -194,12 +194,26 @@ func (ai *ausIndex) Drop(requestId string) errors.Error {
 
 func (ai *ausIndex) Scan(requestId string, span *datastore.Span, distinct bool, limit int64, cons datastore.ScanConsistency,
 	vector timestamp.Vector, conn *datastore.IndexConnection) {
-	ai.ScanEntries(requestId, limit, cons, vector, conn)
+	ai.doScanEntries(span, conn)
 }
 
 func (ai *ausIndex) ScanEntries(requestId string, limit int64, cons datastore.ScanConsistency,
 	vector timestamp.Vector, conn *datastore.IndexConnection) {
+	ai.doScanEntries(nil, conn)
+}
+
+func (ai *ausIndex) doScanEntries(span *datastore.Span, conn *datastore.IndexConnection) {
 	defer conn.Sender().Close()
+
+	spanEvaluator, err := compileOptionalSpan(span)
+	if err != nil {
+		conn.Error(err)
+		return
+	}
+	if !spanEvaluator.evaluate(_AUS_DOC_KEY) {
+		return
+	}
+
 	entry := datastore.IndexEntry{PrimaryKey: _AUS_DOC_KEY}
 	sendSystemKey(conn, &entry)
 }
