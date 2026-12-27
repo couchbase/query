@@ -329,5 +329,60 @@
         ]
       }
     ]
+  },
+  {
+    "testcase": "MB-76676 string expression",
+    "statements": "SELECT OBJECT_FIELD({'a':1}, '(SELECT RAW 1 FROM system:dual AS c LIMIT 1)') AS r",
+    "error": "Subqueries are not allowed in a string expression"
+  },
+  {
+    "testcase": "MB-76676 string expression",
+    "statements": "SELECT OBJECT_FIELD({'a':[1,2]}, 'a[(SELECT RAW 1 FROM system:dual AS c LIMIT 1)[0]]') AS r",
+    "error": "Subqueries are not allowed in a string expression"
+  },
+  {
+    "testcase": "MB-76676 string expression",
+    "statements": "SELECT OBJECT_FIELD({'a':1}, 'CURL(\"http://127.0.0.1:1\")') AS r",
+    "error": "Functions that require privileges are not allowed in a string expression"
+  },
+  {
+    "testcase": "MB-76676 string expression",
+    "statements": "SELECT OBJECT_REMOVE_FIELDS({'a':[1,2]}, 'a[(SELECT RAW 1 FROM system:dual AS c LIMIT 1)[0]]') AS r",
+    "error": "Subqueries are not allowed in a string expression"
+  },
+  {
+    "testcase": "MB-76676 string expression",
+    "statements": "SELECT OBJECT_REMOVE_FIELDS({'a':[1,2]}, ['a[(SELECT RAW 1 FROM system:dual AS c LIMIT 1)[0]]']) AS r",
+    "error": "Subqueries are not allowed in a string expression"
+  },
+  {
+    "testcase": "MB-76676 string expression",
+    "statements": "SELECT t.* EXCLUDE 'a[(SELECT RAW 1 FROM system:dual AS c LIMIT 1)[0]]' FROM [{'a':[1,2]}] AS t",
+    "error": "Subqueries are not allowed in a string expression"
+  },
+  {
+    "testcase": "MB-76676 string expression",
+    "statements": "SELECT _timeseries(d, {'ts_data':'p[(SELECT RAW 1 FROM system:dual AS c LIMIT 1)[0]]'}) AS r FROM [{'p':[[1],[2]],'ts_start':1,'ts_end':2,'ts_interval':1}] AS d",
+    "error": "Subqueries are not allowed in a string expression"
+  },
+  {
+    "testcase": "MB-76676 string expression",
+    "statements": "SELECT OBJECT_FIELD({'a':1}, 'SELECT 1') AS r",
+    "results": [{"r": null}]
+  },
+  {
+    "testcase": "MB-76676 string expression",
+    "statements": "SELECT OBJECT_FIELD({'a':'x'}, 'UPPER(a)') AS r",
+    "results": [{"r": "X"}]
+  },
+  {
+    "testcase": "MB-76676 string expression",
+    "statements": "SELECT t.* EXCLUDE 'a[1]' FROM [{'a':[1,2]}] AS t",
+    "results": [{"a": [1]}]
+  },
+  {
+    "testcase": "MB-76676 string expression",
+    "statements": "SELECT t.* EXCLUDE TO_STRING((SELECT RAW 'a')[0]) FROM [{'a':1,'b':2}] AS t",
+    "results": [{"b": 2}]
   }
 ]

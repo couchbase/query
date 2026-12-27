@@ -277,7 +277,7 @@ func (this *Config) validateCycleFields(cycleFieldsArg value.Value, context Cont
 			continue
 		}
 
-		fvr, err := context.Parse(fvV.ToString())
+		fvr, err := parsePath(context, fvV.ToString())
 		if err != nil || fvr == nil {
 			continue
 		}
