@@ -431,6 +431,11 @@ func (this floatValue) Mult(n NumberValue) NumberValue {
 }
 
 func (this floatValue) Neg() NumberValue {
+	// 2^63 is not a valid int64 but -2^63 is: return an integer for any float that is exactly 2^63,
+	// e.g. -POWER(2, 63). The literal -9223372036854775808 is also parsed as the negation of 2^63
+	if this == 0x1p63 {
+		return intValue(math.MinInt64)
+	}
 	return -this
 }
 
