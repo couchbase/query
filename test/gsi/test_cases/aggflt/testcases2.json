@@ -1,0 +1,42 @@
+[
+    {
+        "testcase": "MB-76642, part 5, terms implied by compound index condition",
+        "ignore": "index_id",
+        "ordered": false,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.index_group_aggs IS NOT MISSING END"
+        },
+        "statements": "SELECT COUNT(*) AS n FROM orders AS d WHERE d.test_id = 'aggflt' AND d.c2 = 'X' AND d.c3 > 0",
+        "results": [
+            {
+                "n": 3
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76642, part 6, compound index condition, condition not implied by index condition",
+        "ignore": "index_id",
+        "ordered": false,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'Filter' END"
+        },
+        "statements": "SELECT COUNT(*) AS n FROM orders AS d WHERE d.test_id = 'aggflt' AND d.c2 = 'X' AND d.c3 > 0 AND d.c2 = 'Y'",
+        "results": [
+            {
+                "n": 0
+            }
+        ]
+    }
+]

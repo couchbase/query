@@ -184,6 +184,70 @@
                 "x": 2
             }
         ]
+    },
+    {
+        "testcase": "MB-76605, part 1, LEFT UNNEST with = on the unnest alias",
+        "statements": "SELECT o.id, item FROM [{\"id\": 1, \"items\": [\"pen\", \"ink\"]}, {\"id\": 2, \"items\": []}, {\"id\": 3}, {\"id\": 4, \"items\": \"pen\"}] AS o LEFT UNNEST o.items AS item WHERE item = \"pen\" ORDER BY o.id",
+        "ordered": true,
+        "results": [
+            {
+                "id": 1,
+                "item": "pen"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76605, part 2, LEFT UNNEST with IS NOT MISSING on the unnest alias",
+        "statements": "SELECT o.id, item FROM [{\"id\": 1, \"items\": [\"pen\", \"ink\"]}, {\"id\": 2, \"items\": []}, {\"id\": 3}, {\"id\": 4, \"items\": \"pen\"}] AS o LEFT UNNEST o.items AS item WHERE item IS NOT MISSING ORDER BY o.id, item",
+        "ordered": true,
+        "results": [
+            {
+                "id": 1,
+                "item": "ink"
+            },
+            {
+                "id": 1,
+                "item": "pen"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76605, part 3, COUNT of LEFT UNNEST with = on the unnest alias",
+        "statements": "SELECT COUNT(*) AS n FROM [{\"id\": 1, \"items\": [\"pen\", \"ink\"]}, {\"id\": 2, \"items\": []}, {\"id\": 3}, {\"id\": 4, \"items\": \"pen\"}] AS o LEFT UNNEST o.items AS item WHERE item = \"pen\"",
+        "results": [
+            {
+                "n": 1
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76605, part 4, LEFT UNNEST with IS MISSING on the unnest alias",
+        "statements": "SELECT o.id, item FROM [{\"id\": 1, \"items\": [\"pen\", \"ink\"]}, {\"id\": 2, \"items\": []}, {\"id\": 3}, {\"id\": 4, \"items\": \"pen\"}] AS o LEFT UNNEST o.items AS item WHERE item IS MISSING ORDER BY o.id",
+        "ordered": true,
+        "results": [
+            {
+                "id": 2
+            },
+            {
+                "id": 3
+            },
+            {
+                "id": 4
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76605, part 5, LEFT UNNEST with OR of the unnest alias and the outer row",
+        "statements": "SELECT o.id, item FROM [{\"id\": 1, \"items\": [\"pen\", \"ink\"]}, {\"id\": 2, \"items\": []}, {\"id\": 3}, {\"id\": 4, \"items\": \"pen\"}] AS o LEFT UNNEST o.items AS item WHERE item = \"pen\" OR o.id = 3 ORDER BY o.id",
+        "ordered": true,
+        "results": [
+            {
+                "id": 1,
+                "item": "pen"
+            },
+            {
+                "id": 3
+            }
+        ]
     }
 ]
-
