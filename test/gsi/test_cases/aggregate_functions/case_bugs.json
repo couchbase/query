@@ -613,5 +613,15 @@
     "testcase": "MB-76672",
     "statements": "SELECT RAW ISVECTOR((SELECT RAW MAX(q) FROM [[1,2]] AS q)[0], 2, \"float32\") FROM [1] AS x",
     "results": [ true ]
-  }
+  },
+    {
+        "testcase": "MB-76672",
+        "statements": "SELECT RAW SPARSE_VECTOR_DISTANCE(t.v, [[1], [CASE WHEN SEARCH(t, \"txt:apple\") THEN 1 ELSE 0 END]]) FROM customer AS t",
+        "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+    },
+    {
+        "testcase": "MB-76672",
+        "statements": "SELECT RAW SPARSE_VECTOR_DISTANCE(t.v, (SELECT RAW SEARCH(c, \"txt:apple\") FROM customer AS c WHERE c.x = t.x)) FROM customer AS t",
+        "error": "SEARCH() function is allowed in WHERE/ON clause(s) only."
+    }
 ]

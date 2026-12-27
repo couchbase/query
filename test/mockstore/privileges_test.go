@@ -547,6 +547,23 @@ func TestSubqueryPrivileges(t *testing.T) {
 			t.Errorf("%v: no SELECT privilege on secret: %v", text, privs)
 		}
 	}
+	// snapshot of an external collection
+	for _, text := range []string{
+		"SELECT 1 FROM b.s.ext AS e AT SNAPSHOT CURL('http://localhost')",
+		"SELECT 1 FROM b.s.ext AS e AT TIMESTAMP CURL('http://localhost')",
+	} {
+		stmt, err := n1ql.ParseStatement2(text, "default", "")
+		if err != nil {
+			t.Errorf("%v: unable to parse: %v", text, err)
+			continue
+		}
+		privs, err := stmt.Privileges()
+		if err != nil {
+			t.Errorf("%v: unable to get privileges: %v", text, err)
+		} else if !has(privs, "", auth.PRIV_QUERY_EXTERNAL_ACCESS) {
+			t.Errorf("%v: no privilege for CURL(): %v", text, privs)
+		}
+	}
 	for _, text := range []string{"EXECUTE FUNCTION f()", "EXECUTE FUNCTION f(1, 'a')", "INFER [{'a': 1}]"} {
 		stmt, err := n1ql.ParseStatement2(text, "default", "")
 		if err != nil {

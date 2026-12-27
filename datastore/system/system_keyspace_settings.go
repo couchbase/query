@@ -193,12 +193,26 @@ func (si *settingsIndex) Drop(requestId string) errors.Error {
 
 func (si *settingsIndex) Scan(requestId string, span *datastore.Span, distinct bool, limit int64,
 	cons datastore.ScanConsistency, vector timestamp.Vector, conn *datastore.IndexConnection) {
-	si.ScanEntries(requestId, limit, cons, vector, conn)
+	si.doScanEntries(span, conn)
 }
 
 func (si *settingsIndex) ScanEntries(requestId string, limit int64, cons datastore.ScanConsistency,
 	vector timestamp.Vector, conn *datastore.IndexConnection) {
+	si.doScanEntries(nil, conn)
+}
+
+func (si *settingsIndex) doScanEntries(span *datastore.Span, conn *datastore.IndexConnection) {
 	defer conn.Sender().Close()
+
+	spanEvaluator, err := compileOptionalSpan(span)
+	if err != nil {
+		conn.Error(err)
+		return
+	}
+	if !spanEvaluator.evaluate(_SETTINGS_DOC_KEY) {
+		return
+	}
+
 	entry := datastore.IndexEntry{PrimaryKey: _SETTINGS_DOC_KEY}
 	sendSystemKey(conn, &entry)
 }

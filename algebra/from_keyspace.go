@@ -164,6 +164,17 @@ func (this *KeyspaceTerm) Privileges() (privs *auth.Privileges, err errors.Error
 			}
 			privs.AddAll(kprivs)
 		}
+
+		// not part of Expressions()
+		for _, expr := range []expression.Expression{this.snapshotIdExpr, this.snapshotTsExpr} {
+			if expr != nil {
+				eprivs, err := expressionPrivileges(expr)
+				if err != nil {
+					return nil, err
+				}
+				privs.AddAll(eprivs)
+			}
+		}
 	}
 	return privs, err
 }

@@ -2,7 +2,7 @@
 	{
 	"statements": "select * from system:user_info where id = foo",
         "userArgs": {
-            "userAdminLocal": "userAdminLocalpass"
+            "testAdmin": "testAdminpass"
         },
 	"results": [
 	]
@@ -77,6 +77,58 @@
         "testcase": "MB-76679",
         "userArgs": {"testAdmin": "testAdminpass"},
         "statements": "SELECT META(g).id FROM system:group_info AS g WHERE META(g).id IN [\"other\", \"another\"]",
+        "results": []
+    },
+    {
+        "testcase": "MB-76679",
+        "userArgs": {
+            "testAdmin": "testAdminpass"
+        },
+        "statements": "SELECT META(s).id FROM system:settings AS s WHERE META(s).id IN [\"global_settings\", \"other\"]",
+        "results": [
+            {
+                "id": "global_settings"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76679",
+        "userArgs": {
+            "testAdmin": "testAdminpass"
+        },
+        "statements": "SELECT META(s).id FROM system:settings AS s WHERE META(s).id = \"other\"",
+        "results": []
+    },
+    {
+        "testcase": "MB-76679",
+        "userArgs": {
+            "testAdmin": "testAdminpass"
+        },
+        "statements": "SELECT META(c).id FROM system:catalogs AS c WHERE META(c).id IN [\"other\", \"another\"]",
+        "results": []
+    },
+    {
+        "testcase": "MB-76679",
+        "userArgs": {
+            "testAdmin": "testAdminpass"
+        },
+        "statements": "SELECT META(c).id FROM system:catalogs_info AS c WHERE META(c).id IN [\"other\", \"another\"]",
+        "results": []
+    },
+    {
+        "testcase": "MB-76679",
+        "userArgs": {
+            "testAdmin": "testAdminpass"
+        },
+        "statements": "SELECT META(n).id FROM system:natural_chats AS n WHERE META(n).id IN [\"other\", \"another\"]",
+        "results": []
+    },
+    {
+        "testcase": "MB-76679",
+        "userArgs": {
+            "testAdmin": "testAdminpass"
+        },
+        "statements": "SELECT META(k).id FROM system:natural_knowledge AS k WHERE META(k).id LIKE \"%other%\"",
         "results": []
     }
 ]
