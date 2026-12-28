@@ -564,6 +564,26 @@
       ]
     },
     {
+      "statements":"SELECT SUBSTR(\"abc\", 1, 9223372036854775807) AS s0, SUBSTR1(\"abc\", 2, 9223372036854775807) AS s1, MB_SUBSTR(\"abc\", 1, 9223372036854775807) AS m0, MB_SUBSTR1(\"abc\", 2, 9223372036854775807) AS m1",
+      "results":  [
+            {
+                "s0": "bc",
+                "s1": "bc",
+                "m0": "bc",
+                "m1": "bc"
+            }
+      ]
+    },
+    {
+      "statements":"SELECT SUBSTR(\"abc\", 1, 1e300) AS s0, MB_SUBSTR(\"abc\", 1, 1e300) AS m0",
+      "results":  [
+            {
+                "s0": "bc",
+                "m0": "bc"
+            }
+      ]
+    },
+    {
       "statements":"SELECT CONCAT2('-','a','b',['c','d'],['xyz']) AS c1, CONCAT2('-','a') AS c2, CONCAT2('-',['b']) AS c3",
       "results":  [
             {

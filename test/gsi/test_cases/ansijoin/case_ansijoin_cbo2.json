@@ -95,6 +95,131 @@
         "statements":"SELECT r5.field2 FROM review r1 LEFT OUTER JOIN review r2 ON meta(r1).id = r2.parentKey INNER JOIN review r3 ON meta(r2).id = r3.parentKey AND r3.cityKey = meta(r1).id INNER JOIN review r4 ON meta(r3).id = r4.parentKey INNER JOIN review r5 ON meta(r4).id = r5.parentKey INNER JOIN review r6 ON meta(r5).id = r6.parentKey WHERE r1.parentKey = 'xx' AND r3.field1 = 'yy'",
         "results": [
         ]
+    },
+    {
+        "testcase": "MB-76608, part 1: two fields of one keyspace joined with the same field of the other keyspace",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true,
+                    "cost": true
+                }
+            ],
+            "statement": "SELECT true AS present, p.cost IS NOT MISSING AS cost FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` IN ['NestedLoopJoin', 'HashJoin'] END"
+        },
+        "queryParams": {"use_cbo": true},
+        "statements": "SELECT l.c11, r.c22 FROM shellTest AS l JOIN shellTest AS r ON l.c12 = r.c22 AND r.c21 = l.c12 AND r.type = \"right\" WHERE l.type = \"left\"",
+        "results": [
+        ]
+    },
+    {
+        "testcase": "MB-76608, part 2: second join predicate in WHERE clause",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true,
+                    "cost": true
+                }
+            ],
+            "statement": "SELECT true AS present, p.cost IS NOT MISSING AS cost FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` IN ['NestedLoopJoin', 'HashJoin'] END"
+        },
+        "queryParams": {"use_cbo": true},
+        "statements": "SELECT l.c11, r.c22 FROM shellTest AS l JOIN shellTest AS r ON l.c12 = r.c22 AND r.type = \"right\" WHERE l.type = \"left\" AND r.c21 = l.c12",
+        "results": [
+        ]
+    },
+    {
+        "testcase": "MB-76608, part 3: comma join, keyspaces the other way round",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true,
+                    "cost": true
+                }
+            ],
+            "statement": "SELECT true AS present, p.cost IS NOT MISSING AS cost FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` IN ['NestedLoopJoin', 'HashJoin'] END"
+        },
+        "queryParams": {"use_cbo": true},
+        "statements": "SELECT l.c11, r.c22 FROM shellTest AS r, shellTest AS l WHERE l.c12 = r.c22 AND r.c21 = l.c12 AND r.type = \"right\" AND l.type = \"left\"",
+        "results": [
+        ]
+    },
+    {
+        "testcase": "MB-76608, part 4: inline arrays",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT p.name, s.points FROM [{\"player\": 1, \"points\": 10, \"rounds\": [1, 2]}, {\"player\": 2, \"points\": 20, \"rounds\": [3]}, {\"player\": 3, \"points\": 30, \"rounds\": [4]}] AS s JOIN [{\"id\": 1, \"captain\": 1, \"name\": \"a\"}, {\"id\": 2, \"captain\": 2, \"name\": \"b\"}, {\"id\": 3, \"captain\": 4, \"name\": \"c\"}] AS p ON s.player = p.id AND p.captain = s.player ORDER BY s.points",
+        "results": [
+            {
+                "name": "a",
+                "points": 10
+            },
+            {
+                "name": "b",
+                "points": 20
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76608, part 5: inline arrays, third keyspace joined on another field",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT p.name, t.tag FROM [{\"player\": 1, \"points\": 10, \"rounds\": [1, 2]}, {\"player\": 2, \"points\": 20, \"rounds\": [3]}, {\"player\": 3, \"points\": 30, \"rounds\": [4]}] AS s JOIN [{\"id\": 1, \"captain\": 1, \"name\": \"a\"}, {\"id\": 2, \"captain\": 2, \"name\": \"b\"}, {\"id\": 3, \"captain\": 4, \"name\": \"c\"}] AS p ON s.player = p.id AND p.captain = s.player JOIN [{\"pts\": 10, \"tag\": \"x\"}, {\"pts\": 20, \"tag\": \"y\"}, {\"pts\": 30, \"tag\": \"z\"}] AS t ON t.pts = s.points ORDER BY s.points",
+        "results": [
+            {
+                "name": "a",
+                "tag": "x"
+            },
+            {
+                "name": "b",
+                "tag": "y"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76608, part 6: inline arrays, with UNNEST",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT p.name, r FROM [{\"player\": 1, \"points\": 10, \"rounds\": [1, 2]}, {\"player\": 2, \"points\": 20, \"rounds\": [3]}, {\"player\": 3, \"points\": 30, \"rounds\": [4]}] AS s JOIN [{\"id\": 1, \"captain\": 1, \"name\": \"a\"}, {\"id\": 2, \"captain\": 2, \"name\": \"b\"}, {\"id\": 3, \"captain\": 4, \"name\": \"c\"}] AS p ON s.player = p.id AND p.captain = s.player UNNEST s.rounds AS r ORDER BY s.points, r",
+        "results": [
+            {
+                "name": "a",
+                "r": 1
+            },
+            {
+                "name": "a",
+                "r": 2
+            },
+            {
+                "name": "b",
+                "r": 3
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76608, part 7: inline arrays, with LEFT JOIN",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT p.name, t.tag FROM [{\"player\": 1, \"points\": 10, \"rounds\": [1, 2]}, {\"player\": 2, \"points\": 20, \"rounds\": [3]}, {\"player\": 3, \"points\": 30, \"rounds\": [4]}] AS s JOIN [{\"id\": 1, \"captain\": 1, \"name\": \"a\"}, {\"id\": 2, \"captain\": 2, \"name\": \"b\"}, {\"id\": 3, \"captain\": 4, \"name\": \"c\"}] AS p ON s.player = p.id AND p.captain = s.player LEFT JOIN [{\"pts\": 10, \"tag\": \"x\"}, {\"pts\": 30, \"tag\": \"z\"}] AS t ON t.pts = s.points ORDER BY s.points",
+        "results": [
+            {
+                "name": "a",
+                "tag": "x"
+            },
+            {
+                "name": "b"
+            }
+        ]
     }
 ]
-
