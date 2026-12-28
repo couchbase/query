@@ -41,7 +41,7 @@ func (this *builder) selectScan(keyspace datastore.Keyspace, node *algebra.Keysp
 		this.resetPushDowns()
 		switch keys.(type) {
 		case *expression.ArrayConstruct, *algebra.NamedParameter, *algebra.PositionalParameter:
-			this.maxParallelism = 0
+			// no limit of its own, but keep the one that another term of the FROM clause needs, e.g. for the index order
 		default:
 			this.maxParallelism = 1
 		}

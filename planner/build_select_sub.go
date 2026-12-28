@@ -233,12 +233,14 @@ func (this *builder) VisitSubselect(node *algebra.Subselect) (interface{}, error
 		}
 	}
 
+	// Only pass a modified order on to VisitSelect() when we are done: a subquery in the FROM clause would take it for its own
+	var stmtOrder *algebra.Order
+	orderModified := false
 	if this.order != nil {
-		order := skipFixedOrderTermsAndDedup(this.order, this.filter)
-		if order != this.order {
-			this.order = order
-			this.stmtOrder = order
-			this.setBuilderFlag(BUILDER_ORDER_MODIFIED)
+		stmtOrder = skipFixedOrderTermsAndDedup(this.order, this.filter)
+		if stmtOrder != this.order {
+			this.order = stmtOrder
+			orderModified = true
 		}
 	}
 
@@ -379,6 +381,11 @@ func (this *builder) VisitSubselect(node *algebra.Subselect) (interface{}, error
 		if err != nil {
 			return nil, err
 		}
+	}
+
+	if orderModified {
+		this.stmtOrder = stmtOrder
+		this.setBuilderFlag(BUILDER_ORDER_MODIFIED)
 	}
 
 	return op, nil

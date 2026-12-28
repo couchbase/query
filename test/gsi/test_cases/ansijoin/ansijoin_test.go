@@ -152,6 +152,21 @@ func TestAnsiJoin(t *testing.T) {
 
 	runStmt(qc, "DROP INDEX shellTest.st_cf_ix1")
 
+	// subquery in FROM clause where the optimizer provides the order (with join enumeration)
+	runStmt(qc, "CREATE INDEX ord_so_ix1 ON orders(soa, sox) WHERE test_id = \"subq_order\"")
+	runStmt(qc, "CREATE INDEX ord_so_ix2 ON orders(sor, soy) WHERE test_id = \"subq_order\"")
+	runStmt(qc, "INSERT INTO orders (KEY k, VALUE v) SELECT \"subq_order_l\" || TO_STR(i) AS k, "+
+		"{\"test_id\": \"subq_order\", \"soa\": i, \"sox\": (i * 7) % 1000} AS v FROM ARRAY_RANGE(1, 1000) AS i")
+	runStmt(qc, "INSERT INTO orders (KEY k, VALUE v) SELECT \"subq_order_r\" || TO_STR(i) AS k, "+
+		"{\"test_id\": \"subq_order\", \"sor\": i, \"soy\": (i * 37) % 1009} AS v FROM ARRAY_RANGE(1, 1000) AS i")
+	runStmt(qc, "UPDATE STATISTICS FOR orders(test_id, soa, sox, sor, soy)")
+
+	runMatch("case_ansijoin_subq_order_cbo.json", false, true, qc, t)
+
+	runStmt(qc, "DELETE FROM orders WHERE test_id = \"subq_order\"")
+	runStmt(qc, "DROP INDEX orders.ord_so_ix1")
+	runStmt(qc, "DROP INDEX orders.ord_so_ix2")
+
 	// DELETE optimizer statistics
 	runStmt(qc, "UPDATE STATISTICS FOR purchase DELETE ALL")
 	runStmt(qc, "UPDATE STATISTICS FOR customer DELETE ALL")

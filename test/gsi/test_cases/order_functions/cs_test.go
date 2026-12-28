@@ -33,6 +33,10 @@ func TestOrderFunctions(t *testing.T) {
 	runMatch("case_first.json", false, false, qc, t)
 	runMatch("case_orderby_limit.json", false, true, qc, t)
 	runMatch("case_orderby.json", false, false, qc, t)
+	runMatch("case_orderby_subquery.json", false, true, qc, t)
+	runStmt(qc, "DROP INDEX orders.ix_order_subq IF EXISTS")
+	runStmt(qc, "DROP INDEX orders.ix_order_subq2 IF EXISTS")
+	runStmt(qc, "DELETE FROM orders WHERE test_id = \"order_subq\"")
 
 	rr := runStmt(qc, "delete from orders where test_id IN [\"order_func\",\"order_limit_prune_sort\",\"order_alias\"]")
 	if rr.Err != nil {
