@@ -868,5 +868,136 @@
         "results": [
             17
         ]
+    },
+    {
+        "testcase": "MB-76606, part 1, LEFT JOIN on a right field = CASE that reads both sides",
+        "statements": "SELECT c.id, p.kind FROM [{\"id\": 1, \"main\": 10, \"backup\": 20}, {\"id\": 2, \"main\": 30, \"backup\": 40}] AS c LEFT JOIN [{\"kind\": \"main\", \"code\": 10}, {\"kind\": \"backup\", \"code\": 20}, {\"kind\": \"main\", \"code\": 30}, {\"kind\": \"backup\", \"code\": 40}] AS p ON p.code = CASE WHEN p.kind = \"main\" THEN c.main ELSE c.backup END ORDER BY c.id, p.kind",
+        "ordered": true,
+        "results": [
+            {
+                "id": 1,
+                "kind": "backup"
+            },
+            {
+                "id": 1,
+                "kind": "main"
+            },
+            {
+                "id": 2,
+                "kind": "backup"
+            },
+            {
+                "id": 2,
+                "kind": "main"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76606, part 2, hash LEFT JOIN on a right field = CASE that reads both sides",
+        "statements": "SELECT c.id, p.kind FROM [{\"id\": 1, \"main\": 10, \"backup\": 20}, {\"id\": 2, \"main\": 30, \"backup\": 40}] AS c LEFT JOIN [{\"kind\": \"main\", \"code\": 10}, {\"kind\": \"backup\", \"code\": 20}, {\"kind\": \"main\", \"code\": 30}, {\"kind\": \"backup\", \"code\": 40}] AS p USE HASH(BUILD) ON p.code = CASE WHEN p.kind = \"main\" THEN c.main ELSE c.backup END ORDER BY c.id, p.kind",
+        "ordered": true,
+        "results": [
+            {
+                "id": 1,
+                "kind": "backup"
+            },
+            {
+                "id": 1,
+                "kind": "main"
+            },
+            {
+                "id": 2,
+                "kind": "backup"
+            },
+            {
+                "id": 2,
+                "kind": "main"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76606, part 3, hash LEFT JOIN on CASE that reads both sides = a right field",
+        "statements": "SELECT c.id, p.kind FROM [{\"id\": 1, \"main\": 10, \"backup\": 20}, {\"id\": 2, \"main\": 30, \"backup\": 40}] AS c LEFT JOIN [{\"kind\": \"main\", \"code\": 10}, {\"kind\": \"backup\", \"code\": 20}, {\"kind\": \"main\", \"code\": 30}, {\"kind\": \"backup\", \"code\": 40}] AS p USE HASH(BUILD) ON CASE WHEN p.kind = \"main\" THEN c.main ELSE c.backup END = p.code ORDER BY c.id, p.kind",
+        "ordered": true,
+        "results": [
+            {
+                "id": 1,
+                "kind": "backup"
+            },
+            {
+                "id": 1,
+                "kind": "main"
+            },
+            {
+                "id": 2,
+                "kind": "backup"
+            },
+            {
+                "id": 2,
+                "kind": "main"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76606, part 4, hash LEFT JOIN keeps the other equality term as the key",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'HashJoin' AND v.probe_exprs = ['(`c`.`main`)'] END"
+        },
+        "statements": "SELECT c.id, p.kind, p.code FROM [{\"id\": 1, \"main\": 10, \"backup\": 20}, {\"id\": 2, \"main\": 30, \"backup\": 40}] AS c LEFT JOIN [{\"kind\": \"main\", \"code\": 10}, {\"kind\": \"backup\", \"code\": 20}, {\"kind\": \"main\", \"code\": 30}, {\"kind\": \"backup\", \"code\": 40}] AS p USE HASH(BUILD) ON p.code = c.main AND p.code = CASE WHEN p.kind = \"main\" THEN c.main ELSE c.backup END ORDER BY c.id",
+        "ordered": true,
+        "results": [
+            {
+                "id": 1,
+                "kind": "main",
+                "code": 10
+            },
+            {
+                "id": 2,
+                "kind": "main",
+                "code": 30
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76606, part 5, hash JOIN on a right term = an expression that reads both sides",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'NestedLoopJoin' AND v.`alias` = 'c' END AND NOT ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'HashJoin' AND v.build_exprs = ['`c`'] END"
+        },
+        "statements": "SELECT a, b, c FROM [1, 2] AS a JOIN [1, 2] AS b ON a = b JOIN [1, 2] AS c USE HASH(BUILD) ON c = c + b - a ORDER BY a, b, c",
+        "ordered": true,
+        "results": [
+            {
+                "a": 1,
+                "b": 1,
+                "c": 1
+            },
+            {
+                "a": 1,
+                "b": 1,
+                "c": 2
+            },
+            {
+                "a": 2,
+                "b": 2,
+                "c": 1
+            },
+            {
+                "a": 2,
+                "b": 2,
+                "c": 2
+            }
+        ]
     }
 ]

@@ -1196,17 +1196,26 @@ func (this *builder) buildHashJoinOp(right algebra.SimpleFromTerm, left algebra.
 				continue
 			}
 
-			// make sure only one side of the equality predicate references
-			// alias (which is right-hand-side of the join)
-			firstRef := expression.HasSingleKeyspaceReference(first, alias, this.keyspaceNames)
-			secondRef := expression.HasSingleKeyspaceReference(second, alias, this.keyspaceNames)
+			// make sure one side of the equality predicate references only
+			// alias (which is right-hand-side of the join), and the other side
+			// does not reference alias at all, since it is evaluated without
+			// the right-hand-side document
+			firstRefs, err1 := expression.CountKeySpaces(first, this.keyspaceNames)
+			secondRefs, err2 := expression.CountKeySpaces(second, this.keyspaceNames)
+			if err1 != nil || err2 != nil {
+				continue
+			}
+			_, firstReadsRight := firstRefs[alias]
+			_, secondReadsRight := secondRefs[alias]
+			firstOnlyRight := firstReadsRight && len(firstRefs) == 1
+			secondOnlyRight := secondReadsRight && len(secondRefs) == 1
 
 			found := false
-			if firstRef && !secondRef {
+			if firstOnlyRight && !secondReadsRight {
 				rightExprs = append(rightExprs, first.Copy())
 				leftExprs = append(leftExprs, second.Copy())
 				found = true
-			} else if !firstRef && secondRef {
+			} else if !firstReadsRight && secondOnlyRight {
 				leftExprs = append(leftExprs, first.Copy())
 				rightExprs = append(rightExprs, second.Copy())
 				found = true
