@@ -27,6 +27,8 @@ type Group struct {
 	letting        expression.Bindings    `json:"letting"`
 	having         expression.Expression  `json:"having"`
 	groupAs        string                 `json:"groupAs"`
+	byAs           []string               // GROUP BY aliases (by position in by, "" if none)
+	byAliases      int                    // number of leading letting bindings that are GROUP BY aliases
 	asErrorContext expression.ErrorContext
 }
 
@@ -43,13 +45,18 @@ func NewGroup(by GroupTerms, letting expression.Bindings, having expression.Expr
 	}
 
 	var byAlias expression.Bindings
-	for _, g := range by {
+	for i, g := range by {
 		if g.As() != "" {
 			byAlias = append(byAlias, expression.NewSimpleBinding(g.As(), g.Expression()))
+			if rv.byAs == nil {
+				rv.byAs = make([]string, len(by))
+			}
+			rv.byAs[i] = g.As()
 		}
 	}
 
 	rv.letting = append(byAlias, letting...)
+	rv.byAliases = len(byAlias)
 	return rv
 }
 
@@ -158,6 +165,11 @@ func (this *Group) String() string {
 			}
 
 			s += b.String()
+			// print a GROUP BY alias as such, not as a letting binding, such that the
+			// statement parses back to the same Group (MB-76609)
+			if i < len(this.byAs) && this.byAs[i] != "" {
+				s += " as `" + this.byAs[i] + "`"
+			}
 		}
 	}
 
@@ -165,8 +177,8 @@ func (this *Group) String() string {
 		s += " GROUP AS " + this.groupAs
 	}
 
-	if this.letting != nil {
-		s += " letting " + stringBindings(this.letting)
+	if len(this.letting) > this.byAliases {
+		s += " letting " + stringBindings(this.letting[this.byAliases:])
 	}
 
 	if this.having != nil {
@@ -199,6 +211,14 @@ func (this *Group) Having() expression.Expression {
 
 func (this *Group) GroupAs() string {
 	return this.groupAs
+}
+
+/*
+Whether the letting binding at position pos is for a GROUP BY alias (GROUP BY expr AS alias),
+i.e. its expression is a group key.
+*/
+func (this *Group) IsByAlias(pos int) bool {
+	return pos >= 0 && pos < this.byAliases
 }
 
 func (this *Group) SetAsErrorContext(line int, column int) {
