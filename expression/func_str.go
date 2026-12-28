@@ -969,13 +969,14 @@ func strSubstrApply(inRunes bool, args []value.Value, startPos int) (value.Value
 		if len(args) == 2 {
 			return value.NewValue(util.SubStringRune(str, pos, -1)), nil
 		}
-		length := int(args[2].Actual().(float64))
-		if length < 0 {
+		lf := args[2].Actual().(float64)
+		if lf < 0 {
 			return value.NULL_VALUE, nil
 		}
 
-		if pos+length > l {
-			length = l - pos
+		length := l - pos
+		if lf < float64(length) {
+			length = int(lf)
 		}
 
 		return value.NewValue(util.SubStringRune(str, pos, length)), nil
@@ -985,13 +986,14 @@ func strSubstrApply(inRunes bool, args []value.Value, startPos int) (value.Value
 			return value.NewValue(str[pos:]), nil
 		}
 
-		length := int(args[2].Actual().(float64))
-		if length < 0 {
+		lf := args[2].Actual().(float64)
+		if lf < 0 {
 			return value.NULL_VALUE, nil
 		}
 
-		if pos+length > len(str) {
-			length = len(str) - pos
+		length := l - pos
+		if lf < float64(length) {
+			length = int(lf)
 		}
 		return value.NewValue(str[pos : pos+length]), nil
 	}
