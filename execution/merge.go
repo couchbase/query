@@ -11,6 +11,7 @@ package execution
 import (
 	"encoding/json"
 	"fmt"
+	go_atomic "sync/atomic"
 
 	"github.com/couchbase/query/accounting"
 	"github.com/couchbase/query/errors"
@@ -34,16 +35,21 @@ type Merge struct {
 	children []Operator
 	inputs   []*Channel
 	spilled  bool
+	actions  *int64 // for LIMIT: number of actions, of all of the parallel copies
+	copies   *int64 // number of parallel copies, shared by all of them
 }
 
 func NewMerge(plan *plan.Merge, context *Context, update, delete, insert Operator) *Merge {
 
 	rv := &Merge{
-		plan:   plan,
-		update: update,
-		delete: delete,
-		insert: insert,
+		plan:    plan,
+		update:  update,
+		delete:  delete,
+		insert:  insert,
+		actions: new(int64),
+		copies:  new(int64),
 	}
+	*rv.copies = 1
 
 	var updates, deletes, inserts *value.AnnotatedArray
 
@@ -135,11 +141,14 @@ func (this *Merge) Accept(visitor Visitor) (interface{}, error) {
 
 func (this *Merge) Copy() Operator {
 	rv := &Merge{
-		plan:   this.plan,
-		update: copyOperator(this.update),
-		delete: copyOperator(this.delete),
-		insert: copyOperator(this.insert),
+		plan:    this.plan,
+		update:  copyOperator(this.update),
+		delete:  copyOperator(this.delete),
+		insert:  copyOperator(this.insert),
+		actions: this.actions,
+		copies:  this.copies,
 	}
+	go_atomic.AddInt64(this.copies, 1)
 	if this.updates != nil {
 		rv.updates = this.updates.Copy()
 	}
@@ -159,6 +168,18 @@ func (this *Merge) PlanOp() plan.Operator {
 
 func (this *Merge) Children() []Operator {
 	return this.children
+}
+
+// The actions run at the same time and all send to the output of the merge. If the next operator were run inline by its producers,
+// the first action to end would close it, and that would stop the actions that are still running.
+func (this *Merge) IsParallel() bool {
+	n := 0
+	for _, action := range []Operator{this.update, this.delete, this.insert} {
+		if action != nil {
+			n++
+		}
+	}
+	return n > 1
 }
 
 func (this *Merge) RunOnce(context *Context, parent value.Value) {
@@ -225,6 +246,9 @@ func (this *Merge) RunOnce(context *Context, parent value.Value) {
 			this.children = append(this.children, insert)
 			this.inputs = append(this.inputs, insertInput)
 			insert.SetStop(newActionStopNotifier(this))
+			if si, ok := insert.(*SendInsert); ok {
+				si.merge = true
+			}
 		}
 
 		for _, child := range this.children {
@@ -258,22 +282,11 @@ func (this *Merge) RunOnce(context *Context, parent value.Value) {
 			}
 			// if LIMIT is specified, and we've accumulated enough documents for
 			// MERGE actions, no need to get additional input
-			if ok && hasLimit && !legacy {
-				updDone := true
-				if update != nil && this.updates != nil {
-					updDone = int64(this.updates.Length()) >= limit
+			if ok && hasLimit && go_atomic.LoadInt64(this.actions) >= limit {
+				if go_atomic.LoadInt64(this.copies) > 1 {
+					ok = this.discardInput(context)
 				}
-				delDone := true
-				if delete != nil && this.deletes != nil {
-					delDone = int64(this.deletes.Length()) >= limit
-				}
-				insDone := true
-				if insert != nil && this.inserts != nil {
-					insDone = int64(this.inserts.Length()) >= limit
-				}
-				if updDone && delDone && insDone {
-					break
-				}
+				break
 			}
 		}
 
@@ -327,6 +340,26 @@ func (this *Merge) RunOnce(context *Context, parent value.Value) {
 		// Wait for all children
 		this.childrenWaitNoStop(this.children...)
 	})
+}
+
+// The parallel copies read the same input. Read it to the end: a copy that takes the last item and leaves does not wake up the
+// copies that are still waiting for one.
+func (this *Merge) discardInput(context *Context) bool {
+	for {
+		item, ok := this.getItem()
+		if !ok || item == nil {
+			return ok
+		}
+		if context.UseRequestQuota() {
+			context.ReleaseValueSize(item.Size())
+		}
+		item.Recycle()
+	}
+}
+
+// The LIMIT is for all of the actions together. Counts the action if it is within the limit.
+func (this *Merge) withinLimit(limit int64) bool {
+	return limit < 0 || go_atomic.AddInt64(this.actions, 1) <= limit
 }
 
 func (this *Merge) processKeyMatch(item value.AnnotatedValue,
@@ -433,9 +466,11 @@ func (this *Merge) processAction(item value.AnnotatedValue, context *Context,
 					}
 				}
 				this.matched[key] = true
-				if legacy {
+				if !this.withinLimit(limit) {
+					// nothing to do
+				} else if legacy {
 					ok = this.sendItemOp(update.Input(), item1)
-				} else if limit < 0 || int64(this.updates.Length()) < limit {
+				} else {
 					// add to items to be updated, actual update happens later
 
 					this.updates.Append(item1)
@@ -524,9 +559,11 @@ func (this *Merge) processAction(item value.AnnotatedValue, context *Context,
 							item.Recycle()
 						}
 						this.matched[key] = false
-						if legacy {
+						if !this.withinLimit(limit) {
+							// nothing to do
+						} else if legacy {
 							ok = this.sendItemOp(delete.Input(), item1)
-						} else if limit < 0 || int64(this.deletes.Length()) < limit {
+						} else {
 							// add to items to be deleted, actual delete happens later
 							this.deletes.Append(item1)
 						}
@@ -591,9 +628,11 @@ func (this *Merge) processAction(item value.AnnotatedValue, context *Context,
 					return false
 				}
 				this.inserted[key] = true
-				if legacy {
+				if !this.withinLimit(limit) {
+					// nothing to do
+				} else if legacy {
 					ok = this.sendItemOp(insert.Input(), item)
-				} else if limit < 0 || int64(this.inserts.Length()) < limit {
+				} else {
 					// add item to be inserted, actual insert happens later
 					this.inserts.Append(item)
 				}
@@ -652,10 +691,10 @@ func (this *Merge) accrueTimes(o Operator) {
 	}
 	copy, _ := o.(*Merge)
 	if this.update != nil {
-		this.insert.accrueTimes(copy.insert)
+		this.update.accrueTimes(copy.update)
 	}
 	if this.delete != nil {
-		this.update.accrueTimes(copy.update)
+		this.delete.accrueTimes(copy.delete)
 	}
 	if this.insert != nil {
 		this.insert.accrueTimes(copy.insert)
@@ -699,6 +738,7 @@ func (this *Merge) reopen(context *Context) bool {
 		rv = this.insert.reopen(context)
 	}
 	this.spilled = false
+	go_atomic.StoreInt64(this.actions, 0)
 	return rv
 }
 

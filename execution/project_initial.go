@@ -88,7 +88,9 @@ func (this *InitialProject) processItem(item value.AnnotatedValue, context *Cont
 
 	if result.Star() && result.Self() {
 		// Unprefixed star
-		if item.Type() == value.OBJECT {
+		if item.Type() == value.OBJECT && this.keepRow(item) {
+			return this.processTerms(item, context)
+		} else if item.Type() == value.OBJECT {
 			item.SetSelf(true)
 			// remove WITH bindings
 			if sv, ok := item.GetValue().(*value.ScopeValue); ok {
@@ -100,12 +102,7 @@ func (this *InitialProject) processItem(item value.AnnotatedValue, context *Cont
 					item.UnsetField(k)
 				}
 			}
-			exclusions, err := this.getExclusions(true, item, context)
-			if err != nil {
-				context.Error(errors.NewEvaluationError(err, "projection"))
-				return false
-			}
-			return this.excludeAndSend(exclusions, item, context)
+			return this.sendItem(item)
 		} else {
 			pv := value.EMPTY_ANNOTATED_OBJECT
 			if context.UseRequestQuota() {
@@ -178,6 +175,23 @@ func (this *InitialProject) afterItems(context *Context) {
 	this.exclusions = nil
 }
 
+// Whether an unprefixed star must not change the row to get the result. EXCLUDE may remove something from a document that is
+// shared, and ORDER BY may use what is not in the result: excluded fields, the LET variables, and what is in the parent: the
+// WITH variables and the outer row of a subquery.
+func (this *InitialProject) keepRow(item value.AnnotatedValue) bool {
+	if len(this.plan.Projection().Exclude()) > 0 {
+		return true
+	}
+	if this.plan.DiscardOriginal() {
+		return false
+	}
+	if len(this.plan.BindingNames()) > 0 {
+		return true
+	}
+	sv, ok := item.GetValue().(*value.ScopeValue)
+	return ok && sv.Parent() != nil
+}
+
 func (this *InitialProject) processTerms(item value.AnnotatedValue, context *Context) bool {
 	n := len(this.plan.Terms())
 	sv := value.NewScopeValue(make(map[string]interface{}, n), item)
@@ -192,13 +206,24 @@ func (this *InitialProject) processTerms(item value.AnnotatedValue, context *Con
 	if doOrder {
 		order = _PROJECTION_ORDER_POOL.Get()
 	}
-	exclusions, err := this.getExclusions(false, item, context)
+
+	bindingNames := this.plan.BindingNames()
+
+	// If the only term is an unprefixed star the keyspace alias is optional in the exclusions. The LET variables are not in the
+	// result, so they don't count when checking if there is only one alias.
+	row := item
+	onlyStar := n == 1 && this.plan.Terms()[0].Result().Star() && this.plan.Terms()[0].Result().Self()
+	if onlyStar && len(bindingNames) > 0 && this.exclusions == nil {
+		row = item.Copy().(value.AnnotatedValue)
+		for k, _ := range bindingNames {
+			row.UnsetField(k)
+		}
+	}
+	exclusions, err := this.getExclusions(onlyStar, row, context)
 	if err != nil {
 		context.Error(errors.NewEvaluationError(err, "projection"))
 		return false
 	}
-
-	bindingNames := this.plan.BindingNames()
 
 	for _, term := range this.plan.Terms() {
 		alias := term.Result().Alias()
@@ -274,34 +299,12 @@ func (this *InitialProject) processTerms(item value.AnnotatedValue, context *Con
 				}
 			}
 
-			// check if we must copy to support the EXCLUDE clause; check if term is referenced in an exclusion (first element)
-			// as each item may have a different schema, always check
-			if len(exclusions) > 0 {
-				if sa, ok := starval.Actual().(map[string]interface{}); ok {
-					found := false
-				excl:
-					for i := range exclusions {
-						if exclusions[i][0][0] == 'i' {
-							exclKey := strings.ToLower(exclusions[i][0][1:])
-							for k, _ := range sa {
-								if strings.ToLower(k) == exclKey {
-									found = true
-									break excl
-								}
-							}
-						} else if _, ok := sa[exclusions[i][0][1:]]; ok {
-							found = true
-							break excl
-						}
-					}
-					if found {
-						starval = starval.CopyForUpdate()
-					}
-				}
-			}
-
 			// Latest star overwrites previous star
 			if sa, ok := starval.Actual().(map[string]interface{}); ok {
+				// copy what the EXCLUDE clause changes; as each item may have a different schema, always check
+				if len(exclusions) > 0 {
+					sa = expression.CopyForDelete(sa, exclusions).(map[string]interface{})
+				}
 				if doOrder {
 					for k, v := range sa {
 						order[k] = nextOrder

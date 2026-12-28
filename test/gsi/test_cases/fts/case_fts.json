@@ -9,5 +9,19 @@
       }
 
     ]
-  }
+  },
+    {
+        "testcase": "MB-76692, path with the name of the alias of SEARCH_SCORE()",
+        "statements": "SELECT RAW s.id FROM (SELECT SEARCH_SCORE(p) AS unitPrice, META(p).id FROM product AS p WHERE SEARCH(p, \"briefcase\") ORDER BY p.unitPrice LIMIT 1) AS s",
+        "results": [
+            "product1_n1qlfts"
+        ]
+    },
+    {
+        "testcase": "MB-76692, path with the name of the alias of SEARCH_SCORE() DESC",
+        "statements": "SELECT RAW s.id FROM (SELECT SEARCH_SCORE(p) AS unitPrice, META(p).id FROM product AS p WHERE SEARCH(p, \"briefcase\") ORDER BY p.unitPrice DESC LIMIT 1) AS s",
+        "results": [
+            "product0_n1qlfts"
+        ]
+    }
 ]

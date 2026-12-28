@@ -36,6 +36,12 @@ func (this *builder) VisitSelect(stmt *algebra.Select) (interface{}, error) {
 	prevInclWith := stmt.IncludeWith()
 	prevAliases := this.aliases
 	prevSetOpDistinct := this.setOpDistinct
+	prevMaxParallelism := this.maxParallelism
+
+	// Whether the plan already provides the order only applies to the Select that it is for, not to the one that this is
+	// a subquery (FROM clause) of, or the other way around
+	prevOrderFlags := this.builderFlags & (BUILDER_PLAN_HAS_ORDER | BUILDER_HAS_EARLY_ORDER)
+	this.unsetBuilderFlag(BUILDER_PLAN_HAS_ORDER | BUILDER_HAS_EARLY_ORDER)
 
 	defer func() {
 		this.node = prevNode
@@ -50,6 +56,10 @@ func (this *builder) VisitSelect(stmt *algebra.Select) (interface{}, error) {
 		stmt.SetIncludeWith(prevInclWith)
 		this.aliases = prevAliases
 		this.setOpDistinct = prevSetOpDistinct
+		// set operators reset it: a subquery (FROM clause) must not affect the order of the Select that it is in
+		this.maxParallelism = prevMaxParallelism
+		this.unsetBuilderFlag(BUILDER_PLAN_HAS_ORDER | BUILDER_HAS_EARLY_ORDER)
+		this.setBuilderFlag(prevOrderFlags)
 	}()
 
 	// Since this is the root Select being planned - disinclude its With expressions from cover transformation
@@ -201,7 +211,12 @@ func (this *builder) VisitSelect(stmt *algebra.Select) (interface{}, error) {
 			}
 		}
 		offsetHandled = offset != nil
-		order := plan.NewOrder(stmtOrder, this.partialSortTermCount, offset, limit, cost, cardinality, size, frCost, true, true)
+		partialSortTermCount := this.partialSortTermCount
+		if this.order == nil {
+			// the index order was not kept, e.g. by a join: the input is not sorted on any of the terms
+			partialSortTermCount = 0
+		}
+		order := plan.NewOrder(stmtOrder, partialSortTermCount, offset, limit, cost, cardinality, size, frCost, true, true)
 		children = append(children, order)
 		lastOp = order
 

@@ -28,12 +28,17 @@ func TestOrderFunctions(t *testing.T) {
 	runStmt(qc, "CREATE PRIMARY INDEX ON orders")
 	runStmt(qc, "CREATE INDEX order_cust ON orders(custId)")
 	runStmt(qc, "CREATE INDEX order_cust_shipped ON orders(custId,`shipped-on`,orderId,test_id)")
+	runStmt(qc, "CREATE INDEX order_alias ON orders(b) WHERE test_id = \"order_alias\"")
 
 	runMatch("case_first.json", false, false, qc, t)
 	runMatch("case_orderby_limit.json", false, true, qc, t)
 	runMatch("case_orderby.json", false, false, qc, t)
+	runMatch("case_orderby_subquery.json", false, true, qc, t)
+	runStmt(qc, "DROP INDEX orders.ix_order_subq IF EXISTS")
+	runStmt(qc, "DROP INDEX orders.ix_order_subq2 IF EXISTS")
+	runStmt(qc, "DELETE FROM orders WHERE test_id = \"order_subq\"")
 
-	rr := runStmt(qc, "delete from orders where test_id IN [\"order_func\",\"order_limit_prune_sort\"]")
+	rr := runStmt(qc, "delete from orders where test_id IN [\"order_func\",\"order_limit_prune_sort\",\"order_alias\"]")
 	if rr.Err != nil {
 		t.Errorf("did not expect err %s", rr.Err.Error())
 	}
@@ -41,4 +46,5 @@ func TestOrderFunctions(t *testing.T) {
 	runStmt(qc, "DROP PRIMARY INDEX ON order")
 	runStmt(qc, "DROP INDEX orders.order_cust")
 	runStmt(qc, "DROP INDEX orders.order_cust_shipped")
+	runStmt(qc, "DROP INDEX orders.order_alias")
 }

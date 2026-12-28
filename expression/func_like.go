@@ -9,7 +9,6 @@
 package expression
 
 import (
-	"math"
 	"regexp"
 
 	"github.com/couchbase/query/value"
@@ -158,14 +157,10 @@ func (this *LikeStop) Evaluate(item value.Value, context Context) (value.Value, 
 		return value.NewValue(prefix + "\x00"), nil
 	}
 
-	last := len(prefix) - 1
-	if last >= 0 && prefix[last] < math.MaxUint8 {
-		bytes := []byte(prefix)
-		bytes[last]++
-		return value.NewValue(string(bytes)), nil
-	} else {
-		return value.EMPTY_ARRAY_VALUE, nil
+	if end, ok := LikePrefixEnd(prefix); ok {
+		return value.NewValue(end), nil
 	}
+	return value.EMPTY_ARRAY_VALUE, nil
 }
 
 /*
@@ -362,14 +357,10 @@ func (this *RegexpStop) Evaluate(item value.Value, context Context) (value.Value
 		return value.NewValue(prefix + "\x00"), nil
 	}
 
-	last := len(prefix) - 1
-	if last >= 0 && prefix[last] < math.MaxUint8 {
-		bytes := []byte(prefix)
-		bytes[last]++
-		return value.NewValue(string(bytes)), nil
-	} else {
-		return value.EMPTY_ARRAY_VALUE, nil
+	if end, ok := LikePrefixEnd(prefix); ok {
+		return value.NewValue(end), nil
 	}
+	return value.EMPTY_ARRAY_VALUE, nil
 }
 
 /*

@@ -1273,5 +1273,168 @@
         "results": [
             1
         ]
+    },
+    {
+        "testcase": "MB-76685, LIKE, 4-byte character",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix18' AND v.spans[0].exact END"
+        },
+        "statements": "SELECT RAW META(t).id FROM orders AS t USE INDEX (iorix18) WHERE t.test_id = \"likeutf\" AND t.b LIKE \"🌿%\" ORDER BY META(t).id",
+        "results": [
+            "lnu1"
+        ]
+    },
+    {
+        "testcase": "MB-76685, COUNT with LIKE, last byte BF",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix18' END"
+        },
+        "statements": "SELECT RAW COUNT(*) FROM orders AS t USE INDEX (iorix18) WHERE t.test_id = \"likeutf\" AND t.b LIKE \"¿%\"",
+        "results": [
+            1
+        ]
+    },
+    {
+        "testcase": "MB-76685, MAX with LIKE, last byte BF",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix18' END"
+        },
+        "statements": "SELECT RAW MAX(t.b) FROM orders AS t USE INDEX (iorix18) WHERE t.test_id = \"likeutf\" AND t.b LIKE \"¿%\"",
+        "results": [
+            "¿Qué?"
+        ]
+    },
+    {
+        "testcase": "MB-76685, COUNT with LIKE, last byte 7F",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix18' END"
+        },
+        "statements": "SELECT RAW COUNT(*) FROM orders AS t USE INDEX (iorix18) WHERE t.test_id = \"likeutf\" AND t.b LIKE \"a\u007f%\"",
+        "results": [
+            1
+        ]
+    },
+    {
+        "testcase": "MB-76685, NOT LIKE, 2-byte character",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix18' END"
+        },
+        "statements": "SELECT RAW META(t).id FROM orders AS t USE INDEX (iorix18) WHERE t.test_id = \"likeutf\" AND t.b NOT LIKE \"¿%\" ORDER BY META(t).id",
+        "results": [
+            "lnu1",
+            "lnu3",
+            "lnu4",
+            "lnu5",
+            "lnu6"
+        ]
+    },
+    {
+        "testcase": "MB-76685, COUNT with NOT LIKE, 4-byte character",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix18' END"
+        },
+        "statements": "SELECT RAW COUNT(*) FROM orders AS t USE INDEX (iorix18) WHERE t.test_id = \"likeutf\" AND t.b NOT LIKE \"🌿%\"",
+        "results": [
+            5
+        ]
+    },
+    {
+        "testcase": "MB-76685, REGEXP_LIKE",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix18' END"
+        },
+        "statements": "SELECT RAW META(t).id FROM orders AS t USE INDEX (iorix18) WHERE t.test_id = \"likeutf\" AND REGEXP_LIKE(t.b, \"🌿.*\") ORDER BY META(t).id",
+        "results": [
+            "lnu1"
+        ]
+    },
+    {
+        "testcase": "MB-76685, LIKE with a named parameter",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix18' END"
+        },
+        "namedArgs": {
+            "p": "🌿%"
+        },
+        "statements": "SELECT RAW META(t).id FROM orders AS t USE INDEX (iorix18) WHERE t.test_id = \"likeutf\" AND t.b LIKE $p ORDER BY META(t).id",
+        "results": [
+            "lnu1"
+        ]
+    },
+    {
+        "testcase": "MB-76685, REGEXP_LIKE with a named parameter",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan`.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iorix18' END"
+        },
+        "namedArgs": {
+            "p": "🌿.*"
+        },
+        "statements": "SELECT RAW META(t).id FROM orders AS t USE INDEX (iorix18) WHERE t.test_id = \"likeutf\" AND REGEXP_LIKE(t.b, $p) ORDER BY META(t).id",
+        "results": [
+            "lnu1"
+        ]
     }
 ]

@@ -300,12 +300,14 @@ func (this *builder) VisitSubselect(node *algebra.Subselect) (interface{}, error
 		}
 	}
 
+	// Only pass a modified order on to VisitSelect() when we are done: a subquery in the FROM clause would take it for its own
+	var stmtOrder *algebra.Order
+	orderModified := false
 	if this.order != nil {
-		order := skipFixedOrderTermsAndDedup(this.order, this.filter)
-		if order != this.order {
-			this.order = order
-			this.stmtOrder = order
-			this.setBuilderFlag(BUILDER_ORDER_MODIFIED)
+		stmtOrder = skipFixedOrderTermsAndDedup(this.order, this.filter)
+		if stmtOrder != this.order {
+			this.order = stmtOrder
+			orderModified = true
 		}
 	}
 
@@ -327,6 +329,9 @@ func (this *builder) VisitSubselect(node *algebra.Subselect) (interface{}, error
 
 	this.children = make([]plan.Operator, 0, 16)    // top-level children, executed sequentially
 	this.subChildren = make([]plan.Operator, 0, 16) // sub-children, executed across data-parallel streams
+
+	// all of the ORDER BY terms are fixed (window aggregates only reset the order)
+	orderFixed := this.order == nil && this.hasBuilderFlag(BUILDER_HAS_ORDER) && len(windowAggs) == 0
 
 	// If SELECT DISTINCT, avoid pushing LIMIT down to index scan.
 	projection := node.Projection()
@@ -397,8 +402,11 @@ func (this *builder) VisitSubselect(node *algebra.Subselect) (interface{}, error
 				}
 			}
 		}
+		// The original is only for a subsequent ORDER BY: there is none if the index provides the order of all of the terms,
+		// or if all of them are fixed
+		discardOriginal := !this.delayProjection || orderFixed || (this.order != nil && this.partialSortTermCount == 0)
 		this.addSubChildren(plan.NewInitialProject(projection, cost, cardinality, size, frCost, !this.subquery, bindings,
-			!this.delayProjection))
+			discardOriginal))
 
 		// Initial DISTINCT (parallel)
 		if projection.Distinct() || this.setOpDistinct {
@@ -439,6 +447,11 @@ func (this *builder) VisitSubselect(node *algebra.Subselect) (interface{}, error
 		if err != nil {
 			return nil, err
 		}
+	}
+
+	if orderModified {
+		this.stmtOrder = stmtOrder
+		this.setBuilderFlag(BUILDER_ORDER_MODIFIED)
 	}
 
 	return op, nil

@@ -9,10 +9,11 @@
 package ttl
 
 import (
-	//	"fmt"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/couchbase/query/test/gsi"
 )
@@ -38,6 +39,44 @@ func TestWindow(t *testing.T) {
 	runMatch("merge_test.json", true, false, qc, t)    // prepared, no-explain
 	runMatch("preserve_ttl.json", false, false, qc, t) // non-prepared, no-explain
 	runMatch("preserve_ttl.json", true, false, qc, t)  // prepared, no-explain
+
+	testPreparedExpiration(qc, t)
+}
+
+// MB-76666: a relative expiration in a constant is relative to each execution of a prepared statement, not to the first one
+func testPreparedExpiration(qc *gsi.MockServer, t *testing.T) {
+	run := func(stmt string) []interface{} {
+		r := runStmt(qc, stmt)
+		if r.Err != nil {
+			t.Fatalf("%s: %v", stmt, r.Err)
+		}
+		return r.Results
+	}
+
+	cleanup := func() {
+		runStmt(qc, "DELETE FROM orders USE KEYS ['ttlk41', 'ttlk42']")
+		runStmt(qc, "DELETE FROM system:prepareds WHERE name LIKE 'ttl_exp_%'")
+	}
+	defer cleanup()
+
+	for _, op := range []string{"INSERT", "UPSERT"} {
+		cleanup()
+		name := "ttl_exp_" + strings.ToLower(op)
+		run(fmt.Sprintf("PREPARE %s FROM %s INTO orders (KEY k, VALUE {'a': 1}, OPTIONS opt) "+
+			"SELECT $k AS k, {'expiration': 1000} AS opt", name, op))
+		run(fmt.Sprintf("EXECUTE %s USING {'k': 'ttlk41'}", name))
+		time.Sleep(2 * time.Second)
+		run(fmt.Sprintf("EXECUTE %s USING {'k': 'ttlk42'}", name))
+
+		res := run("SELECT RAW META(b).expiration - META(a).expiration " +
+			"FROM orders AS a USE KEYS 'ttlk41' JOIN orders AS b ON KEYS 'ttlk42'")
+		if len(res) != 1 {
+			t.Fatalf("%s: expected both documents, got %v", op, res)
+		}
+		if diff, ok := res[0].(float64); !ok || diff < 2 || diff > 60 {
+			t.Errorf("%s: expiration of the second execution is %v seconds after the first, expected about 2", op, res[0])
+		}
+	}
 }
 
 func runStmt(mockServer *gsi.MockServer, q string) *gsi.RunResult {
