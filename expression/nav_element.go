@@ -9,6 +9,7 @@
 package expression
 
 import (
+	"fmt"
 	"math"
 	"math/rand"
 
@@ -99,6 +100,28 @@ func (this *Element) Set(item, val value.Value, context Context) bool {
 	}
 
 	return false
+}
+
+/*
+Returns an error if Set() would need an array that is too large to be stored in a document.
+*/
+func (this *Element) CheckIndex(item value.Value, context Context) error {
+	second, err := this.Second().Evaluate(item, context)
+	if err != nil || second.Type() != value.NUMBER {
+		return nil // nothing to set
+	}
+	index, ok := second.Actual().(float64)
+	if !ok || index != math.Trunc(index) || !value.IsArrayIndexTooLarge(index, 0) {
+		return nil // Set() ignores an index that is not an integer
+	}
+	first, err := this.First().Evaluate(item, context)
+	if err != nil || first.Type() != value.ARRAY {
+		return nil
+	}
+	if act, ok := first.Actual().([]interface{}); ok && value.IsArrayIndexTooLarge(index, len(act)) {
+		return fmt.Errorf("Array index %s is too large.", second.String())
+	}
+	return nil
 }
 
 /*

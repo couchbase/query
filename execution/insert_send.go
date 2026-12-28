@@ -34,12 +34,14 @@ type SendInsert struct {
 	limit       int64
 	skipNewKeys bool
 	batchSize   int
+	merge       bool // INSERT action of MERGE: RETURNING can also use the source
 }
 
 func NewSendInsert(plan *plan.SendInsert, context *Context) *SendInsert {
 	rv := _SENDINSERT_OP_POOL.Get().(*SendInsert)
 	rv.plan = plan
 	rv.limit = -1
+	rv.merge = false
 	newBase(&rv.base, context)
 	rv.execPhase = INSERT
 	rv.output = rv
@@ -56,6 +58,7 @@ func (this *SendInsert) Copy() Operator {
 	rv.plan = this.plan
 	rv.limit = this.limit
 	rv.skipNewKeys = this.skipNewKeys
+	rv.merge = this.merge
 	this.base.copy(&rv.base)
 	return rv
 }
@@ -140,6 +143,12 @@ func (this *SendInsert) flushBatch(context *Context) bool {
 	var ok bool
 	i := 0
 
+	// the source row of each document, for RETURNING; MERGE doesn't insert a key twice
+	var sources map[string]value.AnnotatedValue
+	if this.merge && !fastDiscard {
+		sources = make(map[string]value.AnnotatedValue, len(this.batch))
+	}
+
 	for _, av := range this.batch {
 		dpairs = dpairs[0 : i+1]
 		dpair := &dpairs[i]
@@ -214,6 +223,9 @@ func (this *SendInsert) flushBatch(context *Context) bool {
 		dpair.Options = adjustExpiration(options, true)
 		expiration, _ := getExpiration(dpair.Options)
 		dpair.Value = this.setDocumentKey(dpair.Name, value.NewAnnotatedValue(val), expiration, context)
+		if sources != nil {
+			sources[dpair.Name] = av
+		}
 		i++
 	}
 
@@ -258,6 +270,14 @@ func (this *SendInsert) flushBatch(context *Context) bool {
 			dv := value.NewAnnotatedValue(dp.Value)
 			av := value.NewAnnotatedValue(make(map[string]interface{}, 1))
 			av.ShareAnnotations(dv)
+			if source, ok := sources[dp.Name]; ok {
+				for name, field := range source.Fields() {
+					if v, ok := field.(value.Value); ok {
+						v.Track()
+					}
+					av.SetField(name, field)
+				}
+			}
 			av.SetField(this.plan.Alias(), dv)
 
 			if context.UseRequestQuota() {
