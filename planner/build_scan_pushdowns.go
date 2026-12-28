@@ -697,6 +697,18 @@ func (this *builder) canPushDownProjectionDistinct(entry *indexEntry, projection
 	return true
 }
 
+// The expression projected under the alias an ORDER BY term is, if it is one. Only a name by itself can be
+// a projection alias: Alias() of a path is its last name, but ORDER BY d.a is not ORDER BY the alias a.
+func projectionAliasExpr(expr expression.Expression, hashProj map[string]expression.Expression) (
+	expression.Expression, bool) {
+
+	if ident, ok := expr.(*expression.Identifier); ok {
+		projexpr, projalias := hashProj[ident.Alias()]
+		return projexpr, projalias
+	}
+	return nil, false
+}
+
 func (this *builder) entryUseIndexOrder(entry *indexEntry) (bool, plan.IndexKeyOrders, int) {
 	return this.useIndexOrder(entry, entry.idxKeys, nil, entry.pushDownProperty)
 }
@@ -796,7 +808,7 @@ outer:
 		}
 
 		orderExpr := orderTerm.Expression()
-		if projexpr, projalias := hashProj[orderExpr.Alias()]; projalias && projexpr != nil {
+		if projexpr, projalias := projectionAliasExpr(orderExpr, hashProj); projalias && projexpr != nil {
 			orderExpr = projexpr
 		}
 

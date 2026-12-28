@@ -11,6 +11,7 @@ package plannerbase
 import (
 	"slices"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/couchbase/query/algebra"
 	"github.com/couchbase/query/expression"
@@ -481,6 +482,64 @@ func hasLike(expr expression.Expression) bool {
 		return true
 	}
 	return slices.ContainsFunc(expr.Children(), hasLike)
+}
+
+// the first string constant in the expression that is not valid UTF-8, if any
+func invalidUTF8(expr expression.Expression) expression.Expression {
+	if v := expr.Value(); v != nil && v.Type() == value.STRING && !utf8.ValidString(v.ToString()) {
+		return expr
+	}
+	for _, child := range expr.Children() {
+		if c := invalidUTF8(child); c != nil {
+			return c
+		}
+	}
+	return nil
+}
+
+// MB-76685: the range a LIKE with a literal prefix is rewritten to must be TRUE for the same
+// strings as the LIKE, whatever the last character of the prefix is.
+func TestDNFLikeNonASCII(t *testing.T) {
+	last := "\U0010ffff"
+	prefixes := []string{"a", "a\x7f", "\u00bf", "\u00ff", "\ud7ff", "\u4ebf", "\U0001f33f", "a" + last, last}
+	var strs []string
+	for _, p := range append(prefixes, "\u0080", "\u00c0", "\u0100", "\ue000", "\ufffd", "\U0001f340", "b") {
+		strs = append(strs, p, p+"x", p+last)
+	}
+
+	for _, p := range prefixes {
+		like := func() expression.Expression {
+			return expression.NewLike(field("b"), expression.NewConstant(p+"%"), expression.DEFAULT_ESCAPE_EXPR)
+		}
+		for _, expr := range []expression.Expression{like(), expression.NewNot(like())} {
+			mapped, err := NewDNF(expr.Copy(), true, true).Map(expr.Copy())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p != last && hasLike(mapped) {
+				t.Errorf("%s: not rewritten: %s", expr, mapped)
+			}
+
+			// an invalid one compares correctly here, but not once it has been written as JSON
+			if c := invalidUTF8(mapped); c != nil {
+				t.Errorf("%s: bound is not valid UTF-8: %q", expr, c.Value().ToString())
+			}
+			for _, s := range strs {
+				item := value.NewValue(map[string]any{"t": map[string]any{"b": s}})
+				want, err := expr.Evaluate(item, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := mapped.Evaluate(item, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got.Truth() != want.Truth() {
+					t.Errorf("%s: %s on %q: got %v, want %v", expr, mapped, s, got, want)
+				}
+			}
+		}
+	}
 }
 
 // MB-76149: != and NOT IN of an array construct are rewritten to x < s OR s < x (AND ... for

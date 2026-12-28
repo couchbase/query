@@ -602,12 +602,26 @@ func (this *listValue) Index(index int) (Value, bool) {
 	return this.slice.Index(index)
 }
 
+// A document can't be larger than 20 MiB. Each element needs at least 2 bytes, and the elements that are added to fill the gap
+// before a new one are null: 5 bytes.
+const _MAX_DOC_SIZE = 20 * util.MiB
+const _MAX_ARRAY_LENGTH = _MAX_DOC_SIZE / 2
+const _MAX_ARRAY_GAP = _MAX_DOC_SIZE / 5
+
+// Whether setting the element would extend an array of the given length to more than what can be stored in a document
+func IsArrayIndexTooLarge(index float64, length int) bool {
+	return index >= float64(length) && (index >= _MAX_ARRAY_LENGTH || index-float64(length) > _MAX_ARRAY_GAP)
+}
+
 func (this *listValue) SetIndex(index int, val any) error {
 	if index >= len(this.slice) {
+		if IsArrayIndexTooLarge(float64(index), len(this.slice)) {
+			return Unsettable(strconv.Itoa(index))
+		}
 		if index < cap(this.slice) {
 			this.slice = this.slice[0 : index+1]
 		} else {
-			slice := make(sliceValue, index+1, (index+1)<<1)
+			slice := make(sliceValue, index+1, index+1+len(this.slice)+1)
 			copy(slice, this.slice)
 			this.slice = slice
 		}

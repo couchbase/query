@@ -371,5 +371,11 @@
  },
  {
   "statements":"INSERT INTO orders (KEY, VALUE) VALUES(\"nif1\", {\"a\": 1, \"b\": [null], \"test_id\": \"notinflt\"}), (\"nif2\", {\"a\": 2, \"b\": [\"a\"], \"test_id\": \"notinflt\"}), (\"nif3\", {\"a\": 3, \"b\": \"x\", \"test_id\": \"notinflt\"}), (\"nif4\", {\"a\": 4, \"b\": [\"b\"], \"test_id\": \"notinflt\"}), (\"nif5\", {\"a\": 5, \"b\": \"\", \"test_id\": \"notinflt\"})"
+ },
+ {
+  "statements":"INSERT INTO orders (KEY, VALUE) VALUES(\"adp1\", {\"a\": [{\"x\": 1}], \"test_id\": \"adaptive\"}), (\"adp2\", {\"a\": [1, 2], \"test_id\": \"adaptive\"}), (\"adp3\", {\"a\": 1, \"test_id\": \"adaptive\"}), (\"adp4\", {\"a\": {\"k\": 1}, \"test_id\": \"adaptive\"}), (\"adp5\", {\"a\": [[1]], \"test_id\": \"adaptive\"}), (\"adp6\", {\"A\": 1, \"test_id\": \"adaptive\"})"
+ },
+ {
+  "statements":"INSERT INTO orders (KEY, VALUE) VALUES(\"lnu1\", {\"b\": \"🌿 leaf\", \"test_id\": \"likeutf\"}), (\"lnu2\", {\"b\": \"¿Qué?\", \"test_id\": \"likeutf\"}), (\"lnu3\", {\"b\": \"élan\", \"test_id\": \"likeutf\"}), (\"lnu4\", {\"b\": \"中文\", \"test_id\": \"likeutf\"}), (\"lnu5\", {\"b\": \"a\\u007fb\", \"test_id\": \"likeutf\"}), (\"lnu6\", {\"b\": \"ab\", \"test_id\": \"likeutf\"}), (\"lnu7\", {\"b\": 5, \"test_id\": \"likeutf\"})"
  }
-] 
+]

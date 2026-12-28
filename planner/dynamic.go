@@ -12,8 +12,8 @@ import (
 	"github.com/couchbase/query/expression"
 )
 
-// Converts the predicate to use a dynamic index
-func DynamicFor(pred expression.Expression, variable *expression.Identifier, pairs *expression.Pairs) (
+// Converts the predicate to use a dynamic index of the keyspace alias
+func DynamicFor(pred expression.Expression, alias string, variable *expression.Identifier, pairs *expression.Pairs) (
 	expr expression.Expression, err error) {
 
 	pred = pred.Copy()
@@ -22,7 +22,7 @@ func DynamicFor(pred expression.Expression, variable *expression.Identifier, pai
 		return nil, err
 	}
 
-	dyn := newDynamic(variable, pairs)
+	dyn := newDynamic(alias, variable, pairs)
 	rv, err := pred.Accept(dyn)
 	if err != nil {
 		return nil, err
@@ -34,12 +34,14 @@ func DynamicFor(pred expression.Expression, variable *expression.Identifier, pai
 type dynamic struct {
 	expression.MapperBase
 
+	alias    string // keyspace alias
 	variable *expression.Identifier
 	pairs    *expression.Pairs
 }
 
-func newDynamic(variable *expression.Identifier, pairs *expression.Pairs) *dynamic {
+func newDynamic(alias string, variable *expression.Identifier, pairs *expression.Pairs) *dynamic {
 	rv := &dynamic{
+		alias:    alias,
 		variable: variable,
 		pairs:    pairs,
 	}
@@ -47,7 +49,7 @@ func newDynamic(variable *expression.Identifier, pairs *expression.Pairs) *dynam
 	rv.SetMapper(rv)
 	rv.SetMapFunc(
 		func(expr expression.Expression) (expression.Expression, error) {
-			alias := fieldName(expr)
+			alias := rv.fieldName(expr)
 			if alias == "" {
 				return expr, nil
 			}
@@ -72,6 +74,10 @@ func newDynamic(variable *expression.Identifier, pairs *expression.Pairs) *dynam
 // Collection
 
 func (this *dynamic) VisitAny(expr *expression.Any) (rv any, err error) {
+	if !this.canReplaceBindings(expr) {
+		return expr, nil
+	}
+
 	rsat := expr.Satisfies().Copy()
 
 	for _, binding := range expr.Bindings() {
@@ -87,6 +93,10 @@ func (this *dynamic) VisitAny(expr *expression.Any) (rv any, err error) {
 }
 
 func (this *dynamic) VisitAnyEvery(expr *expression.AnyEvery) (rv any, err error) {
+	if !this.canReplaceBindings(expr) {
+		return expr, nil
+	}
+
 	rsat := expr.Satisfies().Copy()
 
 	for _, binding := range expr.Bindings() {
@@ -102,7 +112,7 @@ func (this *dynamic) VisitAnyEvery(expr *expression.AnyEvery) (rv any, err error
 }
 
 func (this *dynamic) VisitExists(expr *expression.Exists) (any, error) {
-	alias := fieldName(expr.Operand())
+	alias := this.fieldName(expr.Operand())
 	if alias == "" {
 		return expr, nil
 	}
@@ -122,7 +132,7 @@ func (this *dynamic) VisitExists(expr *expression.Exists) (any, error) {
 }
 
 func (this *dynamic) VisitIn(expr *expression.In) (any, error) {
-	alias := fieldName(expr.First())
+	alias := this.fieldName(expr.First())
 	cons, ok := expr.Second().(*expression.ArrayConstruct)
 
 	if alias == "" || !ok {
@@ -153,7 +163,7 @@ func (this *dynamic) VisitIn(expr *expression.In) (any, error) {
 // Comparison
 
 func (this *dynamic) VisitBetween(expr *expression.Between) (any, error) {
-	alias := fieldName(expr.First())
+	alias := this.fieldName(expr.First())
 	low := expr.Second().Static()
 	high := expr.Third().Static()
 
@@ -176,11 +186,11 @@ func (this *dynamic) VisitBetween(expr *expression.Between) (any, error) {
 }
 
 func (this *dynamic) VisitEq(expr *expression.Eq) (any, error) {
-	alias := fieldName(expr.First())
+	alias := this.fieldName(expr.First())
 	static := expr.Second().Static()
 
 	if alias == "" || static == nil {
-		alias = fieldName(expr.Second())
+		alias = this.fieldName(expr.Second())
 		static = expr.First().Static()
 	}
 
@@ -197,11 +207,11 @@ func (this *dynamic) VisitEq(expr *expression.Eq) (any, error) {
 }
 
 func (this *dynamic) VisitLE(expr *expression.LE) (any, error) {
-	alias := fieldName(expr.First())
+	alias := this.fieldName(expr.First())
 	static := expr.Second().Static()
 
 	if alias == "" || static == nil {
-		alias = fieldName(expr.Second())
+		alias = this.fieldName(expr.Second())
 		static = expr.First().Static()
 		if alias != "" && static != nil {
 			return this.visitGE(expr, alias, static)
@@ -244,7 +254,7 @@ func (this *dynamic) visitGE(expr *expression.LE, alias string, static expressio
 }
 
 func (this *dynamic) VisitLike(expr *expression.Like) (any, error) {
-	alias := fieldName(expr.First())
+	alias := this.fieldName(expr.First())
 	static := expr.Second().Static()
 	escape := expr.Escape().Static()
 
@@ -267,11 +277,11 @@ func (this *dynamic) VisitLike(expr *expression.Like) (any, error) {
 }
 
 func (this *dynamic) VisitLT(expr *expression.LT) (any, error) {
-	alias := fieldName(expr.First())
+	alias := this.fieldName(expr.First())
 	static := expr.Second().Static()
 
 	if alias == "" || static == nil {
-		alias = fieldName(expr.Second())
+		alias = this.fieldName(expr.Second())
 		static = expr.First().Static()
 		if alias != "" && static != nil {
 			return this.visitGT(expr, alias, static)
@@ -314,7 +324,7 @@ func (this *dynamic) visitGT(expr *expression.LT, alias string, static expressio
 }
 
 func (this *dynamic) VisitIsNotMissing(expr *expression.IsNotMissing) (any, error) {
-	alias := fieldName(expr.Operand())
+	alias := this.fieldName(expr.Operand())
 	if alias == "" {
 		return expr, nil
 	}
@@ -334,7 +344,7 @@ func (this *dynamic) VisitIsNotMissing(expr *expression.IsNotMissing) (any, erro
 }
 
 func (this *dynamic) VisitIsNotNull(expr *expression.IsNotNull) (any, error) {
-	alias := fieldName(expr.Operand())
+	alias := this.fieldName(expr.Operand())
 	if alias == "" {
 		return expr, nil
 	}
@@ -354,7 +364,7 @@ func (this *dynamic) VisitIsNotNull(expr *expression.IsNotNull) (any, error) {
 }
 
 func (this *dynamic) VisitIsNull(expr *expression.IsNull) (any, error) {
-	alias := fieldName(expr.Operand())
+	alias := this.fieldName(expr.Operand())
 	if alias == "" {
 		return expr, nil
 	}
@@ -374,7 +384,7 @@ func (this *dynamic) VisitIsNull(expr *expression.IsNull) (any, error) {
 }
 
 func (this *dynamic) VisitIsValued(expr *expression.IsValued) (any, error) {
-	alias := fieldName(expr.Operand())
+	alias := this.fieldName(expr.Operand())
 	if alias == "" {
 		return expr, nil
 	}
@@ -400,7 +410,7 @@ func (this *dynamic) VisitAnd(expr *expression.And) (any, error) {
 }
 
 func (this *dynamic) VisitNot(expr *expression.Not) (any, error) {
-	alias := fieldName(expr.Operand())
+	alias := this.fieldName(expr.Operand())
 	if alias == "" {
 		return expr, nil
 	}
@@ -434,7 +444,7 @@ func (this *dynamic) VisitFunction(expr expression.Function) (any, error) {
 }
 
 func (this *dynamic) visitRegexpLike(expr *expression.RegexpLike) (any, error) {
-	alias := fieldName(expr.First())
+	alias := this.fieldName(expr.First())
 	static := expr.Second().Static()
 
 	if alias == "" || static == nil {
@@ -483,18 +493,60 @@ func (this *dynamic) NewArray(items ...any) expression.Expression {
 	return expression.NewArrayConstruct(exprs...)
 }
 
-func fieldName(expr expression.Expression) (fn string) {
+// The field name to look up in PAIRS(), "" if the expression can't use it
+func (this *dynamic) fieldName(expr expression.Expression) string {
 	if expr == nil {
-		return
+		return ""
 	}
 
 	if _, ok := expr.(*expression.Identifier); ok {
-		return
+		return ""
 	}
 
-	// if not path return
-	if _, _, err := expression.PathString(expr); err != nil {
-		return
+	// must be a path of the indexed keyspace
+	alias, _, err := expression.PathString(expr)
+	if err != nil || alias != this.alias {
+		return ""
 	}
+
+	// PAIRS() has the names as is, can't look up case insensitive
+	if field, ok := expr.(*expression.Field); ok && field.CaseInsensitive() {
+		return ""
+	}
+
 	return expr.Alias()
+}
+
+// PAIRS() has [name, element] only for the direct elements of an array field. The variable can be
+// replaced with the binding expression only when it ranges over those.
+func (this *dynamic) canReplaceBindings(pred expression.CollPredicate) bool {
+	for _, binding := range pred.Bindings() {
+		if binding.Descend() || binding.NameVariable() != "" ||
+			this.fieldName(binding.Expression()) == "" ||
+			rangesOver(pred.Satisfies(), binding.Variable()) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// Is there a nested collection predicate over the variable itself (i.e. array of arrays)
+func rangesOver(expr expression.Expression, variable string) bool {
+	if pred, ok := expr.(expression.CollPredicate); ok {
+		for _, binding := range pred.Bindings() {
+			id, ok := binding.Expression().(*expression.Identifier)
+			if ok && id.Identifier() == variable {
+				return true
+			}
+		}
+	}
+
+	for _, child := range expr.Children() {
+		if rangesOver(child, variable) {
+			return true
+		}
+	}
+
+	return false
 }

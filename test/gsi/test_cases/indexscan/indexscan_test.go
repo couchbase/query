@@ -199,6 +199,7 @@ func TestIndexScan(t *testing.T) {
 	runStmt(qc, "CREATE INDEX iorix15 ON orders (a) WHERE test_id = \"nestcmp\"")
 	runStmt(qc, "CREATE INDEX iorix16 ON orders (b) WHERE test_id = \"notinflt\"")
 	runStmt(qc, "CREATE INDEX iorix17 ON orders (b, a DESC) PARTITION BY HASH(a) WHERE test_id = \"notinflt\"")
+	runStmt(qc, "CREATE INDEX iorix18 ON orders (b) WHERE test_id = \"likeutf\"")
 	runStmt(qc, "CREATE INDEX inbix1 ON orders (ALL ARRAY v FOR v IN c END) WHERE test_id = \"nullbound\"")
 	runStmt(qc, "CREATE INDEX inbix2 ON orders (DISTINCT ARRAY v FOR v IN c END) WHERE test_id = \"nullbound\"")
 	runStmt(qc, "CREATE INDEX inbix3 ON orders (n) WHERE test_id = \"nullbound\"")
@@ -234,6 +235,7 @@ func TestIndexScan(t *testing.T) {
 	runStmt(qc, "DROP INDEX orders.iorix15")
 	runStmt(qc, "DROP INDEX orders.iorix16")
 	runStmt(qc, "DROP INDEX orders.iorix17")
+	runStmt(qc, "DROP INDEX orders.iorix18")
 	runStmt(qc, "DROP INDEX orders.inbix1")
 	runStmt(qc, "DROP INDEX orders.inbix2")
 	runStmt(qc, "DROP INDEX orders.inbix3")
@@ -246,6 +248,13 @@ func TestIndexScan(t *testing.T) {
 	runStmt(qc, "DROP INDEX shellTest.ishix7")
 	runStmt(qc, "DROP INDEX shellTest.ishix8")
 	runStmt(qc, "DROP INDEX shellTest.ishix9")
+
+	runStmt(qc, "CREATE INDEX iadix1 ON orders (DISTINCT PAIRS(self))")
+
+	runMatch("case_adaptive_index.json", false, true, qc, t)
+	runMatch("case_adaptive_index.json", true, true, qc, t)
+
+	runStmt(qc, "DROP INDEX orders.iadix1")
 
 	runStmt(qc, "create primary index on product ")
 	runStmt(qc, "create primary index on purchase")
@@ -260,7 +269,7 @@ func TestIndexScan(t *testing.T) {
 		t.Errorf("did not expect err %s", rr.Err.Error())
 	}
 	rr = runStmt(qc, "delete from orders where test_id IN [\"ua\", \"skipranges\", \"ordernulls\", \"parameters\", \"idxfltr\", "+
-		"\"indexbugs\", \"nullbound\", \"notlike\", \"partorder\", \"nestcmp\", \"notinflt\"]")
+		"\"indexbugs\", \"nullbound\", \"notlike\", \"partorder\", \"nestcmp\", \"notinflt\", \"adaptive\", \"likeutf\"]")
 	if rr.Err != nil {
 		t.Errorf("did not expect err %s", rr.Err.Error())
 	}

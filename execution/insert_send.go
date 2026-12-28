@@ -36,6 +36,7 @@ type SendInsert struct {
 	skipNewKeys     bool
 	batchSize       int
 	sysXattrChecked time.Duration
+	merge           bool // INSERT action of MERGE: RETURNING can also use the source
 }
 
 func NewSendInsert(plan *plan.SendInsert, context *Context) *SendInsert {
@@ -43,6 +44,7 @@ func NewSendInsert(plan *plan.SendInsert, context *Context) *SendInsert {
 	*rv = SendInsert{}
 	rv.plan = plan
 	rv.limit = -1
+	rv.merge = false
 	newBase(&rv.base, context)
 	rv.execPhase = INSERT
 	rv.output = rv
@@ -61,6 +63,7 @@ func (this *SendInsert) Copy() Operator {
 	rv.limit = this.limit
 	rv.skipNewKeys = this.skipNewKeys
 	rv.batchSize = this.batchSize
+	rv.merge = this.merge
 	this.base.copy(&rv.base)
 	return rv
 }
@@ -143,14 +146,19 @@ func (this *SendInsert) flushBatch(context *Context) bool {
 	valExpr := this.plan.Value()
 	optionsExpr := this.plan.Options()
 	var err error
-	var ok, copyOptions bool
+	var ok bool
 	i := 0
+
+	// the source row of each document, for RETURNING; MERGE doesn't insert a key twice
+	var sources map[string]value.AnnotatedValue
+	if this.merge && !fastDiscard {
+		sources = make(map[string]value.AnnotatedValue, len(this.batch))
+	}
 
 	for _, av := range this.batch {
 		if this.stopped {
 			return true
 		}
-		copyOptions = true
 		dpairs = dpairs[0 : i+1]
 		dpair := &dpairs[i]
 		var key, val, options value.Value
@@ -186,9 +194,6 @@ func (this *SendInsert) flushBatch(context *Context) bool {
 					context.Error(errors.NewEvaluationError(err,
 						fmt.Sprintf("INSERT value for %v", av.GetValue())))
 					continue
-				}
-				if optionsExpr.Value() == nil || options.Equals(optionsExpr.Value()) != value.TRUE_VALUE {
-					copyOptions = false
 				}
 			}
 		} else {
@@ -235,9 +240,14 @@ func (this *SendInsert) flushBatch(context *Context) bool {
 			this.switchPhase(_EXECTIME)
 		}
 
-		dpair.Options = adjustExpiration(options, copyOptions)
+		// the options may be shared: with the plan if they come from a constant (including one in the SELECT list,
+		// LET or FROM), or with the document
+		dpair.Options = adjustExpiration(options, true)
 		expiration, _ := getExpiration(dpair.Options)
 		dpair.Value = this.setDocumentKey(dpair.Name, value.NewAnnotatedValue(val), expiration, context)
+		if sources != nil {
+			sources[dpair.Name] = av
+		}
 		i++
 	}
 
@@ -282,6 +292,14 @@ func (this *SendInsert) flushBatch(context *Context) bool {
 			dv := value.NewAnnotatedValue(dp.Value)
 			av := value.NewAnnotatedValue(make(map[string]any, 1))
 			av.ShareAnnotations(dv)
+			if source, ok := sources[dp.Name]; ok {
+				for name, field := range source.Fields() {
+					if v, ok := field.(value.Value); ok {
+						v.Track()
+					}
+					av.SetField(name, field)
+				}
+			}
 			av.SetField(this.plan.Alias(), dv)
 
 			if context.UseRequestQuota() {

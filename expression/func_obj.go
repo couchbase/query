@@ -2289,6 +2289,66 @@ func precompilePattern(options value.Value) *regexp.Regexp {
 }
 
 /*
+Copy the objects and arrays that DeleteFromObject() changes for the references, so that it can be used on a value that is shared.
+Everything else is not copied but shared with the original: the caller has to track the elements of the result itself if it keeps
+them, further down they are tracked here.
+*/
+func CopyForDelete(i any, refs [][]string) any {
+	return copyForDelete(i, refs, false)
+}
+
+func copyForDelete(i any, refs [][]string, track bool) any {
+	if v, ok := i.(value.Value); ok {
+		switch v.Type() {
+		case value.OBJECT, value.ARRAY:
+			i = v.Actual()
+		default:
+			return i
+		}
+	}
+	switch t := i.(type) {
+	case map[string]any:
+		rv := make(map[string]any, len(t))
+		for k, v := range t {
+			var sub [][]string
+			for _, ref := range refs {
+				if len(ref) > 1 && (ref[0][1:] == k || (ref[0][0] == 'i' && strings.ToLower(ref[0][1:]) == strings.ToLower(k))) {
+					sub = append(sub, ref[1:])
+				}
+			}
+			rv[k] = copyElemForDelete(v, sub, track)
+		}
+		return rv
+	case []any:
+		// which elements the references are for may change with each delete
+		var sub [][]string
+		for _, ref := range refs {
+			if len(ref) > 1 {
+				sub = append(sub, ref[1:])
+			}
+		}
+		rv := make([]any, len(t))
+		for n, v := range t {
+			rv[n] = copyElemForDelete(v, sub, track)
+		}
+		return rv
+	}
+	return i
+}
+
+func copyElemForDelete(v any, refs [][]string, track bool) any {
+	val, ok := v.(value.Value)
+	if len(refs) > 0 && (!ok || val.Type() == value.OBJECT || val.Type() == value.ARRAY) {
+		return copyForDelete(v, refs, true)
+	}
+	// also if there are references but nothing in it to delete
+	if ok && track {
+		val.Track()
+	}
+	return v
+}
+
+/*
  * Deletes the field listed in parts in "ref" from the object "i"
  */
 func DeleteFromObject(i any, ref []string) any {

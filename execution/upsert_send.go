@@ -108,14 +108,13 @@ func (this *SendUpsert) flushBatch(context *Context) bool {
 	valExpr := this.plan.Value()
 	optionsExpr := this.plan.Options()
 	var err error
-	var ok, copyOptions bool
+	var ok bool
 	i := 0
 
 	for _, av := range this.batch {
 		if this.stopped {
 			return false
 		}
-		copyOptions = true
 		dpairs = dpairs[0 : i+1]
 		dpair := &dpairs[i]
 		var key, val, options value.Value
@@ -151,9 +150,6 @@ func (this *SendUpsert) flushBatch(context *Context) bool {
 					context.Error(errors.NewEvaluationError(err,
 						fmt.Sprintf("UPSERT value for %v", av.GetValue())))
 					continue
-				}
-				if optionsExpr.Value() == nil || options.Equals(optionsExpr.Value()) != value.TRUE_VALUE {
-					copyOptions = false
 				}
 			}
 		} else {
@@ -208,7 +204,9 @@ func (this *SendUpsert) flushBatch(context *Context) bool {
 			this.switchPhase(_EXECTIME)
 		}
 
-		dpair.Options = adjustExpiration(options, copyOptions)
+		// the options may be shared: with the plan if they come from a constant (including one in the SELECT list,
+		// LET or FROM), or with the document
+		dpair.Options = adjustExpiration(options, true)
 		expiration, _ := getExpiration(dpair.Options)
 		// UPSERT can preserve expiration, but we can't get old value without read for RETURNING clause.
 		dpair.Value = this.setDocumentKey(dpair.Name, value.NewAnnotatedValue(val), expiration, context)

@@ -59,6 +59,9 @@ func TestMerge(t *testing.T) {
 	// test MERGE with RETURNING clause
 	runMatch("case_merge_returning.json", false, false, qc, t)
 
+	// test bugs in MERGE and UPDATE
+	runMatch("case_merge_bugs.json", false, false, qc, t)
+
 	// test MERGE error cases
 	runMatch("case_merge_error.json", false, false, qc, t)
 	runMatch("case_merge_error_legacy.json", false, false, qc, t)

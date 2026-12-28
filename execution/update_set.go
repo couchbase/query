@@ -105,9 +105,7 @@ func setPath(t *algebra.SetTerm, clone, item value.AnnotatedValue, context *opCo
 		return nil, err
 	}
 
-	if t.Value().Static() != nil {
-		v = v.CopyForUpdate()
-	}
+	v = copyForSet(v)
 
 	if t.Meta() != nil {
 		if opVal, ok := clone.GetAttachment(value.ATT_OPTIONS).(value.Value); ok && opVal.Type() != value.MISSING {
@@ -129,10 +127,31 @@ func setPath(t *algebra.SetTerm, clone, item value.AnnotatedValue, context *opCo
 			}
 		}
 	} else {
+		if err = checkIndex(t.Path(), clone, context); err != nil {
+			return nil, err
+		}
 		t.Path().Set(clone, v, context)
 	}
 
 	return clone, err
+}
+
+// Another SET or UNSET term may change what is inside the value. It can be a part of the plan, or be used by other rows and
+// other fields of the document, so each document needs its own.
+func copyForSet(v value.Value) value.Value {
+	switch v.Type() {
+	case value.OBJECT, value.ARRAY:
+		return v.CopyForUpdate()
+	}
+	return v
+}
+
+// Set() doesn't return why it didn't set the value: raise an error if the array would be too large
+func checkIndex(path expression.Path, item value.Value, context *opContext) error {
+	if elem, ok := path.(*expression.Element); ok {
+		return elem.CheckIndex(item, context)
+	}
+	return nil
 }
 
 func setFor(t *algebra.SetTerm, clone, item value.AnnotatedValue, context *opContext) (value.AnnotatedValue, error) {
@@ -177,10 +196,10 @@ func setFor(t *algebra.SetTerm, clone, item value.AnnotatedValue, context *opCon
 		if err != nil {
 			return nil, err
 		}
-		if t.Value().Static() != nil {
-			v = v.CopyForUpdate()
+		if err = checkIndex(t.Path(), cvals[i], context); err != nil {
+			return nil, err
 		}
-		t.Path().Set(cvals[i], v, context)
+		t.Path().Set(cvals[i], copyForSet(v), context)
 	}
 
 	return clone, nil
