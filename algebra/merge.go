@@ -269,9 +269,8 @@ func (this *Merge) Formalize() (err error) {
 		if err != nil {
 			return
 		}
-		for _, v := range this.let {
-			kf.SetAllowedAlias(v.Variable(), false)
-		}
+		// INSERT is formalized with the source only, but it can also use the LET variables
+		sf.SetAllowedVariables(this.let, f)
 	}
 
 	// need to formalize separately for INSERT and

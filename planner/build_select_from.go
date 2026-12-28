@@ -226,6 +226,7 @@ func (this *builder) visitFrom(node *algebra.Subselect, group *algebra.Group,
 			this.filter = filter
 			if hasOrder {
 				this.setBuilderFlag(BUILDER_PLAN_HAS_ORDER)
+				this.maxParallelism = 1 // keep the order
 				this.resetProjection()
 				this.resetIndexGroupAggs()
 				this.resetOffsetLimit()

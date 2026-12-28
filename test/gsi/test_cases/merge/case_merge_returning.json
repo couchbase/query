@@ -6,11 +6,13 @@
         {
             "c21": 2,
             "c22": 10,
+            "c12": 4,
             "inserted": true
         },
         {
             "c21": 4,
             "c22": 20,
+            "c12": 8,
             "inserted": true
         },
         {
@@ -125,12 +127,14 @@
             "id": "test22_merge",
             "c21": 2,
             "c22": 10,
+            "c12": 4,
             "inserted": true
         },
         {
             "id": "test24_merge",
             "c21": 4,
             "c22": 20,
+            "c12": 8,
             "inserted": true
         },
         {

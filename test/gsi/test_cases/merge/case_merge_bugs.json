@@ -1,0 +1,426 @@
+[
+    {
+        "testcase": "setup",
+        "statements": "UPSERT INTO orders (KEY, VALUE) VALUES (\"mbug1\", {\"n\": 1, \"test_id\": \"mbug\"}), (\"mbug2\", {\"n\": 2, \"test_id\": \"mbug\"}), (\"mbug3\", {\"n\": 3, \"test_id\": \"mbug\"}), (\"mbugx\", {\"home\": {\"city\": \"Pune\", \"zip\": 1}, \"list\": [1, 2, 3], \"items\": [{\"n\": 1}, {\"n\": 2}], \"box\": {\"num\": 0}, \"test_id\": \"mbug\"})"
+    },
+    {
+        "testcase": "MB-76661, MERGE, an object of the source goes into several documents",
+        "statements": "MERGE INTO orders AS p USING (SELECT c.addr, id FROM [{\"addr\": {\"city\": \"Goa\", \"num\": 0}, \"ids\": [\"mbug1\", \"mbug2\", \"mbug3\"]}] AS c UNNEST c.ids AS id) AS s ON KEY s.id WHEN MATCHED THEN UPDATE SET p.addr = s.addr, p.addr.num = p.n"
+    },
+    {
+        "testcase": "MB-76661, each document has its own object",
+        "statements": "SELECT p.n, p.addr FROM orders AS p USE KEYS [\"mbug1\", \"mbug2\", \"mbug3\"] ORDER BY p.n",
+        "results": [
+            {
+                "n": 1,
+                "addr": {
+                    "city": "Goa",
+                    "num": 1
+                }
+            },
+            {
+                "n": 2,
+                "addr": {
+                    "city": "Goa",
+                    "num": 2
+                }
+            },
+            {
+                "n": 3,
+                "addr": {
+                    "city": "Goa",
+                    "num": 3
+                }
+            }
+        ],
+        "ordered": true
+    },
+    {
+        "testcase": "MB-76661, UPDATE, object used twice",
+        "statements": "UPDATE orders AS p USE KEYS \"mbugx\" SET p.ship = p.home, p.ship.zip = 5, p.bill = p.home RETURNING p.home, p.ship, p.bill",
+        "results": [
+            {
+                "home": {
+                    "city": "Pune",
+                    "zip": 1
+                },
+                "ship": {
+                    "city": "Pune",
+                    "zip": 5
+                },
+                "bill": {
+                    "city": "Pune",
+                    "zip": 1
+                }
+            }
+        ],
+        "ordered": true
+    },
+    {
+        "testcase": "MB-76661, UPDATE, array used twice",
+        "statements": "UPDATE orders AS p USE KEYS \"mbugx\" SET p.a = p.list, p.b = p.list, p.a[0] = 9 RETURNING p.list, p.a, p.b",
+        "results": [
+            {
+                "list": [
+                    1,
+                    2,
+                    3
+                ],
+                "a": [
+                    9,
+                    2,
+                    3
+                ],
+                "b": [
+                    1,
+                    2,
+                    3
+                ]
+            }
+        ],
+        "ordered": true
+    },
+    {
+        "testcase": "MB-76661, UPDATE, UNSET in a copy",
+        "statements": "UPDATE orders AS p USE KEYS \"mbugx\" SET p.ship = p.home, p.bill = p.home UNSET p.ship.zip RETURNING p.home, p.ship, p.bill",
+        "results": [
+            {
+                "home": {
+                    "city": "Pune",
+                    "zip": 1
+                },
+                "ship": {
+                    "city": "Pune"
+                },
+                "bill": {
+                    "city": "Pune",
+                    "zip": 1
+                }
+            }
+        ],
+        "ordered": true
+    },
+    {
+        "testcase": "MB-76661, UPDATE, SET FOR",
+        "statements": "UPDATE orders AS p USE KEYS \"mbugx\" SET i.box = p.box FOR i IN p.items END, i.box.num = i.n FOR i IN p.items END RETURNING p.items, p.box",
+        "results": [
+            {
+                "items": [
+                    {
+                        "n": 1,
+                        "box": {
+                            "num": 1
+                        }
+                    },
+                    {
+                        "n": 2,
+                        "box": {
+                            "num": 2
+                        }
+                    }
+                ],
+                "box": {
+                    "num": 0
+                }
+            }
+        ],
+        "ordered": true
+    },
+    {
+        "testcase": "MB-76661, prepare",
+        "statements": "PREPARE FORCE mb76661 FROM MERGE INTO orders AS p USING [{\"addr\": {\"city\": \"Goa\", \"num\": 0}}] AS s ON KEY $1 WHEN MATCHED THEN UPDATE SET p.before = s.addr.num, p.addr = s.addr, p.addr.num = p.n RETURNING p.n, p.before, p.addr.num"
+    },
+    {
+        "testcase": "MB-76661, execute",
+        "statements": "EXECUTE mb76661",
+        "results": [
+            {
+                "n": 1,
+                "before": 0,
+                "num": 1
+            }
+        ],
+        "ordered": true,
+        "positionalArgs": [
+            "mbug1"
+        ]
+    },
+    {
+        "testcase": "MB-76661, execute",
+        "statements": "EXECUTE mb76661",
+        "results": [
+            {
+                "n": 2,
+                "before": 0,
+                "num": 2
+            }
+        ],
+        "ordered": true,
+        "positionalArgs": [
+            "mbug2"
+        ]
+    },
+    {
+        "testcase": "MB-76661, execute",
+        "statements": "EXECUTE mb76661",
+        "results": [
+            {
+                "n": 3,
+                "before": 0,
+                "num": 3
+            }
+        ],
+        "ordered": true,
+        "positionalArgs": [
+            "mbug3"
+        ]
+    },
+    {
+        "testcase": "MB-76663, RETURNING source fields of inserted documents",
+        "statements": "MERGE INTO orders AS t USING [{\"id\": \"mbug1\", \"net\": 20}, {\"id\": \"mbug4\", \"net\": 30}, {\"id\": \"mbug5\", \"net\": 40}] AS s ON META(t).id = s.id WHEN MATCHED THEN UPDATE SET t.price = s.net WHEN NOT MATCHED THEN INSERT (KEY s.id, VALUE {\"price\": s.net, \"test_id\": \"mbug\"}) RETURNING META(t).id, s.net, t.price",
+        "results": [
+            {
+                "id": "mbug1",
+                "net": 20,
+                "price": 20
+            },
+            {
+                "id": "mbug4",
+                "net": 30,
+                "price": 30
+            },
+            {
+                "id": "mbug5",
+                "net": 40,
+                "price": 40
+            }
+        ],
+        "ordered": false
+    },
+    {
+        "testcase": "MB-76663, RETURNING *, ON KEY",
+        "statements": "MERGE INTO orders AS t USING [{\"id\": \"mbug6\", \"net\": 30}] AS s ON KEY s.id WHEN NOT MATCHED THEN INSERT {\"price\": s.net, \"test_id\": \"mbug\"} RETURNING *",
+        "results": [
+            {
+                "s": {
+                    "id": "mbug6",
+                    "net": 30
+                },
+                "t": {
+                    "price": 30,
+                    "test_id": "mbug"
+                }
+            }
+        ],
+        "ordered": true
+    },
+    {
+        "testcase": "MB-76664, SET with an index that is too large",
+        "statements": "UPDATE orders AS t USE KEYS \"mbugx\" SET t.list[1000000000000000000] = 1",
+        "errorCode": 5010
+    },
+    {
+        "testcase": "MB-76664, SET FOR with an index that is too large",
+        "statements": "UPDATE orders AS t USE KEYS \"mbugx\" SET t.list[i * 5000000000000] = 1 FOR i IN [1, 2] END",
+        "errorCode": 5010
+    },
+    {
+        "testcase": "MB-76664, SET past the end",
+        "statements": "UPDATE orders AS t USE KEYS \"mbugx\" SET t.list[5] = 1, t.list[-1] = 2 RETURNING t.list",
+        "results": [
+            {
+                "list": [
+                    1,
+                    2,
+                    3,
+                    null,
+                    null,
+                    2
+                ]
+            }
+        ],
+        "ordered": true
+    },
+    {
+        "testcase": "MB-76665, setup",
+        "statements": "UPSERT INTO orders (KEY \"mbugl\" || TO_STRING(i), VALUE {\"n\": i % 2, \"test_id\": \"mbug\"}) SELECT i FROM ARRAY_RANGE(20, 40) AS i"
+    },
+    {
+        "testcase": "MB-76665, LIMIT is for all of the actions",
+        "statements": "MERGE INTO orders AS t USING (SELECT \"mbugl\" || TO_STRING(i) AS id FROM ARRAY_RANGE(10, 30) AS i) AS s ON META(t).id = s.id WHEN MATCHED THEN UPDATE SET t.done = true WHERE t.n = 0 WHEN MATCHED THEN DELETE WHERE t.n = 1 WHEN NOT MATCHED THEN INSERT (KEY s.id, VALUE {\"new\": true, \"test_id\": \"mbug\"}) LIMIT 5"
+    },
+    {
+        "testcase": "MB-76665, number of changes",
+        "statements": "SELECT COUNT(t.done) + COUNT(t.new) + (20 - COUNT(t.n)) AS changed FROM orders AS t USE KEYS ARRAY \"mbugl\" || TO_STRING(i) FOR i IN ARRAY_RANGE(10, 40) END",
+        "results": [
+            {
+                "changed": 5
+            }
+        ],
+        "ordered": true
+    },
+    {
+        "testcase": "MB-76665, clean up",
+        "statements": "DELETE FROM orders USE KEYS ARRAY \"mbugl\" || TO_STRING(i) FOR i IN ARRAY_RANGE(10, 40) END"
+    },
+    {
+        "testcase": "MB-76665, setup",
+        "statements": "UPSERT INTO orders (KEY \"mbugl\" || TO_STRING(i), VALUE {\"n\": i % 2, \"test_id\": \"mbug\"}) SELECT i FROM ARRAY_RANGE(20, 40) AS i"
+    },
+    {
+        "testcase": "MB-76665, LIMIT is for all of the actions",
+        "statements": "MERGE INTO orders AS t USING (SELECT \"mbugl\" || TO_STRING(i) AS id FROM ARRAY_RANGE(10, 30) AS i) AS s ON META(t).id = s.id WHEN MATCHED THEN UPDATE SET t.done = true WHERE t.n = 0 WHEN MATCHED THEN DELETE WHERE t.n = 1 WHEN NOT MATCHED THEN INSERT (KEY s.id, VALUE {\"new\": true, \"test_id\": \"mbug\"}) LIMIT 0"
+    },
+    {
+        "testcase": "MB-76665, number of changes",
+        "statements": "SELECT COUNT(t.done) + COUNT(t.new) + (20 - COUNT(t.n)) AS changed FROM orders AS t USE KEYS ARRAY \"mbugl\" || TO_STRING(i) FOR i IN ARRAY_RANGE(10, 40) END",
+        "results": [
+            {
+                "changed": 0
+            }
+        ],
+        "ordered": true
+    },
+    {
+        "testcase": "MB-76665, clean up",
+        "statements": "DELETE FROM orders USE KEYS ARRAY \"mbugl\" || TO_STRING(i) FOR i IN ARRAY_RANGE(10, 40) END"
+    },
+    {
+        "testcase": "MB-76665, setup",
+        "statements": "UPSERT INTO orders (KEY \"mbugl\" || TO_STRING(i), VALUE {\"n\": i % 2, \"test_id\": \"mbug\"}) SELECT i FROM ARRAY_RANGE(20, 40) AS i"
+    },
+    {
+        "testcase": "MB-76665, LIMIT is for all of the actions",
+        "statements": "MERGE INTO orders AS t USING (SELECT \"mbugl\" || TO_STRING(i) AS id FROM ARRAY_RANGE(10, 30) AS i) AS s ON META(t).id = s.id WHEN MATCHED THEN UPDATE SET t.done = true WHERE t.n = 0 WHEN MATCHED THEN DELETE WHERE t.n = 1 WHEN NOT MATCHED THEN INSERT (KEY s.id, VALUE {\"new\": true, \"test_id\": \"mbug\"}) LIMIT 13"
+    },
+    {
+        "testcase": "MB-76665, number of changes",
+        "statements": "SELECT COUNT(t.done) + COUNT(t.new) + (20 - COUNT(t.n)) AS changed FROM orders AS t USE KEYS ARRAY \"mbugl\" || TO_STRING(i) FOR i IN ARRAY_RANGE(10, 40) END",
+        "results": [
+            {
+                "changed": 13
+            }
+        ],
+        "ordered": true
+    },
+    {
+        "testcase": "MB-76665, clean up",
+        "statements": "DELETE FROM orders USE KEYS ARRAY \"mbugl\" || TO_STRING(i) FOR i IN ARRAY_RANGE(10, 40) END"
+    },
+    {
+        "testcase": "MB-76665, setup",
+        "statements": "UPSERT INTO orders (KEY \"mbugl\" || TO_STRING(i), VALUE {\"n\": i % 2, \"test_id\": \"mbug\"}) SELECT i FROM ARRAY_RANGE(20, 40) AS i"
+    },
+    {
+        "testcase": "MB-76665, LIMIT is for all of the actions",
+        "statements": "MERGE INTO orders AS t USING (SELECT \"mbugl\" || TO_STRING(i) AS id FROM ARRAY_RANGE(10, 30) AS i) AS s ON META(t).id = s.id WHEN MATCHED THEN UPDATE SET t.done = true WHERE t.n = 0 WHEN MATCHED THEN DELETE WHERE t.n = 1 WHEN NOT MATCHED THEN INSERT (KEY s.id, VALUE {\"new\": true, \"test_id\": \"mbug\"}) LIMIT 30"
+    },
+    {
+        "testcase": "MB-76665, number of changes",
+        "statements": "SELECT COUNT(t.done) + COUNT(t.new) + (20 - COUNT(t.n)) AS changed FROM orders AS t USE KEYS ARRAY \"mbugl\" || TO_STRING(i) FOR i IN ARRAY_RANGE(10, 40) END",
+        "results": [
+            {
+                "changed": 20
+            }
+        ],
+        "ordered": true
+    },
+    {
+        "testcase": "MB-76665, clean up",
+        "statements": "DELETE FROM orders USE KEYS ARRAY \"mbugl\" || TO_STRING(i) FOR i IN ARRAY_RANGE(10, 40) END"
+    },
+    {
+        "testcase": "MB-76662, setup",
+        "statements": "UPSERT INTO orders (KEY, VALUE) VALUES (\"mbuglet1\", {\"price\": 1, \"test_id\": \"mbug\"})"
+    },
+    {
+        "testcase": "MB-76662, LET variables in KEY, VALUE and WHERE of INSERT, and in RETURNING",
+        "statements": "MERGE INTO orders AS t USING [{\"id\": \"mbuglet1\", \"net\": 10}, {\"id\": \"mbuglet2\", \"net\": 20}, {\"id\": \"mbuglet3\", \"net\": 30}] AS s ON META(t).id = s.id LET gross = s.net * 2, k = s.id, old = t.price WHEN MATCHED THEN UPDATE SET t.price = gross, t.old = old WHEN NOT MATCHED THEN INSERT (KEY k, VALUE {\"price\": gross, \"old\": IFMISSING(old, \"none\"), \"test_id\": \"mbug\"}) WHERE gross < 50 RETURNING META(t).id, t.price, gross, k",
+        "results": [
+            {
+                "id": "mbuglet1",
+                "price": 20,
+                "gross": 20,
+                "k": "mbuglet1"
+            },
+            {
+                "id": "mbuglet2",
+                "price": 40,
+                "gross": 40,
+                "k": "mbuglet2"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76662, documents after the MERGE",
+        "statements": "SELECT META(t).id, t.price, t.old FROM orders AS t USE KEYS [\"mbuglet1\", \"mbuglet2\", \"mbuglet3\"] ORDER BY META(t).id",
+        "results": [
+            {
+                "id": "mbuglet1",
+                "price": 20,
+                "old": 1
+            },
+            {
+                "id": "mbuglet2",
+                "price": 40,
+                "old": "none"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76662, clean up",
+        "statements": "DELETE FROM orders USE KEYS [\"mbuglet1\", \"mbuglet2\", \"mbuglet3\"]"
+    },
+    {
+        "testcase": "MB-76662, LET variables with ON KEY",
+        "statements": "MERGE INTO orders AS t USING [{\"id\": \"mbuglet1\", \"net\": 10}, {\"id\": \"mbuglet2\", \"net\": 20}, {\"id\": \"mbuglet3\", \"net\": 30}] AS s ON KEY s.id LET gross = s.net * 2 WHEN NOT MATCHED THEN INSERT {\"price\": gross, \"test_id\": \"mbug\"} WHERE gross > 20"
+    },
+    {
+        "testcase": "MB-76662, documents after the MERGE with ON KEY",
+        "statements": "SELECT META(t).id, t.price, t.old FROM orders AS t USE KEYS [\"mbuglet1\", \"mbuglet2\", \"mbuglet3\"] ORDER BY META(t).id",
+        "results": [
+            {
+                "id": "mbuglet2",
+                "price": 40
+            },
+            {
+                "id": "mbuglet3",
+                "price": 60
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76662, clean up",
+        "statements": "DELETE FROM orders USE KEYS [\"mbuglet1\", \"mbuglet2\", \"mbuglet3\"]"
+    },
+    {
+        "testcase": "MB-76662, a source field without its alias next to a LET variable with OPTIONS",
+        "statements": "MERGE INTO orders AS t USING [{\"id\": \"mbuglet1\", \"net\": 10}, {\"id\": \"mbuglet2\", \"net\": 20}, {\"id\": \"mbuglet3\", \"net\": 30}] AS s ON META(t).id = s.id LET gross = s.net * 2, o = {\"expiration\": 0} WHEN NOT MATCHED THEN INSERT (KEY id, VALUE {\"price\": net + gross, \"test_id\": \"mbug\"}, OPTIONS o)"
+    },
+    {
+        "testcase": "MB-76662, documents after the MERGE with a source field without its alias",
+        "statements": "SELECT META(t).id, t.price, t.old FROM orders AS t USE KEYS [\"mbuglet1\", \"mbuglet2\", \"mbuglet3\"] ORDER BY META(t).id",
+        "results": [
+            {
+                "id": "mbuglet1",
+                "price": 30
+            },
+            {
+                "id": "mbuglet2",
+                "price": 60
+            },
+            {
+                "id": "mbuglet3",
+                "price": 90
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76662, clean up",
+        "statements": "DELETE FROM orders USE KEYS [\"mbuglet1\", \"mbuglet2\", \"mbuglet3\"]"
+    },
+    {
+        "testcase": "clean up",
+        "statements": "DELETE FROM orders WHERE test_id = \"mbug\""
+    }
+]

@@ -192,5 +192,155 @@
                 "shipped-on": "2022-01-03"
             }
         ]
+    },
+    {
+        "testcase": "MB-76692, path with the name of a projection alias",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`index` = 'order_alias' END AND (ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'Order' END)"
+        },
+        "statements": "SELECT d.a AS field_a, d.b AS a FROM orders AS d USE INDEX (order_alias) WHERE d.test_id = \"order_alias\" AND d.b > 0 ORDER BY d.a",
+        "results": [
+            {
+                "field_a": 1,
+                "a": 3
+            },
+            {
+                "field_a": 2,
+                "a": 2
+            },
+            {
+                "field_a": 3,
+                "a": 1
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76692, path with the name of a projection alias, LIMIT",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`index` = 'order_alias' END AND (ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'Order' END)"
+        },
+        "statements": "SELECT d.b AS a FROM orders AS d USE INDEX (order_alias) WHERE d.test_id = \"order_alias\" AND d.b > 0 ORDER BY d.a LIMIT 1",
+        "results": [
+            {
+                "a": 3
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76692, nested path",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`index` = 'order_alias' END AND (ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'Order' END)"
+        },
+        "statements": "SELECT d.a AS field_a, d.b AS a FROM orders AS d USE INDEX (order_alias) WHERE d.test_id = \"order_alias\" AND d.b > 0 ORDER BY d.x.a",
+        "results": [
+            {
+                "field_a": 1,
+                "a": 3
+            },
+            {
+                "field_a": 2,
+                "a": 2
+            },
+            {
+                "field_a": 3,
+                "a": 1
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76692, projection alias uses the index order",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`index` = 'order_alias' END AND NOT (ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'Order' END)"
+        },
+        "statements": "SELECT d.a AS field_a, d.b AS a FROM orders AS d USE INDEX (order_alias) WHERE d.test_id = \"order_alias\" AND d.b > 0 ORDER BY a",
+        "results": [
+            {
+                "field_a": 3,
+                "a": 1
+            },
+            {
+                "field_a": 2,
+                "a": 2
+            },
+            {
+                "field_a": 1,
+                "a": 3
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76692, projection alias uses the index order, LIMIT",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`index` = 'order_alias' END AND NOT (ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'Order' END)"
+        },
+        "statements": "SELECT d.b AS a FROM orders AS d USE INDEX (order_alias) WHERE d.test_id = \"order_alias\" AND d.b > 0 ORDER BY a LIMIT 1",
+        "results": [
+            {
+                "a": 1
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76692, index key projected with another alias",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`index` = 'order_alias' END AND NOT (ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'Order' END)"
+        },
+        "statements": "SELECT d.a AS b, d.b AS a FROM orders AS d USE INDEX (order_alias) WHERE d.test_id = \"order_alias\" AND d.b > 0 ORDER BY d.b",
+        "results": [
+            {
+                "b": 3,
+                "a": 1
+            },
+            {
+                "b": 2,
+                "a": 2
+            },
+            {
+                "b": 1,
+                "a": 3
+            }
+        ]
     }
 ]

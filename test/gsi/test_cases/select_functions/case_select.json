@@ -532,5 +532,470 @@
     "comment": "Case insensitive identifer not permitted for keyspace",
     "statements": "SELECT * FROM `orders`i",
     "error": "Keyspace term must be case sensitive (near line 1, column 15)"
-  }
+  },
+    {
+        "testcase": "MB-76638, SELECT * EXCLUDE, array element of a document in two rows",
+        "statements": "SELECT * EXCLUDE o.items[0] FROM [{\"id\": 1, \"items\": [\"pen\", \"cup\", \"bag\"]}] AS o UNNEST [1, 2] AS x ORDER BY x",
+        "ordered": true,
+        "results": [
+            {
+                "o": {
+                    "id": 1,
+                    "items": [
+                        "cup",
+                        "bag"
+                    ]
+                },
+                "x": 1
+            },
+            {
+                "o": {
+                    "id": 1,
+                    "items": [
+                        "cup",
+                        "bag"
+                    ]
+                },
+                "x": 2
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76638, SELECT * EXCLUDE doesn't change a WITH value",
+        "statements": "WITH c AS ([{\"id\": 1, \"city\": \"Pune\"}, {\"id\": 2, \"city\": \"Goa\"}]) SELECT (SELECT * EXCLUDE x.city FROM c AS x) AS a, (SELECT RAW y.city FROM c AS y) AS b",
+        "ordered": true,
+        "results": [
+            {
+                "a": [
+                    {
+                        "x": {
+                            "id": 1
+                        }
+                    },
+                    {
+                        "x": {
+                            "id": 2
+                        }
+                    }
+                ],
+                "b": [
+                    "Pune",
+                    "Goa"
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76638, SELECT * EXCLUDE, nested, several and wildcard",
+        "statements": "SELECT * EXCLUDE o.a.b, o.a.c.d, o.l[*].x, o.l[1], q FROM [{\"a\": {\"b\": 1, \"c\": {\"d\": 2, \"e\": 3}, \"f\": 4}, \"l\": [{\"x\": 1, \"y\": 1}, {\"x\": 2, \"y\": 2}, {\"x\": 3, \"y\": 3}]}] AS o UNNEST [1, 2] AS q",
+        "ordered": true,
+        "results": [
+            {
+                "o": {
+                    "a": {
+                        "c": {
+                            "e": 3
+                        },
+                        "f": 4
+                    },
+                    "l": [
+                        {
+                            "y": 1
+                        },
+                        {
+                            "y": 3
+                        }
+                    ]
+                }
+            },
+            {
+                "o": {
+                    "a": {
+                        "c": {
+                            "e": 3
+                        },
+                        "f": 4
+                    },
+                    "l": [
+                        {
+                            "y": 1
+                        },
+                        {
+                            "y": 3
+                        }
+                    ]
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76638, SELECT * EXCLUDE, prepare",
+        "statements": "PREPARE FORCE mb76638 FROM SELECT * EXCLUDE o.a FROM [{\"a\": 1, \"b\": 2, \"c\": 3}] AS o WHERE o.a = 1"
+    },
+    {
+        "testcase": "MB-76638, SELECT * EXCLUDE, execute twice",
+        "statements": "EXECUTE mb76638",
+        "ordered": true,
+        "results": [
+            {
+                "o": {
+                    "b": 2,
+                    "c": 3
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76638, SELECT * EXCLUDE, execute twice",
+        "statements": "EXECUTE mb76638",
+        "ordered": true,
+        "results": [
+            {
+                "o": {
+                    "b": 2,
+                    "c": 3
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76643, SELECT * EXCLUDE with ORDER BY on the excluded field",
+        "statements": "SELECT * EXCLUDE o.id FROM [{\"id\": 1, \"city\": \"Pune\"}, {\"id\": 2, \"city\": \"Goa\"}, {\"id\": 3, \"city\": \"Delhi\"}] AS o ORDER BY o.id DESC",
+        "ordered": true,
+        "results": [
+            {
+                "o": {
+                    "city": "Delhi"
+                }
+            },
+            {
+                "o": {
+                    "city": "Goa"
+                }
+            },
+            {
+                "o": {
+                    "city": "Pune"
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76643, SELECT * EXCLUDE with ORDER BY on the excluded field, LIMIT",
+        "statements": "SELECT * EXCLUDE id FROM [{\"id\": 1, \"city\": \"Pune\"}, {\"id\": 2, \"city\": \"Goa\"}, {\"id\": 3, \"city\": \"Delhi\"}] AS o ORDER BY o.id DESC LIMIT 1",
+        "ordered": true,
+        "results": [
+            {
+                "o": {
+                    "city": "Delhi"
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76643, SELECT * EXCLUDE with LET, alias is optional",
+        "statements": "SELECT * EXCLUDE id FROM [{\"id\": 1, \"city\": \"Pune\"}, {\"id\": 2, \"city\": \"Goa\"}, {\"id\": 3, \"city\": \"Delhi\"}] AS o LET n = o.id * -1 ORDER BY n",
+        "ordered": true,
+        "results": [
+            {
+                "o": {
+                    "city": "Delhi"
+                }
+            },
+            {
+                "o": {
+                    "city": "Goa"
+                }
+            },
+            {
+                "o": {
+                    "city": "Pune"
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76643, SELECT * EXCLUDE with ORDER BY on META().id",
+        "statements": "SELECT * EXCLUDE o.orderlines, o.custId FROM orders AS o USE KEYS [\"1200_select_func\", \"1234_select_func\"] ORDER BY META(o).id DESC LIMIT 1",
+        "ordered": true,
+        "results": [
+            {
+                "o": {
+                    "id": "1234",
+                    "test_id": "select_func",
+                    "type": "order"
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76639, ORDER BY on a LET variable",
+        "ordered": true,
+        "statements": "SELECT * FROM [{\"id\": 1, \"price\": 5}, {\"id\": 2, \"price\": 9}, {\"id\": 3, \"price\": 7}] AS o LET total = o.price * 2 ORDER BY total DESC",
+        "results": [
+            {
+                "o": {
+                    "id": 2,
+                    "price": 9
+                }
+            },
+            {
+                "o": {
+                    "id": 3,
+                    "price": 7
+                }
+            },
+            {
+                "o": {
+                    "id": 1,
+                    "price": 5
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76639, ORDER BY on a LET variable, LIMIT",
+        "ordered": true,
+        "statements": "SELECT * FROM [{\"id\": 1, \"price\": 5}, {\"id\": 2, \"price\": 9}, {\"id\": 3, \"price\": 7}] AS o LET total = o.price * 2 ORDER BY total DESC LIMIT 1",
+        "results": [
+            {
+                "o": {
+                    "id": 2,
+                    "price": 9
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76639, ORDER BY on a WITH variable",
+        "ordered": true,
+        "statements": "WITH pri AS ({\"Pune\": 3, \"Goa\": 1, \"Delhi\": 2}) SELECT * FROM [{\"id\": 1, \"city\": \"Pune\"}, {\"id\": 2, \"city\": \"Goa\"}, {\"id\": 3, \"city\": \"Delhi\"}] AS o ORDER BY pri.[o.city]",
+        "results": [
+            {
+                "o": {
+                    "id": 2,
+                    "city": "Goa"
+                }
+            },
+            {
+                "o": {
+                    "id": 3,
+                    "city": "Delhi"
+                }
+            },
+            {
+                "o": {
+                    "id": 1,
+                    "city": "Pune"
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76639, ORDER BY on LET and WITH variables",
+        "ordered": true,
+        "statements": "WITH pri AS ({\"Pune\": 3, \"Goa\": 1, \"Delhi\": 2}) SELECT * FROM [{\"id\": 1, \"city\": \"Pune\"}, {\"id\": 2, \"city\": \"Goa\"}, {\"id\": 3, \"city\": \"Delhi\"}] AS o LET n = pri.[o.city] * -1 ORDER BY n, pri",
+        "results": [
+            {
+                "o": {
+                    "id": 1,
+                    "city": "Pune"
+                }
+            },
+            {
+                "o": {
+                    "id": 3,
+                    "city": "Delhi"
+                }
+            },
+            {
+                "o": {
+                    "id": 2,
+                    "city": "Goa"
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76639, subquery, ORDER BY uses the outer row",
+        "ordered": true,
+        "statements": "SELECT c.f, (SELECT RAW s.o.id FROM (SELECT * FROM [{\"id\": 1, \"price\": 5}, {\"id\": 2, \"price\": 9}, {\"id\": 3, \"price\": 7}] AS o ORDER BY o.price * c.f LIMIT 2) AS s) AS ids FROM [{\"f\": 1}, {\"f\": -1}] AS c ORDER BY c.f",
+        "results": [
+            {
+                "f": -1,
+                "ids": [
+                    2,
+                    3
+                ]
+            },
+            {
+                "f": 1,
+                "ids": [
+                    1,
+                    3
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76639, the variables are not in the result, without ORDER BY",
+        "ordered": true,
+        "statements": "WITH pri AS ({\"Pune\": 3, \"Goa\": 1, \"Delhi\": 2}) SELECT * FROM [{\"id\": 1, \"city\": \"Pune\"}, {\"id\": 2, \"city\": \"Goa\"}, {\"id\": 3, \"city\": \"Delhi\"}] AS o LET n = 1 WHERE pri.[o.city] = 1",
+        "results": [
+            {
+                "o": {
+                    "id": 2,
+                    "city": "Goa"
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76638, EXCLUDE, nothing to delete in a value of a subquery",
+        "statements": "SELECT s.* EXCLUDE t.x.y FROM (SELECT t FROM (SELECT x FROM (SELECT RAW d.custId FROM orders AS d USE KEYS [\"1234_select_func\"]) AS x) AS t) AS s",
+        "results": [
+            {
+                "t": {
+                    "x": "customer312"
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76643, create index",
+        "statements": "CREATE INDEX ix_mb76638 ON orders(test_id, id DESC, type)"
+    },
+    {
+        "testcase": "MB-76643, the index provides the order: the original row is not kept",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan SATISFIES v.`#operator` = 'InitialProject' AND v.discard_original = true END AND EVERY v WITHIN p.plan SATISFIES v.`#operator` != 'Order' END"
+        },
+        "statements": "SELECT * EXCLUDE o.id, o.orderlines, o.`shipped-on`, o.type FROM orders AS o USE INDEX (ix_mb76638) WHERE o.test_id = \"select_func\" ORDER BY o.test_id, o.id DESC",
+        "results": [
+            {
+                "o": {
+                    "custId": "customer38",
+                    "test_id": "select_func"
+                }
+            },
+            {
+                "o": {
+                    "custId": "customer12",
+                    "test_id": "select_func"
+                }
+            },
+            {
+                "o": {
+                    "custId": "customer312",
+                    "test_id": "select_func"
+                }
+            },
+            {
+                "o": {
+                    "custId": "customer18",
+                    "test_id": "select_func"
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76643, the index provides a part of the order",
+        "ordered": true,
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan SATISFIES v.`#operator` = 'InitialProject' AND v.discard_original IS NOT VALUED END AND ANY v WITHIN p.plan SATISFIES v.`#operator` = 'Order' END"
+        },
+        "statements": "SELECT * EXCLUDE o.id, o.orderlines, o.`shipped-on`, o.type FROM orders AS o USE INDEX (ix_mb76638) WHERE o.test_id = \"select_func\" ORDER BY o.test_id, o.custId DESC",
+        "results": [
+            {
+                "o": {
+                    "custId": "customer38",
+                    "test_id": "select_func"
+                }
+            },
+            {
+                "o": {
+                    "custId": "customer312",
+                    "test_id": "select_func"
+                }
+            },
+            {
+                "o": {
+                    "custId": "customer18",
+                    "test_id": "select_func"
+                }
+            },
+            {
+                "o": {
+                    "custId": "customer12",
+                    "test_id": "select_func"
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76643, the index provides a part of the order, excluded field",
+        "ordered": true,
+        "statements": "SELECT * EXCLUDE o.test_id, o.orderlines, o.`shipped-on`, o.type FROM orders AS o USE INDEX (ix_mb76638) WHERE o.test_id = \"select_func\" ORDER BY o.test_id, o.custId DESC",
+        "results": [
+            {
+                "o": {
+                    "custId": "customer38",
+                    "id": "1236"
+                }
+            },
+            {
+                "o": {
+                    "custId": "customer312",
+                    "id": "1234"
+                }
+            },
+            {
+                "o": {
+                    "custId": "customer18",
+                    "id": "1200"
+                }
+            },
+            {
+                "o": {
+                    "custId": "customer12",
+                    "id": "1235"
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76643, drop index",
+        "statements": "DROP INDEX ix_mb76638 ON orders"
+    },
+    {
+        "testcase": "all ORDER BY terms fixed, original row is not kept",
+        "statements": "SELECT o.b FROM [{\"a\": 1, \"b\": 3}, {\"a\": 2, \"b\": 1}] AS o WHERE o.a = 1 ORDER BY o.a",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` = 'InitialProject' AND v.discard_original END"
+        },
+        "results": [
+            {
+                "b": 3
+            }
+        ]
+    }
 ]

@@ -358,6 +358,23 @@ func RunPrepared(mockServer *MockServer, queryParams map[string]interface{}, q, 
 	return run(mockServer, queryParams, q, namespace, namedArgs, positionalArgs, userArgs, true)
 }
 
+/*
+max_parallelism of a request: "max_parallelism" in the queryParams of the test case, else the environment variable
+GSI_MAX_PARALLELISM for all of the tests, e.g. GSI_MAX_PARALLELISM=8 ./runtest.sh order_functions
+Zero if there is neither: use the default. Negative for the number of CPUs.
+*/
+func getMaxParallelism(queryParams map[string]interface{}) int {
+	if p, ok := queryParams["max_parallelism"]; ok {
+		if n, ok := p.(float64); ok {
+			return int(n)
+		}
+	}
+	if n, err := strconv.Atoi(os.Getenv("GSI_MAX_PARALLELISM")); err == nil {
+		return n
+	}
+	return 0
+}
+
 func run(mockServer *MockServer, queryParams map[string]interface{}, q, namespace string, namedArgs map[string]value.Value,
 	positionalArgs value.Values, userArgs map[string]string, prepare bool) *RunResult {
 
@@ -453,6 +470,12 @@ func run(mockServer *MockServer, queryParams map[string]interface{}, q, namespac
 		if b, ok := s.(bool); ok && b {
 			query.SetUseCBO(b)
 		}
+	}
+
+	if n := getMaxParallelism(queryParams); n != 0 {
+		// a request can't exceed the value of the server, which is the one of the cluster settings
+		mockServer.server.SetMaxParallelism(n)
+		query.SetMaxParallelism(n)
 	}
 
 	if f, ok := queryParams["n1ql_feat_ctrl"]; ok {

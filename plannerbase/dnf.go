@@ -9,8 +9,6 @@
 package plannerbase
 
 import (
-	"math"
-
 	"github.com/couchbase/query/expression"
 	"github.com/couchbase/query/util"
 	"github.com/couchbase/query/value"
@@ -620,8 +618,8 @@ func likeRange(expr expression.LikeFunction) expression.Expression {
 		return nil
 	}
 
-	last := len(prefix) - 1
-	if last < 0 || prefix[last] >= math.MaxUint8 {
+	end, ok := expression.LikePrefixEnd(prefix)
+	if !ok {
 		expr.SetExprFlag(expression.EXPR_DEFAULT_LIKE)
 		return nil
 	}
@@ -635,9 +633,7 @@ func likeRange(expr expression.LikeFunction) expression.Expression {
 	// operators.
 
 	ge := expression.NewGE(expr.First(), expression.NewConstant(prefix))
-	bytes := []byte(prefix)
-	bytes[last]++
-	lt := expression.NewLT(expr.First(), expression.NewConstant(string(bytes)))
+	lt := expression.NewLT(expr.First(), expression.NewConstant(end))
 	ge.SetExprFlag(expression.EXPR_DERIVED_FROM_LIKE)
 	lt.SetExprFlag(expression.EXPR_DERIVED_FROM_LIKE)
 	and := expression.NewAnd(ge, lt)

@@ -290,6 +290,8 @@ func getExpiration(options value.Value) (exptime uint32, present bool) {
 
 const _MONTH = uint32(30 * 24 * 60 * 60)
 
+// Change a relative expiration to the absolute one. Unless the caller owns the options, they must be copied: a changed
+// constant of a cached plan is the expiration of all later executions.
 func adjustExpiration(options value.Value, copyOptions bool) value.Value {
 	if options == nil || options.Type() != value.OBJECT {
 		return options
@@ -302,7 +304,8 @@ func adjustExpiration(options value.Value, copyOptions bool) value.Value {
 		expiration += uint32(time.Now().UTC().Unix())
 	}
 	if copyOptions {
-		options = options.CopyForUpdate()
+		// only a top level field is set
+		options = options.Copy()
 	}
 	options.SetField("expiration", expiration)
 	return options

@@ -206,7 +206,7 @@ func (this *builder) buildAnsiJoinOp(node *algebra.AnsiJoin) (op plan.Operator, 
 						}
 					} else {
 						if !joinEnum && !buildRight {
-							this.resetOrder()
+							this.resetHashJoinOrder()
 						}
 						return hjoin, nil
 					}
@@ -248,7 +248,7 @@ func (this *builder) buildAnsiJoinOp(node *algebra.AnsiJoin) (op plan.Operator, 
 						baseKeyspace.SetIndexHintError()
 					}
 					if !joinEnum && !buildRight {
-						this.resetOrder()
+						this.resetHashJoinOrder()
 					}
 					return hjoin, nil
 				}
@@ -262,7 +262,7 @@ func (this *builder) buildAnsiJoinOp(node *algebra.AnsiJoin) (op plan.Operator, 
 					baseKeyspace.SetIndexHintError()
 				}
 				if !joinEnum && !buildRight {
-					this.resetOrder()
+					this.resetHashJoinOrder()
 				}
 				return hjoin, nil
 			}
@@ -294,7 +294,7 @@ func (this *builder) buildAnsiJoinOp(node *algebra.AnsiJoin) (op plan.Operator, 
 				baseKeyspace.SetIndexHintError()
 			}
 			if !joinEnum && !buildRight {
-				this.resetOrder()
+				this.resetHashJoinOrder()
 			}
 			return hjoin, nil
 		}
@@ -349,7 +349,7 @@ func (this *builder) buildAnsiJoinOp(node *algebra.AnsiJoin) (op plan.Operator, 
 					baseKeyspace.SetIndexHintError()
 				}
 				if !joinEnum && !buildRight {
-					this.resetOrder()
+					this.resetHashJoinOrder()
 				}
 				return hjoin, nil
 			} else if nlErr != nil {
@@ -428,8 +428,11 @@ func (this *builder) buildAnsiJoinOp(node *algebra.AnsiJoin) (op plan.Operator, 
 			// for expression term and subquery term, consider hash join
 			// even without USE HASH hint, as long as USE NL is not specified
 			if !joinEnum && !preferNL {
-				hjoin, _, err := this.buildHashJoin(node, filter, selec, nil, nil, nil)
+				hjoin, buildRight, err := this.buildHashJoin(node, filter, selec, nil, nil, nil)
 				if hjoin != nil || err != nil {
+					if hjoin != nil && !buildRight {
+						this.resetHashJoinOrder()
+					}
 					return hjoin, err
 				}
 			}
@@ -573,7 +576,7 @@ func (this *builder) buildAnsiNestOp(node *algebra.AnsiNest) (op plan.Operator, 
 						}
 					} else {
 						if !joinEnum && !buildRight {
-							this.resetOrder()
+							this.resetHashJoinOrder()
 						}
 						return hnest, nil
 					}
@@ -609,7 +612,7 @@ func (this *builder) buildAnsiNestOp(node *algebra.AnsiNest) (op plan.Operator, 
 					baseKeyspace.SetIndexHintError()
 				}
 				if !joinEnum && !buildRight {
-					this.resetOrder()
+					this.resetHashJoinOrder()
 				}
 				return hnest, nil
 			} else if (useKeys || isExternal || leftIsExternal) && hnest != nil && !preferNL {
@@ -622,7 +625,7 @@ func (this *builder) buildAnsiNestOp(node *algebra.AnsiNest) (op plan.Operator, 
 					baseKeyspace.SetIndexHintError()
 				}
 				if !joinEnum && !buildRight {
-					this.resetOrder()
+					this.resetHashJoinOrder()
 				}
 				return hnest, nil
 			}
@@ -654,7 +657,7 @@ func (this *builder) buildAnsiNestOp(node *algebra.AnsiNest) (op plan.Operator, 
 				baseKeyspace.SetIndexHintError()
 			}
 			if !joinEnum && !buildRight {
-				this.resetOrder()
+				this.resetHashJoinOrder()
 			}
 			return hnest, nil
 		}
@@ -709,7 +712,7 @@ func (this *builder) buildAnsiNestOp(node *algebra.AnsiNest) (op plan.Operator, 
 					baseKeyspace.SetIndexHintError()
 				}
 				if !joinEnum && !buildRight {
-					this.resetOrder()
+					this.resetHashJoinOrder()
 				}
 				return hnest, nil
 			} else if nlErr != nil {
@@ -783,8 +786,11 @@ func (this *builder) buildAnsiNestOp(node *algebra.AnsiNest) (op plan.Operator, 
 			// for expression term and subquery term, consider hash join
 			// even without USE HASH hint, as long as USE NL is not specified
 			if !joinEnum && !preferNL {
-				hnest, _, err := this.buildHashNest(node, filter, selec, nil, nil, nil)
+				hnest, buildRight, err := this.buildHashNest(node, filter, selec, nil, nil, nil)
 				if hnest != nil || err != nil {
+					if hnest != nil && !buildRight {
+						this.resetHashJoinOrder()
+					}
 					return hnest, err
 				}
 			}
@@ -1512,10 +1518,15 @@ func (this *builder) buildAnsiJoinSimpleFromTerm(node algebra.SimpleFromTerm, on
 	children := this.children
 	subChildren := this.subChildren
 	lastOp := this.lastOp
+	order := this.order
 	defer func() {
 		this.children = children
 		this.subChildren = subChildren
 		this.lastOp = lastOp
+		// nested-loop join/nest keeps the order of the left hand side: ORDER BY can still use a partial index order
+		if this.partialSortTermCount > 0 {
+			this.order = order
+		}
 	}()
 
 	// new slices of this.children and this.subChildren are made in function
@@ -1991,6 +2002,15 @@ type joinPlannerState struct {
 	coveringScans []plan.CoveringOperator
 	lastOp        plan.Operator
 	filter        expression.Expression
+}
+
+// A hash join/nest that builds on its left-hand side doesn't keep the index order of that side, so what comes after it doesn't
+// need to stay in a single stream for the order either. A cached scan in a correlated subquery needs the single stream as well.
+func (this *builder) resetHashJoinOrder() {
+	if this.order != nil && !this.correlated {
+		this.maxParallelism = 0
+	}
+	this.resetOrder()
 }
 
 func (this *builder) saveJoinPlannerState() *joinPlannerState {

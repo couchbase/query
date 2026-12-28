@@ -65,5 +65,15 @@
              }
         ]
     },
-    { "statements": "DELETE FROM orders USE KEYS ['ttlk01','ttlk01-ttlk01','ttlk02','ttlk02-ttlk02', 'ttlk11', 'ttlk11-ttlk11', 'ttlk12', 'ttlk12-ttlk12', 'ttlk21', 'ttlk22']" }
+    { "statements": "DELETE FROM orders USE KEYS ['ttlk01','ttlk01-ttlk01','ttlk02','ttlk02-ttlk02', 'ttlk11', 'ttlk11-ttlk11', 'ttlk12', 'ttlk12-ttlk12', 'ttlk21', 'ttlk22']" },
+    {"statements": "DELETE FROM orders USE KEYS [\"ttlk31\", \"ttlk32\", \"ttlk33\", \"ttlk34\", \"ttlk35\", \"ttlk36\", \"ttlk37\"]"},
+    {"testcase": "MB-76666, options from the SELECT list", "statements": "UPSERT INTO orders (KEY k, VALUE {\"opts\": opt}, OPTIONS opt) SELECT \"ttlk31\" AS k, {\"expiration\": 1000} AS opt", "results": []},
+    {"testcase": "MB-76666, options from the SELECT list, document", "statements": "SELECT META(o).id, o.opts, META(o).expiration > 1700000000 AS abs FROM orders AS o USE KEYS [\"ttlk31\"] ORDER BY META(o).id", "results": [{"id": "ttlk31", "opts": {"expiration": 1000}, "abs": true}]},
+    {"testcase": "MB-76666, options from a field of the document", "statements": "UPSERT INTO orders (KEY k, VALUE v, OPTIONS v.opts) SELECT \"ttlk32\" AS k, {\"a\": 1, \"opts\": {\"expiration\": 1000}} AS v", "results": []},
+    {"testcase": "MB-76666, options from a field of the document, document", "statements": "SELECT META(o).id, o.opts, META(o).expiration > 1700000000 AS abs FROM orders AS o USE KEYS [\"ttlk32\"] ORDER BY META(o).id", "results": [{"id": "ttlk32", "opts": {"expiration": 1000}, "abs": true}]},
+    {"testcase": "MB-76666, options from LET", "statements": "UPSERT INTO orders (KEY k, VALUE {\"opts\": opt}, OPTIONS opt) SELECT s.k, opt FROM [{\"k\": \"ttlk33\"}, {\"k\": \"ttlk34\"}] AS s LET opt = {\"expiration\": 1000}", "results": []},
+    {"testcase": "MB-76666, options from LET, document", "statements": "SELECT META(o).id, o.opts, META(o).expiration > 1700000000 AS abs FROM orders AS o USE KEYS [\"ttlk33\", \"ttlk34\"] ORDER BY META(o).id", "results": [{"id": "ttlk33", "opts": {"expiration": 1000}, "abs": true}, {"id": "ttlk34", "opts": {"expiration": 1000}, "abs": true}]},
+    {"testcase": "MB-76666, options from a constant source", "statements": "UPSERT INTO orders (KEY k, VALUE {\"opts\": opt}, OPTIONS opt) SELECT s.k, s.opt FROM [{\"k\": \"ttlk35\", \"opt\": {\"expiration\": 1000}}] AS s", "results": []},
+    {"testcase": "MB-76666, options from a constant source, document", "statements": "SELECT META(o).id, o.opts, META(o).expiration > 1700000000 AS abs FROM orders AS o USE KEYS [\"ttlk35\"] ORDER BY META(o).id", "results": [{"id": "ttlk35", "opts": {"expiration": 1000}, "abs": true}]},
+    {"statements": "DELETE FROM orders USE KEYS [\"ttlk31\", \"ttlk32\", \"ttlk33\", \"ttlk34\", \"ttlk35\", \"ttlk36\", \"ttlk37\"]"}
 ]

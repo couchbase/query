@@ -1,0 +1,93 @@
+[
+    {
+        "testcase": "optimizer provides the order",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "cost": true,
+                    "joins": 1,
+                    "orders": 0,
+                    "no_parallel": true
+                }
+            ],
+            "statement": "SELECT p.cost IS NOT MISSING AS cost, ARRAY_COUNT(ARRAY 1 FOR v WITHIN p.plan WHEN v.`#operator` = 'NestedLoopJoin' END) AS joins, ARRAY_COUNT(ARRAY 1 FOR v WITHIN p.plan WHEN v.`#operator` = 'Order' END) AS orders, ARRAY_COUNT(ARRAY 1 FOR v WITHIN p.plan WHEN v.`#operator` = 'Parallel' AND IFMISSING(v.maxParallelism, 0) != 1 END) = 0 AS no_parallel FROM $explan AS p"
+        },
+        "queryParams": {
+            "use_cbo": true
+        },
+        "statements": "SELECT /*+ USE_NL(r) */ l.soa, r.soy FROM orders AS l JOIN orders AS r ON r.sor = l.sox AND r.test_id = \"subq_order\" WHERE l.test_id = \"subq_order\" AND l.soa > 0 ORDER BY l.soa LIMIT 5",
+        "ordered": true,
+        "results": [
+            {
+                "soa": 1,
+                "soy": 259
+            },
+            {
+                "soa": 2,
+                "soy": 518
+            },
+            {
+                "soa": 3,
+                "soy": 777
+            },
+            {
+                "soa": 4,
+                "soy": 27
+            },
+            {
+                "soa": 5,
+                "soy": 286
+            }
+        ]
+    },
+    {
+        "testcase": "optimizer provides the order of a subquery in FROM, outer ORDER BY is needed",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "cost": true,
+                    "joins": 1,
+                    "orders": 1
+                }
+            ],
+            "statement": "SELECT p.cost IS NOT MISSING AS cost, ARRAY_COUNT(ARRAY 1 FOR v WITHIN p.plan WHEN v.`#operator` = 'NestedLoopJoin' END) AS joins, ARRAY_COUNT(ARRAY 1 FOR v WITHIN p.plan WHEN v.`#operator` = 'Order' END) AS orders FROM $explan AS p"
+        },
+        "queryParams": {
+            "use_cbo": true
+        },
+        "statements": "SELECT RAW d.soy FROM (SELECT /*+ USE_NL(r) */ l.soa, r.soy FROM orders AS l JOIN orders AS r ON r.sor = l.sox AND r.test_id = \"subq_order\" WHERE l.test_id = \"subq_order\" AND l.soa > 0 ORDER BY l.soa LIMIT 5) AS d ORDER BY d.soy",
+        "ordered": true,
+        "results": [
+            27,
+            259,
+            286,
+            518,
+            777
+        ]
+    },
+    {
+        "testcase": "optimizer provides the order of a subquery in FROM, outer ORDER BY and LIMIT",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "cost": true,
+                    "joins": 1,
+                    "orders": 1
+                }
+            ],
+            "statement": "SELECT p.cost IS NOT MISSING AS cost, ARRAY_COUNT(ARRAY 1 FOR v WITHIN p.plan WHEN v.`#operator` = 'NestedLoopJoin' END) AS joins, ARRAY_COUNT(ARRAY 1 FOR v WITHIN p.plan WHEN v.`#operator` = 'Order' END) AS orders FROM $explan AS p"
+        },
+        "queryParams": {
+            "use_cbo": true
+        },
+        "statements": "SELECT RAW d.soy FROM (SELECT /*+ USE_NL(r) */ l.soa, r.soy FROM orders AS l JOIN orders AS r ON r.sor = l.sox AND r.test_id = \"subq_order\" WHERE l.test_id = \"subq_order\" AND l.soa > 0 ORDER BY l.soa LIMIT 5) AS d ORDER BY d.soy LIMIT 2",
+        "ordered": true,
+        "results": [
+            27,
+            259
+        ]
+    }
+]

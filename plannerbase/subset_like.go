@@ -9,7 +9,6 @@
 package plannerbase
 
 import (
-	"math"
 	"regexp"
 	"strings"
 
@@ -58,13 +57,10 @@ func (this *subset) visitLike(expr expression.LikeFunction) (interface{}, error)
 
 	var and expression.Expression
 	le := expression.NewLE(expression.NewConstant(prefix), expr.First())
-	last := len(prefix) - 1
-	if prefix[last] < math.MaxUint8 {
-		bytes := []byte(prefix)
-		bytes[last]++
+	if end, ok := expression.LikePrefixEnd(prefix); ok {
 		and = expression.NewAnd(le, expression.NewLT(
 			expr.First(),
-			expression.NewConstant(string(bytes))))
+			expression.NewConstant(end)))
 	} else {
 		and = expression.NewAnd(le, expression.NewLT(
 			expr.First(),

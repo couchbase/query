@@ -718,6 +718,15 @@ func (this *Formalizer) SetAllowedAlias(alias string, isKeyspace bool) {
 	this.allowed.SetField(alias, value.NewValue(ident_flags))
 }
 
+// allow the variables of bindings that another formalizer has already formalized
+func (this *Formalizer) SetAllowedVariables(bindings Bindings, from *Formalizer) {
+	for _, b := range bindings {
+		if ident_val, ok := from.allowed.Field(b.Variable()); ok {
+			this.allowed.SetField(b.Variable(), ident_val)
+		}
+	}
+}
+
 // alias must be non-empty
 func (this *Formalizer) SetAllowedUnnestAlias(alias string) {
 	ident_flags := uint32(IDENT_IS_KEYSPACE | IDENT_IS_UNNEST_ALIAS)
