@@ -57,6 +57,16 @@ func (s mapList) Less(i, j int) bool {
 	return an < bn
 }
 
+// The pairs can be kept after the object they are from is recycled, track the values in them
+func newTrackedPairs(pairs []interface{}) value.Value {
+	for i, p := range pairs {
+		if m, ok := p.(map[string]interface{}); ok {
+			pairs[i] = value.NewTrackedValue(m)
+		}
+	}
+	return value.NewTrackedValue(pairs)
+}
+
 ///////////////////////////////////////////////////
 //
 // ObjectAdd
@@ -297,7 +307,7 @@ func (this *ObjectInnerPairs) Evaluate(item value.Value, context Context) (value
 
 	sort.Sort(mapList(fields))
 
-	return value.NewValue(fields), nil
+	return newTrackedPairs(fields), nil
 }
 
 /*
@@ -374,7 +384,7 @@ func (this *ObjectInnerValues) Evaluate(item value.Value, context Context) (valu
 		values[i] = oa[ns]
 	}
 
-	return value.NewValue(values), nil
+	return value.NewTrackedValue(values), nil
 }
 
 /*
@@ -880,7 +890,7 @@ func (this *ObjectPairs) Evaluate(item value.Value, context Context) (value.Valu
 
 	sort.Sort(mapList(fields))
 
-	return value.NewValue(fields), nil
+	return newTrackedPairs(fields), nil
 }
 
 func (this *ObjectPairs) Constructor() FunctionConstructor {
@@ -1042,7 +1052,7 @@ func (this *ObjectPairsNested) Evaluate(item value.Value, context Context) (valu
 		}
 	}
 
-	return value.NewValue(rv), nil
+	return newTrackedPairs(rv), nil
 }
 
 type pairFilter struct {
@@ -1769,7 +1779,7 @@ func (this *ObjectValues) Evaluate(item value.Value, context Context) (value.Val
 		values[i] = oa[ns]
 	}
 
-	return value.NewValue(values), nil
+	return value.NewTrackedValue(values), nil
 }
 
 /*
@@ -1942,7 +1952,7 @@ func (this *ObjectExtract) Evaluate(item value.Value, context Context) (value.Va
 	if nil == fields {
 		return value.NULL_VALUE, nil
 	}
-	return value.NewValue(fields), nil
+	return newTrackedPairs(fields), nil
 }
 
 /*
@@ -2153,8 +2163,7 @@ func (this *ObjectFilter) Evaluate(item value.Value, context Context) (value.Val
 		}
 	}
 
-	obj := ff.processValueForFields("", arg)
-	return value.NewValue(obj), nil
+	return value.NewValue(trackFiltered(ff.processValueForFields("", arg))), nil
 }
 
 func (this *ObjectFilter) Constructor() FunctionConstructor {
@@ -2195,10 +2204,19 @@ func (this *fieldFilter) getFieldsFromArray(prefix string, a []interface{}) []in
 			this.aNote = keep
 		}
 		if nv != nil {
-			res = append(res, nv)
+			res = append(res, trackFiltered(nv))
 		}
 	}
 	return res
+}
+
+// The filtered object or array is always a new one, with the fields of the original
+func trackFiltered(val interface{}) interface{} {
+	switch val.(type) {
+	case []interface{}, map[string]interface{}:
+		return value.NewTrackedValue(val)
+	}
+	return val
 }
 
 func (this *fieldFilter) getFields(prefix string, m map[string]interface{}) interface{} {
@@ -2225,7 +2243,7 @@ func (this *fieldFilter) getFields(prefix string, m map[string]interface{}) inte
 			// else check nested
 			nv := this.processValueForFields(mname, val)
 			if nv != nil {
-				res[name] = nv
+				res[name] = trackFiltered(nv)
 			}
 		}
 	}

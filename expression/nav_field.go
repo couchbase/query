@@ -158,7 +158,7 @@ func (this *Field) doArrayEvaluate(context Context, first, second value.Value) (
 	if len(rv) == 0 {
 		return value.MISSING_VALUE, nil
 	}
-	return value.NewValue(rv), nil
+	return value.NewTrackedValue(rv), nil
 }
 
 func (this *Field) Alias() string {

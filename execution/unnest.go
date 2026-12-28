@@ -175,6 +175,8 @@ func (this *Unnest) processItem(item value.AnnotatedValue, context *Context) boo
 		// no more
 		if !isValidIndex {
 			if actv != nil {
+				// the array owns act: recycling actv must not release the array's reference
+				act.Track()
 				actv.Recycle()
 			}
 			if av != nil {
@@ -449,6 +451,8 @@ func (this *Unnest) processTimeSeriesItem(item value.AnnotatedValue, context *Co
 		// no more
 		if !isValidIndex {
 			if actv != nil {
+				// the array owns act: recycling actv must not release the array's reference
+				act.Track()
 				actv.Recycle()
 			}
 			if av != nil {

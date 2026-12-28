@@ -76,7 +76,7 @@ func (this *ArrayAppend) Evaluate(item value.Value, context Context) (value.Valu
 		return value.NULL_VALUE, nil
 	}
 
-	return value.NewValue(f), nil
+	return value.NewTrackedValue(f), nil
 }
 
 func (this *ArrayAppend) PropagatesNull() bool {
@@ -240,7 +240,7 @@ func (this *ArrayConcat) Evaluate(item value.Value, context Context) (value.Valu
 		return value.NULL_VALUE, nil
 	}
 
-	return value.NewValue(f), nil
+	return value.NewTrackedValue(f), nil
 }
 
 /*
@@ -688,7 +688,7 @@ func (this *ArrayDistinct) Evaluate(item value.Value, context Context) (value.Va
 		}
 	}
 
-	return value.NewValue(naa), nil
+	return value.NewTrackedValue(naa), nil
 }
 
 /*
@@ -759,7 +759,7 @@ func (this *ArrayFlatten) Evaluate(item value.Value, context Context) (value.Val
 
 	destArr := make([]interface{}, 0, 4*len(arr))
 	destArr = arrayFlattenInto(arr, destArr, depth)
-	return value.NewValue(destArr), nil
+	return value.NewTrackedValue(destArr), nil
 }
 
 func arrayFlattenInto(sourceArr, destArr []interface{}, depth int) []interface{} {
@@ -961,7 +961,7 @@ func (this *ArrayInsert) Evaluate(item value.Value, context Context) (value.Valu
 		ra = append(ra, s[n:]...)
 	}
 
-	return value.NewValue(ra), nil
+	return value.NewTrackedValue(ra), nil
 }
 
 func (this *ArrayInsert) PropagatesNull() bool {
@@ -1077,7 +1077,7 @@ func (this *ArrayIntersect) Evaluate(item value.Value, context Context) (value.V
 		}
 	}
 
-	return value.NewValue(ra), nil
+	return value.NewTrackedValue(ra), nil
 }
 
 /*
@@ -1428,7 +1428,7 @@ func (this *ArrayPrepend) Evaluate(item value.Value, context Context) (value.Val
 	}
 
 	ra = append(ra, s...)
-	return value.NewValue(ra), nil
+	return value.NewTrackedValue(ra), nil
 }
 
 func (this *ArrayPrepend) PropagatesNull() bool {
@@ -1525,7 +1525,7 @@ ploop:
 		ra = append(ra, p)
 	}
 
-	return value.NewValue(ra), nil
+	return value.NewTrackedValue(ra), nil
 }
 
 /*
@@ -1740,7 +1740,7 @@ floop:
 		ra = append(ra, f)
 	}
 
-	return value.NewValue(ra), nil
+	return value.NewTrackedValue(ra), nil
 }
 
 /*
@@ -1829,7 +1829,7 @@ func (this *ArrayRepeat) Evaluate(item value.Value, context Context) (value.Valu
 		ra[i] = first
 	}
 
-	return value.NewValue(ra), nil
+	return value.NewTrackedValue(ra), nil
 }
 
 func (this *ArrayRepeat) PropagatesNull() bool {
@@ -1929,7 +1929,7 @@ func (this *ArrayReplace) Evaluate(item value.Value, context Context) (value.Val
 		}
 	}
 
-	return value.NewValue(ra), nil
+	return value.NewTrackedValue(ra), nil
 }
 
 func (this *ArrayReplace) PropagatesNull() bool {
@@ -2028,7 +2028,7 @@ func (this *ArrayReplaceEquivalent) Evaluate(item value.Value, context Context) 
 		}
 	}
 
-	return value.NewValue(ra), nil
+	return value.NewTrackedValue(ra), nil
 }
 
 func doIsNotDistinct(first value.Value, second value.Value) bool {
@@ -2110,7 +2110,7 @@ func (this *ArrayReverse) Evaluate(item value.Value, context Context) (value.Val
 		ra[i] = aa[n-i]
 	}
 
-	return value.NewValue(ra), nil
+	return value.NewTrackedValue(ra), nil
 }
 
 /*
@@ -2172,7 +2172,7 @@ func (this *ArraySort) Evaluate(item value.Value, context Context) (value.Value,
 	cv := arg.Copy()
 	sorter := value.NewSorter(cv)
 	sort.Sort(sorter)
-	return cv, nil
+	return value.NewTrackedValue(cv.Actual().([]interface{})), nil
 }
 
 /*
@@ -2268,14 +2268,15 @@ func (this *ArrayStar) Evaluate(item value.Value, context Context) (value.Value,
 	// Allocate and populate array for each name
 	for name, _ := range pairs {
 		vals := make([]interface{}, len(dup))
-		pairs[name] = vals
-
 		for i, d := range dup {
-			vals[i], _ = d.Field(name)
+			val, _ := d.Field(name)
+			val.Track() // vals stays a plain slice (see removeMissing()), it doesn't track the values
+			vals[i] = val
 		}
+		pairs[name] = vals
 	}
 
-	return value.NewValue(pairs), nil
+	return value.NewTrackedValue(pairs), nil
 }
 
 var _DUP_POOL = value.NewValuePool(1024)
@@ -2435,7 +2436,7 @@ func (this *ArraySymdiff1) Evaluate(item value.Value, context Context) (value.Va
 		}
 	}
 
-	return value.NewValue(rv), nil
+	return value.NewTrackedValue(rv), nil
 }
 
 /*
@@ -2531,7 +2532,7 @@ func (this *ArraySymdiffn) Evaluate(item value.Value, context Context) (value.Va
 		}
 	}
 
-	return value.NewValue(rv), nil
+	return value.NewTrackedValue(rv), nil
 }
 
 /*
@@ -2615,7 +2616,7 @@ func (this *ArrayUnion) Evaluate(item value.Value, context Context) (value.Value
 		set.AddAll(a)
 	}
 
-	return value.NewValue(set.Items()), nil
+	return value.NewTrackedValue(set.Items()), nil
 }
 
 /*
@@ -2720,7 +2721,7 @@ func (this *ArraySwap) Evaluate(item value.Value, context Context) (value.Value,
 	ra := make([]interface{}, 0, length)
 	ra = append(ra, a...)
 	ra[op], ra[np] = ra[np], ra[op]
-	return value.NewValue(ra), nil
+	return value.NewTrackedValue(ra), nil
 }
 
 func (this *ArraySwap) PropagatesNull() bool {
@@ -2832,7 +2833,7 @@ func (this *ArrayMove) Evaluate(item value.Value, context Context) (value.Value,
 	}
 	a[np] = v
 
-	return value.NewValue(a), nil
+	return value.NewTrackedValue(a), nil
 }
 
 func (this *ArrayMove) PropagatesNull() bool {
@@ -2912,7 +2913,7 @@ func (this *ArrayExcept) Evaluate(item value.Value, context Context) (value.Valu
 		}
 	}
 
-	return value.NewValue(r), nil
+	return value.NewTrackedValue(r), nil
 }
 
 func (this *ArrayExcept) PropagatesNull() bool {

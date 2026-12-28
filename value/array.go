@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"io"
 	"strconv"
+	"sync/atomic"
 
 	"github.com/couchbase/query/util"
 )
@@ -698,6 +699,7 @@ func (this *listValue) unwrap() Value {
 // trackedSliceValue is just like sliceValue, except it does extra Track()/Recycle() for its subelements
 type trackedSliceValue struct {
 	sliceValue
+	refCnt int32 // Track() calls without Recycle()
 }
 
 func newTrackedSliceValue(sl []interface{}) *trackedSliceValue {
@@ -713,7 +715,20 @@ func (this *trackedSliceValue) CopyForUpdate() Value {
 	return &trackedSliceValue{sliceValue: sliceValue(copySlice(this.sliceValue, copyForUpdate))}
 }
 
+// can extend the array, same as listValue: CopyForUpdate() returns this type
 func (this *trackedSliceValue) SetIndex(index int, val interface{}) error {
+	if index >= len(this.sliceValue) {
+		if IsArrayIndexTooLarge(float64(index), len(this.sliceValue)) {
+			return Unsettable(strconv.Itoa(index))
+		}
+		if index < cap(this.sliceValue) {
+			this.sliceValue = this.sliceValue[0 : index+1]
+		} else {
+			slice := make(sliceValue, index+1, index+1+len(this.sliceValue)+1)
+			copy(slice, this.sliceValue)
+			this.sliceValue = slice
+		}
+	}
 	return this.sliceValue.setIndex(index, val, true)
 }
 
@@ -727,7 +742,26 @@ func (this *trackedSliceValue) Append(elems []interface{}) (Value, bool) {
 	return &trackedSliceValue{sliceValue: sliceValue(append(this.sliceValue, elems...))}, true
 }
 
+func (this *trackedSliceValue) Slice(start, end int) (Value, bool) {
+	return trackSlice(this.sliceValue.Slice(start, end))
+}
+
+func (this *trackedSliceValue) SliceTail(start int) (Value, bool) {
+	return trackSlice(this.sliceValue.SliceTail(start))
+}
+
+func trackSlice(val Value, ok bool) (Value, bool) {
+	if sl, isSlice := val.(sliceValue); isSlice {
+		return newTrackedSliceValue(sl[:len(sl):len(sl)]), ok // the rest of the backing array is not ours
+	}
+	return val, ok
+}
+
 func (this *trackedSliceValue) Track() {
+	// the elements need only one reference
+	if atomic.AddInt32(&this.refCnt, 1) > 1 {
+		return
+	}
 	for _, v := range this.sliceValue {
 		if val, ok := v.(Value); ok {
 			val.Track()
@@ -736,6 +770,10 @@ func (this *trackedSliceValue) Track() {
 }
 
 func (this *trackedSliceValue) Recycle() {
+	// negative: recycled by the creator without Track(), release its references of the elements
+	if atomic.AddInt32(&this.refCnt, -1) > 0 {
+		return
+	}
 	for _, v := range this.sliceValue {
 		if val, ok := v.(Value); ok {
 			val.Recycle()
@@ -749,6 +787,9 @@ func (this *trackedSliceValue) WriteSpill(w io.Writer, buf []byte) error {
 	if err == nil {
 		err = writeSpillValue(w, ([]interface{})(this.sliceValue), buf)
 	}
+	if err == nil {
+		err = writeSpillValue(w, this.refCnt, buf)
+	}
 	return err
 }
 
@@ -758,6 +799,12 @@ func (this *trackedSliceValue) ReadSpill(trackMem func(int64) error, r io.Reader
 		this.sliceValue = sliceValue(v.([]interface{}))
 	} else {
 		this.sliceValue = nil
+	}
+	if err == nil {
+		v, err = readSpillValue(nil, r, buf) // not part of the size
+		if err == nil && v != nil {
+			this.refCnt = v.(int32)
+		}
 	}
 	return err
 }

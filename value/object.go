@@ -14,6 +14,7 @@ import (
 	"io"
 	"sort"
 	"strconv"
+	"sync/atomic"
 
 	json "github.com/couchbase/go_json"
 	"github.com/couchbase/query/util"
@@ -709,6 +710,7 @@ var _SMALL_OBJECT_VALUE = objectValue(map[string]interface{}{"": nil})
 // trackedObjectValue is just like objectValue, except it does extra Track()/Recycle() for its subelements
 type trackedObjectValue struct {
 	objectValue
+	refCnt int32 // Track() calls without Recycle()
 }
 
 func newTrackedObjectValue(obj map[string]interface{}) *trackedObjectValue {
@@ -728,6 +730,10 @@ func (this *trackedObjectValue) UnsetField(field string) error {
 }
 
 func (this *trackedObjectValue) Track() {
+	// the elements need only one reference
+	if atomic.AddInt32(&this.refCnt, 1) > 1 {
+		return
+	}
 	for _, v := range this.objectValue {
 		if val, ok := v.(Value); ok {
 			val.Track()
@@ -736,6 +742,10 @@ func (this *trackedObjectValue) Track() {
 }
 
 func (this *trackedObjectValue) Recycle() {
+	// negative: recycled by the creator without Track(), release its references of the elements
+	if atomic.AddInt32(&this.refCnt, -1) > 0 {
+		return
+	}
 	for _, v := range this.objectValue {
 		if val, ok := v.(Value); ok {
 			val.Recycle()
@@ -749,6 +759,9 @@ func (this *trackedObjectValue) WriteSpill(w io.Writer, buf []byte) error {
 	if err == nil {
 		err = writeSpillValue(w, (map[string]interface{})(this.objectValue), buf)
 	}
+	if err == nil {
+		err = writeSpillValue(w, this.refCnt, buf)
+	}
 	return err
 }
 
@@ -758,6 +771,12 @@ func (this *trackedObjectValue) ReadSpill(trackMem func(int64) error, r io.Reade
 		this.objectValue = objectValue(v.(map[string]interface{}))
 	} else {
 		this.objectValue = nil
+	}
+	if err == nil {
+		v, err = readSpillValue(nil, r, buf) // not part of the size
+		if err == nil && v != nil {
+			this.refCnt = v.(int32)
+		}
 	}
 	return err
 }
