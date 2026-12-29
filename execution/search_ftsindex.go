@@ -240,6 +240,28 @@ func (this *IndexFtsSearch) Done() {
 	this.keys, this.pool = this.deltaKeyspaceDone(this.keys, this.pool)
 }
 
+// The check of the documents for a SEARCH() that an operator evaluates
+type searchVerify struct {
+	verify search.SearchVerify
+	err    error
+}
+
+func (this *base) setSearchVerify(sfn *search.Search, verify search.SearchVerify, err error) {
+	if this.searchVerifyMap == nil {
+		this.searchVerifyMap = make(map[*search.Search]searchVerify, 1)
+	}
+	this.searchVerifyMap[sfn] = searchVerify{verify, err}
+}
+
+func (this *opContext) GetSearchVerify(sfn *search.Search) (search.SearchVerify, error) {
+	if this.base == nil {
+		return nil, nil
+	}
+	sv := this.base.searchVerifyMap[sfn]
+	return sv.verify, sv.err
+}
+
+// Prepare the SEARCH() functions of the expressions the operator is going to evaluate
 func SetSearchInfo(aliasMap map[string]string, item value.Value,
 	context *opContext, exprs ...expression.Expression) error {
 	var q, o value.Value
@@ -249,10 +271,6 @@ func SetSearchInfo(aliasMap map[string]string, item value.Value,
 		if expr == nil {
 			continue
 		} else if sfn, ok := expr.(*search.Search); ok {
-			if path, ok := aliasMap[sfn.KeyspaceAlias()]; ok {
-				sfn.SetKeyspacePath(path)
-			}
-
 			// record error as part of search function so that we can raise error
 			// only if search function is invoked
 			var v datastore.Verify
@@ -269,11 +287,11 @@ func SetSearchInfo(aliasMap map[string]string, item value.Value,
 			}
 
 			if err == nil {
-				v, err = ftsverify.NewVerify(sfn.KeyspacePath(), sfn.FieldName(),
-					q, o, context.MaxParallelism())
+				v, err = ftsverify.NewVerify(aliasMap[sfn.KeyspaceAlias()], sfn.FieldName(),
+					q, o, 1) // only this operator uses it
 			}
 
-			sfn.SetVerify(v, err)
+			context.base.setSearchVerify(sfn, v, err)
 		} else if _, ok := expr.(expression.Subquery); !ok {
 			SetSearchInfo(aliasMap, item, context, expr.Children()...)
 		}

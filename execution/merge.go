@@ -24,6 +24,7 @@ import (
 type Merge struct {
 	base
 	plan     *plan.Merge
+	aliasMap map[string]string
 	update   Operator
 	delete   Operator
 	insert   Operator
@@ -39,15 +40,17 @@ type Merge struct {
 	copies   *int64 // number of parallel copies, shared by all of them
 }
 
-func NewMerge(plan *plan.Merge, context *Context, update, delete, insert Operator) *Merge {
+func NewMerge(plan *plan.Merge, context *Context, update, delete, insert Operator,
+	aliasMap map[string]string) *Merge {
 
 	rv := &Merge{
-		plan:    plan,
-		update:  update,
-		delete:  delete,
-		insert:  insert,
-		actions: new(int64),
-		copies:  new(int64),
+		plan:     plan,
+		aliasMap: aliasMap,
+		update:   update,
+		delete:   delete,
+		insert:   insert,
+		actions:  new(int64),
+		copies:   new(int64),
 	}
 	*rv.copies = 1
 
@@ -141,12 +144,13 @@ func (this *Merge) Accept(visitor Visitor) (interface{}, error) {
 
 func (this *Merge) Copy() Operator {
 	rv := &Merge{
-		plan:    this.plan,
-		update:  copyOperator(this.update),
-		delete:  copyOperator(this.delete),
-		insert:  copyOperator(this.insert),
-		actions: this.actions,
-		copies:  this.copies,
+		plan:     this.plan,
+		aliasMap: this.aliasMap,
+		update:   copyOperator(this.update),
+		delete:   copyOperator(this.delete),
+		insert:   copyOperator(this.insert),
+		actions:  this.actions,
+		copies:   this.copies,
 	}
 	go_atomic.AddInt64(this.copies, 1)
 	if this.updates != nil {
@@ -260,6 +264,9 @@ func (this *Merge) RunOnce(context *Context, parent value.Value) {
 			context.Error(err)
 			return
 		}
+
+		SetSearchInfo(this.aliasMap, parent, &this.operatorCtx, this.plan.UpdateFilter(), this.plan.DeleteFilter(),
+			this.plan.InsertFilter())
 
 		legacy := !context.IsFeatureEnabled(util.N1QL_NEW_MERGE)
 		hasLimit := limit >= 0
@@ -444,7 +451,11 @@ func (this *Merge) processAction(item value.AnnotatedValue, context *Context,
 			matched := true
 			if this.plan.UpdateFilter() != nil {
 				val, err := this.plan.UpdateFilter().Evaluate(item, &this.operatorCtx)
-				matched = err == nil && val.Truth()
+				if err != nil {
+					context.Error(errors.NewEvaluationError(err, "MERGE UPDATE filter"))
+					return false
+				}
+				matched = val.Truth()
 			}
 			if matched {
 				// make sure document is not updated multiple times
@@ -490,7 +501,11 @@ func (this *Merge) processAction(item value.AnnotatedValue, context *Context,
 				matched := true
 				if this.plan.DeleteFilter() != nil {
 					val, err := this.plan.DeleteFilter().Evaluate(item, &this.operatorCtx)
-					matched = err == nil && val.Truth()
+					if err != nil {
+						context.Error(errors.NewEvaluationError(err, "MERGE DELETE filter"))
+						return false
+					}
+					matched = val.Truth()
 				}
 				if matched {
 					// make sure document is not updated multiple times
@@ -620,7 +635,11 @@ func (this *Merge) processAction(item value.AnnotatedValue, context *Context,
 			matched := true
 			if this.plan.InsertFilter() != nil {
 				val, err := this.plan.InsertFilter().Evaluate(item, &this.operatorCtx)
-				matched = err == nil && val.Truth()
+				if err != nil {
+					context.Error(errors.NewEvaluationError(err, "MERGE INSERT filter"))
+					return false
+				}
+				matched = val.Truth()
 			}
 			if matched {
 				if this.inserted[key] {

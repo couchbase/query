@@ -17,12 +17,14 @@ import (
 
 type Join struct {
 	joinBase
-	plan *plan.Join
+	plan     *plan.Join
+	aliasMap map[string]string
 }
 
-func NewJoin(plan *plan.Join, context *Context) *Join {
+func NewJoin(plan *plan.Join, context *Context, aliasMap map[string]string) *Join {
 	rv := &Join{
-		plan: plan,
+		plan:     plan,
+		aliasMap: aliasMap,
 	}
 
 	newJoinBase(&rv.joinBase, context)
@@ -38,7 +40,8 @@ func (this *Join) Accept(visitor Visitor) (interface{}, error) {
 
 func (this *Join) Copy() Operator {
 	rv := &Join{
-		plan: this.plan,
+		plan:     this.plan,
+		aliasMap: this.aliasMap,
 	}
 	this.joinBase.copy(&rv.joinBase)
 	this.mk.validate = this.mk.validate
@@ -67,8 +70,9 @@ func (this *Join) processItem(item value.AnnotatedValue, context *Context) bool 
 	return this.joinEnbatch(doc, this, context)
 }
 
-func (this *Join) beforeItems(context *Context, item value.Value) bool {
+func (this *Join) beforeItems(context *Context, parent value.Value) bool {
 	this.mk.reset()
+	SetSearchInfo(this.aliasMap, parent, &this.operatorCtx, this.plan.OnFilter())
 	return true
 }
 

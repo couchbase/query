@@ -17,12 +17,14 @@ import (
 
 type Nest struct {
 	joinBase
-	plan *plan.Nest
+	plan     *plan.Nest
+	aliasMap map[string]string
 }
 
-func NewNest(plan *plan.Nest, context *Context) *Nest {
+func NewNest(plan *plan.Nest, context *Context, aliasMap map[string]string) *Nest {
 	rv := &Nest{
-		plan: plan,
+		plan:     plan,
+		aliasMap: aliasMap,
 	}
 
 	newJoinBase(&rv.joinBase, context)
@@ -38,7 +40,8 @@ func (this *Nest) Accept(visitor Visitor) (interface{}, error) {
 
 func (this *Nest) Copy() Operator {
 	rv := &Nest{
-		plan: this.plan,
+		plan:     this.plan,
+		aliasMap: this.aliasMap,
 	}
 	this.joinBase.copy(&rv.joinBase)
 	this.mk.validate = this.mk.validate
@@ -66,8 +69,9 @@ func (this *Nest) processItem(item value.AnnotatedValue, context *Context) bool 
 	return this.joinEnbatch(doc, this, context)
 }
 
-func (this *Nest) beforeItems(context *Context, item value.Value) bool {
+func (this *Nest) beforeItems(context *Context, parent value.Value) bool {
 	this.mk.reset()
+	SetSearchInfo(this.aliasMap, parent, &this.operatorCtx, this.plan.OnFilter())
 	return true
 }
 

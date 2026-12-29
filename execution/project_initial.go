@@ -25,6 +25,7 @@ type InitialProject struct {
 	plan       *plan.InitialProject
 	order      []string
 	exclusions [][]string
+	copyTerms  []value.Tristate // if exclusions is set: whether the term has to be copied
 }
 
 var _INITPROJ_OP_POOL util.FastPool
@@ -66,6 +67,7 @@ func (this *InitialProject) RunOnce(context *Context, parent value.Value) {
 func (this *InitialProject) beforeItems(context *Context, parent value.Value) bool {
 	this.order = nil
 	this.exclusions = nil
+	this.copyTerms = nil
 	return true
 }
 
@@ -173,6 +175,7 @@ func (this *InitialProject) afterItems(context *Context) {
 		context.AddPhaseOperator(ADVISOR)
 	}
 	this.exclusions = nil
+	this.copyTerms = nil
 }
 
 // Whether an unprefixed star must not change the row to get the result. EXCLUDE may remove something from a document that is
@@ -225,7 +228,7 @@ func (this *InitialProject) processTerms(item value.AnnotatedValue, context *Con
 		return false
 	}
 
-	for _, term := range this.plan.Terms() {
+	for i, term := range this.plan.Terms() {
 		alias := term.Result().Alias()
 		if alias != "" {
 			v, err := term.Result().Expression().Evaluate(item, &this.operatorCtx)
@@ -244,30 +247,8 @@ func (this *InitialProject) processTerms(item value.AnnotatedValue, context *Con
 				order[alias] = nextOrder
 				nextOrder++
 			}
-			// check if we must copy to support the EXCLUDE clause; check if term is referenced in an exclusion (first element)
-			// as alias is constant we can cache the result
-			if term.MustCopy() == value.NONE {
-				if len(exclusions) > 0 {
-					found := false
-					for i := range exclusions {
-						if exclusions[i][0][0] == 'i' && strings.ToLower(exclusions[i][0][1:]) == strings.ToLower(alias) {
-							found = true
-							break
-						} else if exclusions[i][0][1:] == alias {
-							found = true
-							break
-						}
-					}
-					if found {
-						v = v.CopyForUpdate()
-						if this.exclusions != nil {
-							term.SetMustCopy(value.TRUE)
-						}
-					} else if this.exclusions != nil {
-						term.SetMustCopy(value.FALSE)
-					}
-				}
-			} else if term.MustCopy() == value.TRUE {
+			// check if we must copy to support the EXCLUDE clause
+			if len(exclusions) > 0 && this.mustCopy(i, alias, exclusions) {
 				v = v.CopyForUpdate()
 			}
 
@@ -404,6 +385,29 @@ func (this sortableList) Less(i int, j int) bool {
 }
 func (this sortableList) Swap(i int, j int) {
 	this.list[i], this.list[j] = this.list[j], this.list[i]
+}
+
+// Whether a term is referenced in an exclusion (first element). As the alias is constant the result is kept with the
+// exclusions: not in the plan, other executions exclude other fields if EXCLUDE has parameters.
+func (this *InitialProject) mustCopy(term int, alias string, exclusions [][]string) bool {
+	if this.exclusions != nil {
+		if this.copyTerms == nil {
+			this.copyTerms = make([]value.Tristate, len(this.plan.Terms()))
+		} else if this.copyTerms[term] != value.NONE {
+			return this.copyTerms[term] == value.TRUE
+		}
+	}
+	found := false
+	for _, e := range exclusions {
+		if (e[0][0] == 'i' && strings.ToLower(e[0][1:]) == strings.ToLower(alias)) || e[0][1:] == alias {
+			found = true
+			break
+		}
+	}
+	if this.exclusions != nil {
+		this.copyTerms[term] = value.ToTristate(found)
+	}
+	return found
 }
 
 func (this *InitialProject) getExclusions(singlequalification bool, item value.AnnotatedValue, context *Context) (

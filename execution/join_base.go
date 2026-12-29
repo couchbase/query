@@ -232,7 +232,10 @@ func (this *joinBase) nestEntries(keyCount map[string]int, pairMap map[string]va
 				keyCount[key]--
 
 				if onFilter != nil {
-					result, err := onFilter.Evaluate(jv, context)
+					// the filter refers to the document by its alias, and to the outer keyspaces
+					joined := value.NewAnnotatedValue(av.Copy())
+					joined.SetField(alias, jv)
+					result, err := onFilter.Evaluate(joined, context)
 					if err != nil {
 						context.Error(errors.NewEvaluationError(err, "lookup nest filter"))
 						return false
