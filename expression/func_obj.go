@@ -2582,6 +2582,13 @@ func checkParsedPath(exp Expression, text string) error {
 	return nil
 }
 
+// If the value that gives a name or position in the path is NULL or MISSING for an item there is nothing to refer to, as for a
+// path that is a NULL string. This is an error if it is a constant.
+func isNoReference(v value.Value, ex Expression) bool {
+	return (v.Type() == value.NULL || v.Type() == value.MISSING) && ex.StaticNoVariable() == nil
+}
+
+// Returns nil if there is no reference for this item
 func getReference(ex Expression, item value.AnnotatedValue, context Context) ([]string, error) {
 	var res []string
 	switch e := ex.(type) {
@@ -2597,13 +2604,15 @@ func getReference(ex Expression, item value.AnnotatedValue, context Context) ([]
 			if err != nil {
 				return nil, err
 			}
-			if r.Type() == value.NULL || r.Type() == value.MISSING {
+			if isNoReference(r, e.Second()) {
+				return nil, nil
+			} else if r.Type() == value.NULL || r.Type() == value.MISSING {
 				return nil, errors.NewInvalidExpressionError(e.String(), "NULL or missing field name")
 			}
 			res = append(res, " "+r.ToString())
 		}
 		ref, err := getReference(e.First(), item, context)
-		if err != nil {
+		if err != nil || ref == nil {
 			return nil, err
 		}
 		res = append(res, ref...)
@@ -2616,7 +2625,7 @@ func getReference(ex Expression, item value.AnnotatedValue, context Context) ([]
 	case *ArrayStar:
 		res = append(res, "*")
 		ref, err := getReference(e.Operand(), item, context)
-		if err != nil {
+		if err != nil || ref == nil {
 			return nil, err
 		}
 		res = append(res, ref...)
@@ -2628,6 +2637,8 @@ func getReference(ex Expression, item value.AnnotatedValue, context Context) ([]
 			v, err := startEx.Evaluate(item, context)
 			if err != nil {
 				return nil, err
+			} else if isNoReference(v, startEx) {
+				return nil, nil
 			} else if v.Type() == value.NUMBER {
 				start = int(value.AsNumberValue(v).Int64())
 			} else {
@@ -2639,6 +2650,8 @@ func getReference(ex Expression, item value.AnnotatedValue, context Context) ([]
 			v, err := endEx.Evaluate(item, context)
 			if err != nil {
 				return nil, err
+			} else if isNoReference(v, endEx) {
+				return nil, nil
 			} else if v.Type() == value.NUMBER {
 				end = int(value.AsNumberValue(v).Int64())
 				if end < 0 {
@@ -2650,7 +2663,7 @@ func getReference(ex Expression, item value.AnnotatedValue, context Context) ([]
 		}
 		if (end >= start || end == -1) && start >= 0 {
 			ref, err := getReference(e.Operands()[0], item, context)
-			if err != nil {
+			if err != nil || ref == nil {
 				return nil, err
 			}
 			res = append([]string{fmt.Sprintf("%d:%d", start, end)}, ref...)
@@ -2661,6 +2674,8 @@ func getReference(ex Expression, item value.AnnotatedValue, context Context) ([]
 		second, err := e.Second().Evaluate(item, context)
 		if err != nil {
 			return nil, err
+		} else if isNoReference(second, e.Second()) {
+			return nil, nil
 		} else {
 			if second.Type() == value.STRING {
 				if second.Actual().(string) == "*" {
@@ -2679,7 +2694,7 @@ func getReference(ex Expression, item value.AnnotatedValue, context Context) ([]
 				return nil, errors.NewInvalidExpressionError(e.String(), "Invalid array element")
 			}
 			ref, err := getReference(e.First(), item, context)
-			if err != nil {
+			if err != nil || ref == nil {
 				return nil, err
 			}
 			res = append(res, ref...)
@@ -2699,90 +2714,201 @@ func reverseReference(in []string) []string {
 	return in
 }
 
-func GetReferences(exs Expressions, item value.AnnotatedValue, context Context, singleQualification bool) (
+/*
+The operands of a path (ex: EXCLUDE d.[d.hide], d.items[d.skip]) that are evaluated to get the path: a field name that is not
+fixed, the position of an element, the bounds of a slice. next is the rest of the path. The names in the path itself are not
+values: they are the names of fields in the result.
+*/
+func pathOperands(ex Expression) (operands Expressions, next Expression, path bool) {
+	switch e := ex.(type) {
+	case *Identifier:
+		return nil, nil, true
+	case *Field:
+		if _, ok := e.Second().(*FieldName); ok {
+			return nil, e.First(), true
+		}
+		return e.operands[1:], e.First(), true
+	case *Element:
+		return e.operands[1:], e.First(), true
+	case *Slice:
+		return e.operands[1:], e.operands[0], true
+	case *ArrayStar:
+		return nil, e.Operand(), true
+	}
+	return nil, nil, false
+}
+
+/*
+Replace the constant strings in exs that use values in their paths (ex: EXCLUDE "d.[d.hide]") with the paths, so that the values
+are known when the statement is prepared. The other strings are not changed, errors in them are for GetReferences().
+*/
+func ExpandReferences(exs Expressions, parse func(string) (Expression, error)) Expressions {
+	rv := make(Expressions, 0, len(exs))
+	for _, ex := range exs {
+		if paths := referencesInString(ex, parse); paths != nil {
+			rv = append(rv, paths...)
+		} else {
+			rv = append(rv, ex)
+		}
+	}
+	return rv
+}
+
+// Returns nil if ex isn't a constant string, or no values are used in it
+func referencesInString(ex Expression, parse func(string) (Expression, error)) Expressions {
+	if _, _, path := pathOperands(ex); path {
+		return nil
+	}
+	v := ex.Value()
+	if v == nil || v.Type() != value.STRING {
+		return nil
+	}
+	var paths Expressions
+	constant := true
+	for _, str := range splitStrings(v.ToString()) {
+		path, err := parse(str)
+		if err != nil || checkParsedPath(path, str) != nil {
+			return nil
+		}
+		for next := path; next != nil; {
+			var ok bool
+			if _, next, ok = pathOperands(next); !ok {
+				return nil
+			}
+		}
+		constant = constant && isConstantPath(path)
+		paths = append(paths, path)
+	}
+	if constant {
+		return nil
+	}
+	return paths
+}
+
+/*
+The expressions that are evaluated to get the references of exs, see GetReferences().
+*/
+func ReferenceValues(exs Expressions) Expressions {
+	var rv Expressions
+	for _, ex := range exs {
+		if _, _, path := pathOperands(ex); !path {
+			rv = append(rv, ex)
+			continue
+		}
+		for ex != nil {
+			operands, next, _ := pathOperands(ex)
+			rv = append(rv, operands...)
+			ex = next
+		}
+	}
+	return rv
+}
+
+/*
+Map the expressions ReferenceValues() returns.
+*/
+func MapReferenceValues(exs Expressions, mapper Mapper) error {
+	for i, ex := range exs {
+		if _, _, path := pathOperands(ex); !path {
+			expr, err := mapper.Map(ex)
+			if err != nil {
+				return err
+			}
+			exs[i] = expr
+			continue
+		}
+		for ex != nil {
+			// the operands are a slice of those of the expression
+			operands, next, _ := pathOperands(ex)
+			for j, op := range operands {
+				expr, err := mapper.Map(op)
+				if err != nil {
+					return err
+				}
+				operands[j] = expr
+			}
+			ex = next
+		}
+	}
+	return nil
+}
+
+// Whether the path is the same for all items
+func isConstantPath(ex Expression) bool {
+	for ex != nil {
+		operands, next, _ := pathOperands(ex)
+		for _, op := range operands {
+			if op.StaticNoVariable() == nil {
+				return false
+			}
+		}
+		ex = next
+	}
+	return true
+}
+
+/*
+The paths exs refer to. Also returns whether they are the same for all items.
+If the first name of a path is optional, row is the item with only the names it can be. Otherwise it is nil.
+*/
+func GetReferences(exs Expressions, item value.AnnotatedValue, context Context, row value.AnnotatedValue) (
 	[][]string, bool, error) {
 
 	var references [][]string
 	constant := true
+
+	// text is set if the path is from a string that is only known now. The planner doesn't know the values it uses, they may not be
+	// in the item: a MISSING one is an error, or what has to be excluded is in the result.
+	add := func(ex Expression, text string) error {
+		constant = constant && isConstantPath(ex)
+		ref, err := getReference(ex, item, context)
+		if err != nil {
+			return err
+		} else if ref == nil {
+			if text != "" {
+				return errors.NewInvalidExpressionError(text, "NULL or missing value in the path")
+			}
+			return nil
+		}
+		if row != nil {
+			ref = checkBinding(row, ref)
+		}
+		references = append(references, reverseReference(ref))
+		return nil
+	}
+
 	for _, ex := range exs {
-		switch ex.(type) {
-		case *Field:
-			ref, err := getReference(ex, item, context)
-			if err != nil {
+		if _, _, path := pathOperands(ex); path {
+			if err := add(ex, ""); err != nil {
 				return nil, false, err
 			}
-			if singleQualification {
-				ref = checkBinding(item, ref)
-			}
-			references = append(references, reverseReference(ref))
-		case *Identifier:
-			ref, err := getReference(ex, item, context)
-			if err != nil {
-				return nil, false, err
-			}
-			if singleQualification {
-				ref = checkBinding(item, ref)
-			}
-			references = append(references, reverseReference(ref))
-		case *Slice:
-			ref, err := getReference(ex, item, context)
-			if err != nil {
-				return nil, false, err
-			}
-			if singleQualification {
-				ref = checkBinding(item, ref)
-			}
-			references = append(references, reverseReference(ref))
-		case *Element:
-			ref, err := getReference(ex, item, context)
-			if err != nil {
-				return nil, false, err
-			}
-			if singleQualification {
-				ref = checkBinding(item, ref)
-			}
-			references = append(references, reverseReference(ref))
-		case *ArrayStar:
-			ref, err := getReference(ex, item, context)
-			if err != nil {
-				return nil, false, err
-			}
-			if singleQualification {
-				ref = checkBinding(item, ref)
-			}
-			references = append(references, reverseReference(ref))
-		default:
-			v, err := ex.Evaluate(item, context)
-			if err != nil {
-				return nil, false, err
-			}
-			constant = constant && ex.StaticNoVariable() != nil
-			if v.Type() == value.STRING {
-				strs := splitStrings(v.ToString())
-				for _, str := range strs {
-					exp, err := parsePath(context, str)
-					if err != nil {
-						if strings.Index(err.Error(), "syntax error") != -1 {
-							err = errors.NewParsingError(err, str)
-						}
+			continue
+		}
+		v, err := ex.Evaluate(item, context)
+		if err != nil {
+			return nil, false, err
+		}
+		constant = constant && ex.StaticNoVariable() != nil
+		if v.Type() == value.STRING {
+			strs := splitStrings(v.ToString())
+			for _, str := range strs {
+				exp, err := parsePath(context, str)
+				if err != nil {
+					if strings.Index(err.Error(), "syntax error") != -1 {
+						err = errors.NewParsingError(err, str)
+					}
+					return nil, false, err
+				}
+				if e, ok := exp.(Expression); ok {
+					if err := add(e, str); err != nil {
 						return nil, false, err
 					}
-					if e, ok := exp.(Expression); ok {
-						ref, err := getReference(e, item, context)
-						if err != nil {
-							return nil, false, err
-						}
-						if singleQualification {
-							ref = checkBinding(item, ref)
-						}
-						references = append(references, reverseReference(ref))
-					} else {
-						return nil, false, errors.NewInvalidExpressionError(str, nil)
-					}
+				} else {
+					return nil, false, errors.NewInvalidExpressionError(str, nil)
 				}
-			} else if v.Type() != value.MISSING && v.Type() != value.NULL {
-				return nil, false, errors.NewUnsupportedExpressionError(ex.String(), "Does not evaluate to a string")
 			}
+		} else if v.Type() != value.MISSING && v.Type() != value.NULL {
+			return nil, false, errors.NewUnsupportedExpressionError(ex.String(), "Does not evaluate to a string")
 		}
 	}
 	if len(references) > 0 {

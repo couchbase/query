@@ -104,7 +104,7 @@ func (this *Projection) Signature() value.Value {
 }
 
 /*
-This method maps the result expressions.
+This method maps the result expressions, and the values used in the EXCLUDE clause.
 */
 func (this *Projection) MapExpressions(mapper expression.Mapper) (err error) {
 	for _, term := range this.terms {
@@ -114,11 +114,12 @@ func (this *Projection) MapExpressions(mapper expression.Mapper) (err error) {
 		}
 	}
 
-	return
+	return expression.MapReferenceValues(this.exclude, mapper)
 }
 
 /*
-Returns all contained Expressions.
+Returns all contained Expressions. For the EXCLUDE clause these are the values it uses (ex: d.hidden || "", or d.hide in
+d.[d.hide]). The paths are not included: they name what is removed from the result, nothing is read from the document.
 */
 func (this *Projection) Expressions() expression.Expressions {
 	exprs := make(expression.Expressions, 0, len(this.terms))
@@ -129,7 +130,7 @@ func (this *Projection) Expressions() expression.Expressions {
 		}
 	}
 
-	return exprs
+	return append(exprs, expression.ReferenceValues(this.exclude)...)
 }
 
 /*

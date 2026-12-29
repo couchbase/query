@@ -212,17 +212,9 @@ func (this *InitialProject) processTerms(item value.AnnotatedValue, context *Con
 
 	bindingNames := this.plan.BindingNames()
 
-	// If the only term is an unprefixed star the keyspace alias is optional in the exclusions. The LET variables are not in the
-	// result, so they don't count when checking if there is only one alias.
-	row := item
+	// If the only term is an unprefixed star the keyspace alias is optional in the exclusions
 	onlyStar := n == 1 && this.plan.Terms()[0].Result().Star() && this.plan.Terms()[0].Result().Self()
-	if onlyStar && len(bindingNames) > 0 && this.exclusions == nil {
-		row = item.Copy().(value.AnnotatedValue)
-		for k, _ := range bindingNames {
-			row.UnsetField(k)
-		}
-	}
-	exclusions, err := this.getExclusions(onlyStar, row, context)
+	exclusions, err := this.getExclusions(onlyStar, item, context)
 	if err != nil {
 		context.Error(errors.NewEvaluationError(err, "projection"))
 		return false
@@ -424,8 +416,19 @@ func (this *InitialProject) getExclusions(singlequalification bool, item value.A
 	} else {
 		var cache bool
 		var err error
+		var row value.AnnotatedValue
+		if singlequalification {
+			// the LET variables are not in the result, so they don't count when checking if there is only one alias
+			row = item
+			if len(this.plan.BindingNames()) > 0 {
+				row = item.Copy().(value.AnnotatedValue)
+				for k, _ := range this.plan.BindingNames() {
+					row.UnsetField(k)
+				}
+			}
+		}
 		exclusions, cache, err = expression.GetReferences(this.plan.Projection().Exclude(), item, &this.operatorCtx,
-			singlequalification)
+			row)
 		if err != nil {
 			return nil, err
 		}

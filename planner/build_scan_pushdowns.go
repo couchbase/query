@@ -573,8 +573,9 @@ func (this *builder) canPushDownProjectionDistinct(entry *indexEntry, projection
 	}
 
 	// all projections needs to be part of the index keys
-	for _, expr := range projection.Expressions() {
-		if expr.Value() == nil {
+	for _, term := range projection.Terms() {
+		expr := term.Expression()
+		if expr != nil && expr.Value() == nil {
 			if _, ok := hash[expr.String()]; !ok {
 				return false
 			}

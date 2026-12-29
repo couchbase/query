@@ -219,6 +219,14 @@ func (this *builder) VisitSubselect(node *algebra.Subselect) (interface{}, error
 			}
 		}
 
+		// so are the values used in EXCLUDE
+		for _, expr := range expression.ReferenceValues(node.Projection().Exclude()) {
+			err = constrainGroupTerm(expr, groupKeys, allowed)
+			if err != nil {
+				return nil, err
+			}
+		}
+
 		if this.order != nil {
 			allow_flags := value.NewValue(uint32(expression.IDENT_IS_PROJ_ALIAS))
 			for _, t := range proj {

@@ -1153,7 +1153,7 @@ opt_exclude:
 |
 EXCLUDE exprs
 {
-    $$ = $2
+    $$ = expression.ExpandReferences($2, ParseExpression)
 }
 ;
 
