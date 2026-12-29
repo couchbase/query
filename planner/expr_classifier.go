@@ -579,6 +579,16 @@ func (this *exprClassifier) extractExpr(or *expression.Or, keyspaceName string) 
 				fltrExpr := fl.FltrExpr()
 				origExpr := fl.OrigExpr()
 
+				// leave out volatile expressions, since the extracted predicate would
+				// evaluate them separately from the original OR predicate (leaving out
+				// a term of an AND only makes the extracted predicate less restrictive)
+				if fltrExpr.HasNonNowVolatileExpr() {
+					continue
+				}
+				if origExpr != nil && origExpr.HasNonNowVolatileExpr() {
+					origExpr = fltrExpr
+				}
+
 				if newTerm == nil {
 					newTerm = fltrExpr
 				} else {
