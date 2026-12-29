@@ -1019,5 +1019,137 @@
                 "ta": 2
             }
         ]
+    },
+    {
+        "testcase": "MB-76783, part 1: hash join USE HASH(BUILD), WHERE compares an UNNEST element with the unnested document",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'HashJoin' END AND NOT ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'HashJoin' AND ANY e IN ARRAY_CONCAT(v.build_exprs, v.probe_exprs) SATISFIES CONTAINS(e, '`u`') END END"
+        },
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT l.c11, META(r).id, u FROM shellTest AS r JOIN shellTest AS l USE HASH(BUILD) ON r.c21 = l.c11 AND l.type = \"left\" UNNEST r.a21 AS u WHERE r.type = \"right\" AND u = r.c21 ORDER BY l.c11, META(r).id",
+        "results": [
+            {
+                "c11": 1,
+                "id": "test21_ansijoin",
+                "u": 1
+            },
+            {
+                "c11": 2,
+                "id": "test22_ansijoin",
+                "u": 2
+            },
+            {
+                "c11": 2,
+                "id": "test23_ansijoin",
+                "u": 2
+            },
+            {
+                "c11": 3,
+                "id": "test24_ansijoin",
+                "u": 3
+            },
+            {
+                "c11": 3,
+                "id": "test25_ansijoin",
+                "u": 3
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76783, part 2: hash join USE HASH(PROBE), WHERE compares an UNNEST element with the unnested document",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'HashJoin' END AND NOT ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'HashJoin' AND ANY e IN ARRAY_CONCAT(v.build_exprs, v.probe_exprs) SATISFIES CONTAINS(e, '`u`') END END"
+        },
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT l.c11, META(r).id, u FROM shellTest AS r JOIN shellTest AS l USE HASH(PROBE) ON r.c21 = l.c11 AND l.type = \"left\" UNNEST r.a21 AS u WHERE r.type = \"right\" AND u = r.c21 ORDER BY l.c11, META(r).id",
+        "results": [
+            {
+                "c11": 1,
+                "id": "test21_ansijoin",
+                "u": 1
+            },
+            {
+                "c11": 2,
+                "id": "test22_ansijoin",
+                "u": 2
+            },
+            {
+                "c11": 2,
+                "id": "test23_ansijoin",
+                "u": 2
+            },
+            {
+                "c11": 3,
+                "id": "test24_ansijoin",
+                "u": 3
+            },
+            {
+                "c11": 3,
+                "id": "test25_ansijoin",
+                "u": 3
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76783, part 3: hash join USE HASH(BUILD), WHERE compares the unnested document with an UNNEST element",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'HashJoin' END AND NOT ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'HashJoin' AND ANY e IN ARRAY_CONCAT(v.build_exprs, v.probe_exprs) SATISFIES CONTAINS(e, '`u`') END END"
+        },
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT l.c11, META(r).id, u FROM shellTest AS r JOIN shellTest AS l USE HASH(BUILD) ON r.c21 = l.c11 AND l.type = \"left\" UNNEST r.a21 AS u WHERE r.type = \"right\" AND r.c21 = u ORDER BY l.c11, META(r).id",
+        "results": [
+            {
+                "c11": 1,
+                "id": "test21_ansijoin",
+                "u": 1
+            },
+            {
+                "c11": 2,
+                "id": "test22_ansijoin",
+                "u": 2
+            },
+            {
+                "c11": 2,
+                "id": "test23_ansijoin",
+                "u": 2
+            },
+            {
+                "c11": 3,
+                "id": "test24_ansijoin",
+                "u": 3
+            },
+            {
+                "c11": 3,
+                "id": "test25_ansijoin",
+                "u": 3
+            }
+        ]
     }
 ]
