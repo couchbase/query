@@ -1083,5 +1083,304 @@
                 "c11": 4
             }
         ]
+    },
+    {
+        "testcase": "MB-76797, part 1, LEFT JOIN, WHERE EVERY over IFMISSING() of the subservient side",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`outer` = true END"
+        },
+        "statements": "SELECT l.k FROM [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}] AS l LEFT JOIN [{\"k\": 1, \"a\": 7, \"tags\": [\"new\"]}] AS r ON r.k = l.k WHERE EVERY t IN IFMISSING(r.tags, []) SATISFIES t = \"new\" END ORDER BY l.k",
+        "ordered": true,
+        "results": [
+            {
+                "k": 1
+            },
+            {
+                "k": 2
+            },
+            {
+                "k": 3
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76797, part 2, LEFT JOIN, WHERE ANY over IFMISSINGORNULL() of the subservient side",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`outer` = true END"
+        },
+        "statements": "SELECT l.k FROM [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}] AS l LEFT JOIN [{\"k\": 1, \"a\": 7, \"tags\": [\"new\"]}] AS r ON r.k = l.k WHERE ANY t IN IFMISSINGORNULL(r.tags, [\"none\"]) SATISFIES t = \"none\" END ORDER BY l.k",
+        "ordered": true,
+        "results": [
+            {
+                "k": 2
+            },
+            {
+                "k": 3
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76797, part 3, LEFT JOIN, WHERE ANY over an array constructor with the subservient side",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`outer` = true END"
+        },
+        "statements": "SELECT l.k FROM [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}] AS l LEFT JOIN [{\"k\": 1, \"a\": 7, \"tags\": [\"new\"]}] AS r ON r.k = l.k WHERE ANY t IN [r.tags[0], \"none\"] SATISFIES t = \"none\" END ORDER BY l.k",
+        "ordered": true,
+        "results": [
+            {
+                "k": 1
+            },
+            {
+                "k": 2
+            },
+            {
+                "k": 3
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76797, part 4, LEFT JOIN, WHERE ANY AND EVERY over an array constructor with the subservient side",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`outer` = true END"
+        },
+        "statements": "SELECT l.k FROM [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}] AS l LEFT JOIN [{\"k\": 1, \"a\": 7, \"tags\": [\"new\"]}] AS r ON r.k = l.k WHERE ANY AND EVERY v IN [r.a, 0] SATISFIES v = 0 OR v = 7 END ORDER BY l.k",
+        "ordered": true,
+        "results": [
+            {
+                "k": 1
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76797, part 5, LEFT JOIN, WHERE ANY over ARRAY_CONCAT() with the subservient side",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`outer` = true END"
+        },
+        "statements": "SELECT l.k FROM [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}] AS l LEFT JOIN [{\"k\": 1, \"a\": 7, \"tags\": [\"new\"]}] AS r ON r.k = l.k WHERE ANY v IN ARRAY_CONCAT(IFMISSING(r.tags, []), [\"none\"]) SATISFIES v = \"none\" END ORDER BY l.k",
+        "ordered": true,
+        "results": [
+            {
+                "k": 1
+            },
+            {
+                "k": 2
+            },
+            {
+                "k": 3
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76797, part 6, LEFT JOIN, WHERE IS VALUED of the subservient side compared with FALSE",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`outer` = true END"
+        },
+        "statements": "SELECT l.k FROM [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}] AS l LEFT JOIN [{\"k\": 1, \"a\": 7, \"tags\": [\"new\"]}] AS r ON r.k = l.k WHERE (r.k IS VALUED) = FALSE ORDER BY l.k",
+        "ordered": true,
+        "results": [
+            {
+                "k": 2
+            },
+            {
+                "k": 3
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76797, part 7, LEFT JOIN, WHERE AND with the subservient side compared with FALSE",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`outer` = true END"
+        },
+        "statements": "SELECT l.k FROM [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}] AS l LEFT JOIN [{\"k\": 1, \"a\": 7, \"tags\": [\"new\"]}] AS r ON r.k = l.k WHERE (r.k = 1 AND l.k = 1) = FALSE ORDER BY l.k",
+        "ordered": true,
+        "results": [
+            {
+                "k": 2
+            },
+            {
+                "k": 3
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76797, part 8, LEFT JOIN, WHERE IS NOT MISSING of the subservient side, != TRUE",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`outer` = true END"
+        },
+        "statements": "SELECT l.k FROM [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}] AS l LEFT JOIN [{\"k\": 1, \"a\": 7, \"tags\": [\"new\"]}] AS r ON r.k = l.k WHERE (r.k IS NOT MISSING) != TRUE ORDER BY l.k",
+        "ordered": true,
+        "results": [
+            {
+                "k": 2
+            },
+            {
+                "k": 3
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76797, part 9, LEFT JOIN, WHERE IS VALUED of the subservient side IN [FALSE]",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`outer` = true END"
+        },
+        "statements": "SELECT l.k FROM [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}] AS l LEFT JOIN [{\"k\": 1, \"a\": 7, \"tags\": [\"new\"]}] AS r ON r.k = l.k WHERE (r IS VALUED) IN [FALSE] ORDER BY l.k",
+        "ordered": true,
+        "results": [
+            {
+                "k": 2
+            },
+            {
+                "k": 3
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76797, part 10, LEFT JOIN, WHERE ANY over a field of the subservient side, still converted to inner join",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE NOT ANY v WITHIN p.`plan` SATISFIES v.`outer` = true END"
+        },
+        "statements": "SELECT l.k FROM [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}] AS l LEFT JOIN [{\"k\": 1, \"a\": 7, \"tags\": [\"new\"]}] AS r ON r.k = l.k WHERE ANY t IN r.tags SATISFIES t = \"new\" END ORDER BY l.k",
+        "ordered": true,
+        "results": [
+            {
+                "k": 1
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76797, part 11, LEFT JOIN, WHERE NOT of AND of comparisons on the subservient side, still converted to inner join",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE NOT ANY v WITHIN p.`plan` SATISFIES v.`outer` = true END"
+        },
+        "statements": "SELECT l.k FROM [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}] AS l LEFT JOIN [{\"k\": 1, \"a\": 7, \"tags\": [\"new\"]}] AS r ON r.k = l.k WHERE NOT (r.k = 2 AND r.a = 7) ORDER BY l.k",
+        "ordered": true,
+        "results": [
+            {
+                "k": 1
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76797, part 12, LEFT JOIN, WHERE ANY over SPLIT() of the subservient side, still converted to inner join",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE NOT ANY v WITHIN p.`plan` SATISFIES v.`outer` = true END"
+        },
+        "statements": "SELECT l.k FROM [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}] AS l LEFT JOIN [{\"k\": 1, \"s\": \"new,old\", \"m\": [[\"new\"]], \"tags\": [\"new\"]}] AS r ON r.k = l.k WHERE ANY t IN SPLIT(r.s, \",\") SATISFIES t = \"new\" END ORDER BY l.k",
+        "ordered": true,
+        "results": [
+            {
+                "k": 1
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76797, part 13, LEFT JOIN, WHERE ANY over an array element of the subservient side, still converted to inner join",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE NOT ANY v WITHIN p.`plan` SATISFIES v.`outer` = true END"
+        },
+        "statements": "SELECT l.k FROM [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}] AS l LEFT JOIN [{\"k\": 1, \"s\": \"new,old\", \"m\": [[\"new\"]], \"tags\": [\"new\"]}] AS r ON r.k = l.k WHERE ANY t IN r.m[0] SATISFIES t = \"new\" END ORDER BY l.k",
+        "ordered": true,
+        "results": [
+            {
+                "k": 1
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76797, part 14, LEFT JOIN, WHERE ANY over an array slice of the subservient side, still converted to inner join",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE NOT ANY v WITHIN p.`plan` SATISFIES v.`outer` = true END"
+        },
+        "statements": "SELECT l.k FROM [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}] AS l LEFT JOIN [{\"k\": 1, \"s\": \"new,old\", \"m\": [[\"new\"]], \"tags\": [\"new\"]}] AS r ON r.k = l.k WHERE ANY t IN r.tags[0:1] SATISFIES t = \"new\" END ORDER BY l.k",
+        "ordered": true,
+        "results": [
+            {
+                "k": 1
+            }
+        ]
     }
 ]

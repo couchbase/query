@@ -24,6 +24,14 @@ import (
  * Note in NoSQL it should really be called missing-rejecting, however null-rejecting is a
  * well-established term in SQL (since results of outer joins may contain null-extended rows),
  * we'll inherit this term.
+ *
+ * MB-76797: the result of visiting an expression depends on how it is used:
+ *  - as a predicate (e.g. the WHERE clause, an operand of AND/OR), whether it cannot be TRUE
+ *    when the keyspace is MISSING
+ *  - as a value (an operand of a comparison, arithmetic, NOT, etc., see visitValue()), whether
+ *    it is MISSING or NULL when the keyspace is MISSING
+ * A predicate such as IS VALUED cannot be TRUE but is FALSE when the keyspace is MISSING, thus
+ * e.g. (r.k IS VALUED) = FALSE is TRUE and is not null-rejecting.
  */
 func nullRejExpr(chkNullRej *chkNullRej, alias string, expr expression.Expression) bool {
 	chkNullRej.alias = alias
@@ -45,6 +53,7 @@ func nullRejExpr(chkNullRej *chkNullRej, alias string, expr expression.Expressio
 type chkNullRej struct {
 	alias         string
 	keyspaceNames map[string]string
+	value         bool // visiting an expression as a value (see above)
 }
 
 func newChkNullRej() *chkNullRej {
@@ -54,6 +63,11 @@ func newChkNullRej() *chkNullRej {
 // Logic
 
 func (this *chkNullRej) VisitAnd(expr *expression.And) (interface{}, error) {
+	if this.value {
+		// MISSING AND FALSE is FALSE
+		return this.visitAllValues(expr.Operands())
+	}
+
 	for _, op := range expr.Operands() {
 		if op == nil {
 			continue
@@ -79,6 +93,11 @@ func (this *chkNullRej) VisitAnd(expr *expression.And) (interface{}, error) {
 }
 
 func (this *chkNullRej) VisitOr(expr *expression.Or) (interface{}, error) {
+	if this.value {
+		// MISSING OR TRUE is TRUE
+		return this.visitAllValues(expr.Operands())
+	}
+
 	hasRef := false
 	for _, op := range expr.Operands() {
 		if op == nil {
@@ -105,26 +124,29 @@ func (this *chkNullRej) VisitOr(expr *expression.Or) (interface{}, error) {
 	return hasRef, nil
 }
 
+// NOT is MISSING or NULL (thus not TRUE) only if its operand is MISSING or NULL
+// (e.g. NOT (r.k IS VALUED) is TRUE when r is MISSING)
 func (this *chkNullRej) VisitNot(expr *expression.Not) (interface{}, error) {
-	op := expr.Operand()
-	res, err := op.Accept(this)
-	if err != nil {
-		return nil, err
-	}
-
-	nullRej := res.(bool)
-	if !nullRej {
-		return false, nil
-	}
-
-	switch op.(type) {
-	case *expression.Eq, *expression.In, *expression.Within, *expression.Like, *expression.Between, *expression.And, *expression.Or:
-		return true, nil
-	}
-
-	return false, nil
+	return this.visitOperands(expr.Operand())
 }
 
+// visit an expression as a value: whether it is MISSING or NULL when the keyspace is MISSING
+func (this *chkNullRej) visitValue(expr expression.Expression) (bool, error) {
+	value := this.value
+	this.value = true
+	defer func() {
+		this.value = value
+	}()
+
+	res, err := expr.Accept(this)
+	if err != nil {
+		return false, err
+	}
+	return res.(bool), nil
+}
+
+// the result is MISSING or NULL if any operand that references the keyspace is
+// (e.g. comparison, arithmetic)
 func (this *chkNullRej) visitOperands(args ...expression.Expression) (interface{}, error) {
 	hasRef := false
 	for _, arg := range args {
@@ -132,12 +154,11 @@ func (this *chkNullRej) visitOperands(args ...expression.Expression) (interface{
 			continue
 		}
 
-		res, err := arg.Accept(this)
+		nullRej, err := this.visitValue(arg)
 		if err != nil {
 			return nil, err
 		}
 
-		nullRej := res.(bool)
 		if !nullRej {
 			return false, nil
 		}
@@ -145,6 +166,26 @@ func (this *chkNullRej) visitOperands(args ...expression.Expression) (interface{
 	}
 
 	return hasRef, nil
+}
+
+// the result is MISSING or NULL only if all operands are (e.g. AND, OR)
+func (this *chkNullRej) visitAllValues(args expression.Expressions) (interface{}, error) {
+	for _, arg := range args {
+		if arg == nil || !expression.HasKeyspaceReferences(arg, this.keyspaceNames) {
+			return false, nil
+		}
+
+		nullRej, err := this.visitValue(arg)
+		if err != nil {
+			return nil, err
+		}
+
+		if !nullRej {
+			return false, nil
+		}
+	}
+
+	return len(args) > 0, nil
 }
 
 // Arithmetic
@@ -185,29 +226,38 @@ func (this *chkNullRej) VisitSimpleCase(pred *expression.SimpleCase) (interface{
 
 // Collection
 
-func (this *chkNullRej) visitAnyAndEvery(coll expression.CollPredicate) (interface{}, error) {
-	keyspaceNames := this.keyspaceNames
-	this.keyspaceNames = _KEYSPACE_NAMES_POOL.Get()
-	defer func() {
-		_KEYSPACE_NAMES_POOL.Put(this.keyspaceNames)
-		this.keyspaceNames = keyspaceNames
-	}()
+// ANY, EVERY, ANY AND EVERY is MISSING (NULL) if the expression of any of its bindings is
+// MISSING (NULL). Otherwise ANY and ANY AND EVERY is TRUE only if SATISFIES is TRUE for some
+// elements, however EVERY is TRUE for an empty array. An expression of a binding that references
+// the keyspace can still have elements when the keyspace is MISSING (e.g. [r.a, 0],
+// IFMISSING(r.a, [])), in which case the binding variable is not necessarily MISSING.
+func (this *chkNullRej) visitAnyAndEvery(coll expression.CollPredicate, every bool) (interface{}, error) {
+	bindingRefs := false
+	for _, binding := range coll.Bindings() {
+		if _, ok := this.keyspaceNames[binding.Variable()]; ok {
+			// binding variable hides the keyspace
+			return false, nil
+		} else if _, ok := this.keyspaceNames[binding.NameVariable()]; ok {
+			return false, nil
+		}
 
-	aliasIdents := make([]*expression.Identifier, 0, len(keyspaceNames))
-	for k, _ := range keyspaceNames {
-		this.keyspaceNames[k] = ""
-		aliasIdent := expression.NewIdentifier(k)
-		aliasIdents = append(aliasIdents, aliasIdent)
+		bexpr := binding.Expression()
+		if !expression.HasKeyspaceReferences(bexpr, this.keyspaceNames) {
+			continue
+		}
+		bindingRefs = true
+
+		nullRej, err := this.visitValue(bexpr)
+		if err != nil {
+			return nil, err
+		}
+		if nullRej {
+			return true, nil
+		}
 	}
 
-outer:
-	for _, binding := range coll.Bindings() {
-		for _, aliasIdent := range aliasIdents {
-			if binding.Expression().DependsOn(aliasIdent) {
-				this.keyspaceNames[binding.Variable()] = ""
-				continue outer
-			}
-		}
+	if this.value || every || bindingRefs {
+		return false, nil
 	}
 
 	if expression.HasKeyspaceReferences(coll.Satisfies(), this.keyspaceNames) {
@@ -218,15 +268,15 @@ outer:
 }
 
 func (this *chkNullRej) VisitAny(pred *expression.Any) (interface{}, error) {
-	return this.visitAnyAndEvery(pred)
+	return this.visitAnyAndEvery(pred, false)
 }
 
 func (this *chkNullRej) VisitEvery(pred *expression.Every) (interface{}, error) {
-	return this.visitAnyAndEvery(pred)
+	return this.visitAnyAndEvery(pred, true)
 }
 
 func (this *chkNullRej) VisitAnyEvery(pred *expression.AnyEvery) (interface{}, error) {
-	return this.visitAnyAndEvery(pred)
+	return this.visitAnyAndEvery(pred, false)
 }
 
 func (this *chkNullRej) VisitArray(pred *expression.Array) (interface{}, error) {
@@ -242,7 +292,7 @@ func (this *chkNullRej) VisitObject(pred *expression.Object) (interface{}, error
 }
 
 func (this *chkNullRej) VisitExists(pred *expression.Exists) (interface{}, error) {
-	return pred.Operand().Accept(this)
+	return this.visitOperands(pred.Operand())
 }
 
 /* IN, WITHIN expressions are null rejecting */
@@ -283,11 +333,19 @@ func (this *chkNullRej) VisitIsMissing(pred *expression.IsMissing) (interface{},
 
 /* IS NOT MISSING is null rejecting */
 func (this *chkNullRej) VisitIsNotMissing(pred *expression.IsNotMissing) (interface{}, error) {
+	if this.value {
+		// FALSE when the keyspace is MISSING
+		return false, nil
+	}
 	return this.visitOperands(pred.Operand())
 }
 
 /* IS NOT NULL is null rejecting */
 func (this *chkNullRej) VisitIsNotNull(pred *expression.IsNotNull) (interface{}, error) {
+	if this.value {
+		// FALSE when the keyspace is MISSING
+		return false, nil
+	}
 	return this.visitOperands(pred.Operand())
 }
 
@@ -301,6 +359,10 @@ func (this *chkNullRej) VisitIsNull(pred *expression.IsNull) (interface{}, error
 
 /* IS VALUED is null rejecting */
 func (this *chkNullRej) VisitIsValued(pred *expression.IsValued) (interface{}, error) {
+	if this.value {
+		// FALSE when the keyspace is MISSING
+		return false, nil
+	}
 	return this.visitOperands(pred.Operand())
 }
 
@@ -332,8 +394,9 @@ func (this *chkNullRej) VisitObjectConstruct(pred *expression.ObjectConstruct) (
 
 // Navigation
 
+// MISSING[i] and NULL[i] are MISSING
 func (this *chkNullRej) VisitElement(pred *expression.Element) (interface{}, error) {
-	return false, nil
+	return this.visitOperands(pred.First())
 }
 
 func (this *chkNullRej) VisitField(pred *expression.Field) (interface{}, error) {
@@ -344,8 +407,9 @@ func (this *chkNullRej) VisitFieldName(pred *expression.FieldName) (interface{},
 	return false, nil
 }
 
+// MISSING[i:j] is MISSING, NULL[i:j] is NULL
 func (this *chkNullRej) VisitSlice(pred *expression.Slice) (interface{}, error) {
-	return false, nil
+	return this.visitOperands(pred.Operands()[0])
 }
 
 // Self
@@ -363,6 +427,12 @@ func (this *chkNullRej) VisitFunction(pred expression.Function) (interface{}, er
 				id.Identifier() == this.alias {
 				return true, nil
 			}
+		}
+	case *expression.Split, *expression.ObjectValues, *expression.ArrayDistinct:
+		// MISSING (NULL) when the first operand is MISSING (NULL)
+		// (not e.g. TOKENS(), which returns an array for NULL, or ENCODE_JSON())
+		if len(operands) > 0 {
+			return this.visitOperands(operands[0])
 		}
 	}
 	return false, nil

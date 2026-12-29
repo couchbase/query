@@ -1151,5 +1151,101 @@
                 "u": 3
             }
         ]
+    },
+    {
+        "testcase": "MB-76797, part 15: inner join after an outer join, ON-clause condition (r.a > 1 OR l.a = 0) on the subservient side and the left keyspace",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT l.k, z.x FROM [{\"k\": 1, \"a\": 1}, {\"k\": 2, \"a\": 0}, {\"k\": 3}] AS l LEFT JOIN [{\"k\": 1, \"a\": 7}, {\"k\": 5, \"a\": 0}] AS r ON r.k = l.k JOIN [{\"x\": 1}, {\"x\": 2}, {\"x\": 3}] AS z ON z.x = l.k AND (r.a > 1 OR l.a = 0) ORDER BY l.k",
+        "results": [
+            {
+                "k": 1,
+                "x": 1
+            },
+            {
+                "k": 2,
+                "x": 2
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76797, part 16: inner join after an outer join, ON-clause condition (r.a > 1 OR l.a = 0) on the subservient side and the left keyspace, USE NL",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT l.k, z.x FROM [{\"k\": 1, \"a\": 1}, {\"k\": 2, \"a\": 0}, {\"k\": 3}] AS l LEFT JOIN [{\"k\": 1, \"a\": 7}, {\"k\": 5, \"a\": 0}] AS r ON r.k = l.k JOIN [{\"x\": 1}, {\"x\": 2}, {\"x\": 3}] AS z USE NL ON z.x = l.k AND (r.a > 1 OR l.a = 0) ORDER BY l.k",
+        "results": [
+            {
+                "k": 1,
+                "x": 1
+            },
+            {
+                "k": 2,
+                "x": 2
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76797, part 17: inner join after an outer join, ON-clause condition (r.a > 1 OR l.a = 0) on the subservient side and the left keyspace, USE HASH(BUILD)",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT l.k, z.x FROM [{\"k\": 1, \"a\": 1}, {\"k\": 2, \"a\": 0}, {\"k\": 3}] AS l LEFT JOIN [{\"k\": 1, \"a\": 7}, {\"k\": 5, \"a\": 0}] AS r ON r.k = l.k JOIN [{\"x\": 1}, {\"x\": 2}, {\"x\": 3}] AS z USE HASH(BUILD) ON z.x = l.k AND (r.a > 1 OR l.a = 0) ORDER BY l.k",
+        "results": [
+            {
+                "k": 1,
+                "x": 1
+            },
+            {
+                "k": 2,
+                "x": 2
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76797, part 18: inner join after an outer join, ON-clause condition NOT (r.a = 7 AND l.a = 1) on the subservient side and the left keyspace",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT l.k, z.x FROM [{\"k\": 1, \"a\": 1}, {\"k\": 2, \"a\": 0}, {\"k\": 3}] AS l LEFT JOIN [{\"k\": 1, \"a\": 7}, {\"k\": 5, \"a\": 0}] AS r ON r.k = l.k JOIN [{\"x\": 1}, {\"x\": 2}, {\"x\": 3}] AS z ON z.x = l.k AND NOT (r.a = 7 AND l.a = 1) ORDER BY l.k",
+        "results": [
+            {
+                "k": 2,
+                "x": 2
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76797, part 19: inner join after an outer join, ON-clause condition NOT (r.a = 7 AND l.a = 1) on the subservient side and the left keyspace, USE NL",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT l.k, z.x FROM [{\"k\": 1, \"a\": 1}, {\"k\": 2, \"a\": 0}, {\"k\": 3}] AS l LEFT JOIN [{\"k\": 1, \"a\": 7}, {\"k\": 5, \"a\": 0}] AS r ON r.k = l.k JOIN [{\"x\": 1}, {\"x\": 2}, {\"x\": 3}] AS z USE NL ON z.x = l.k AND NOT (r.a = 7 AND l.a = 1) ORDER BY l.k",
+        "results": [
+            {
+                "k": 2,
+                "x": 2
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76797, part 20: inner join after an outer join, ON-clause condition NOT (r.a = 7 AND l.a = 1) on the subservient side and the left keyspace, USE HASH(BUILD)",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT l.k, z.x FROM [{\"k\": 1, \"a\": 1}, {\"k\": 2, \"a\": 0}, {\"k\": 3}] AS l LEFT JOIN [{\"k\": 1, \"a\": 7}, {\"k\": 5, \"a\": 0}] AS r ON r.k = l.k JOIN [{\"x\": 1}, {\"x\": 2}, {\"x\": 3}] AS z USE HASH(BUILD) ON z.x = l.k AND NOT (r.a = 7 AND l.a = 1) ORDER BY l.k",
+        "results": [
+            {
+                "k": 2,
+                "x": 2
+            }
+        ]
     }
 ]
