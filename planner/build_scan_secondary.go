@@ -1516,6 +1516,16 @@ func (this *builder) getIndexFilters(entry *indexEntry, node *algebra.KeyspaceTe
 		chkUnnest := entry.HasFlag(IE_ARRAYINDEXKEY_SARGABLE) && len(entry.unnestAliases) > 0
 	filterloop:
 		for _, fl := range filters {
+			if fl.IsOnclause() {
+				if baseKeyspace.IsOuter() && fl.NotPushable() {
+					continue
+				}
+			} else if baseKeyspace.IsOuter() {
+				// MB-76781: on the subservient side of an outer join only ON-clause filters
+				// can be evaluated in the index scan (same as in SargForFilters()), a
+				// filter from the WHERE clause needs to be evaluated after the join
+				continue
+			}
 			if fl.HasSubq() {
 				continue
 			} else if fl.IsUnnest() {

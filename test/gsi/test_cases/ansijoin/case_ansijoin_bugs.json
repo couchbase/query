@@ -999,5 +999,89 @@
                 "c": 2
             }
         ]
+    },
+    {
+        "testcase": "MB-76781, part 1, LEFT JOIN, WHERE IS MISSING on an index key of the subservient side, non-covering index scan",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'IndexScan3' AND v.`as` = 'r' AND v.`covers` IS NOT VALUED END AND NOT ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'IndexScan3' AND v.`as` = 'r' AND v.`filter` IS VALUED END"
+        },
+        "statements": "SELECT l.c11, r.c22, r.test_id FROM shellTest AS l LEFT JOIN shellTest AS r ON l.c11 = r.c21 AND r.type = \"right\" WHERE l.type = \"left\" AND l.test_id = \"ansijoin\" AND r.c21 IS MISSING ORDER BY l.c11, r.c22",
+        "ordered": true,
+        "results": [
+            {
+                "c11": 4
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76781, part 2, LEFT JOIN, WHERE IS NOT VALUED on an index key of the subservient side",
+        "statements": "SELECT l.c11, r.c22, r.test_id FROM shellTest AS l LEFT JOIN shellTest AS r ON l.c11 = r.c21 AND r.type = \"right\" WHERE l.type = \"left\" AND l.test_id = \"ansijoin\" AND r.c22 IS NOT VALUED ORDER BY l.c11, r.c22",
+        "ordered": true,
+        "results": [
+            {
+                "c11": 4
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76781, part 3, LEFT JOIN, WHERE META().id IS MISSING of the subservient side",
+        "statements": "SELECT l.c11, r.c22, r.test_id FROM shellTest AS l LEFT JOIN shellTest AS r ON l.c11 = r.c21 AND r.type = \"right\" WHERE l.type = \"left\" AND l.test_id = \"ansijoin\" AND META(r).id IS MISSING ORDER BY l.c11, r.c22",
+        "ordered": true,
+        "results": [
+            {
+                "c11": 4
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76781, part 4, LEFT JOIN, WHERE IFMISSING() on an index key of the subservient side",
+        "statements": "SELECT l.c11, r.c22, r.test_id FROM shellTest AS l LEFT JOIN shellTest AS r ON l.c11 = r.c21 AND r.type = \"right\" WHERE l.type = \"left\" AND l.test_id = \"ansijoin\" AND IFMISSING(r.c21, 0) = 0 ORDER BY l.c11, r.c22",
+        "ordered": true,
+        "results": [
+            {
+                "c11": 4
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76781, part 5, LEFT JOIN, WHERE IS MISSING OR a condition on an index key of the subservient side",
+        "statements": "SELECT l.c11, r.c22, r.test_id FROM shellTest AS l LEFT JOIN shellTest AS r ON l.c11 = r.c21 AND r.type = \"right\" WHERE l.type = \"left\" AND l.test_id = \"ansijoin\" AND (r.c21 IS MISSING OR r.c22 = 20) ORDER BY l.c11, r.c22",
+        "ordered": true,
+        "results": [
+            {
+                "c11": 2,
+                "c22": 20,
+                "test_id": "ansijoin"
+            },
+            {
+                "c11": 4
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76781, part 6, RIGHT JOIN, WHERE IS MISSING on an index key of the subservient side",
+        "statements": "SELECT l.c11, r.c22, r.test_id FROM shellTest AS r RIGHT JOIN shellTest AS l ON l.c11 = r.c21 AND r.type = \"right\" WHERE l.type = \"left\" AND l.test_id = \"ansijoin\" AND r.c21 IS MISSING ORDER BY l.c11, r.c22",
+        "ordered": true,
+        "results": [
+            {
+                "c11": 4
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76781, part 7, LEFT hash JOIN, WHERE IS MISSING on an index key of the subservient side",
+        "statements": "SELECT l.c11, r.c22, r.test_id FROM shellTest AS l LEFT JOIN shellTest AS r USE HASH(BUILD) ON l.c11 = r.c21 AND r.type = \"right\" WHERE l.type = \"left\" AND l.test_id = \"ansijoin\" AND r.c21 IS MISSING ORDER BY l.c11, r.c22",
+        "ordered": true,
+        "results": [
+            {
+                "c11": 4
+            }
+        ]
     }
 ]
