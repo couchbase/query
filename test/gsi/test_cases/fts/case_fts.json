@@ -23,5 +23,28 @@
         "results": [
             "product0_n1qlfts"
         ]
+    },
+    {
+        "testcase": "MB-76715, ORDER BY SEARCH_SCORE(), direction is a parameter",
+        "namedArgs": {"d": "desc"},
+        "statements": "SELECT RAW META(p).id FROM product AS p WHERE SEARCH(p, \"briefcase\") ORDER BY SEARCH_SCORE(p) $d LIMIT 1",
+        "results": [
+            "product0_n1qlfts"
+        ]
+    },
+    {
+        "testcase": "MB-76715, ORDER BY SEARCH_SCORE(), NULLS LAST",
+        "statements": "SELECT RAW META(p).id FROM product AS p WHERE SEARCH(p, \"briefcase\") ORDER BY SEARCH_SCORE(p) NULLS LAST LIMIT 1",
+        "results": [
+            "product1_n1qlfts"
+        ]
+    },
+    {
+        "testcase": "MB-76715, ORDER BY SEARCH_SCORE(), NULLS position is a parameter",
+        "namedArgs": {"n": "first"},
+        "statements": "SELECT RAW META(p).id FROM product AS p WHERE SEARCH(p, \"briefcase\") ORDER BY SEARCH_SCORE(p) DESC NULLS $n LIMIT 1",
+        "results": [
+            "product0_n1qlfts"
+        ]
     }
 ]

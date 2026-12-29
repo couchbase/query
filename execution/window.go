@@ -33,6 +33,7 @@ type WindowAggregate struct {
 	pbyTerms     []string
 	obyTerms     []string
 	obyDesc      []bool
+	obyNullsMove bool // nulls position of the first term is not the default of its collation
 	cItem        int64
 	nItems       int64
 	aggs         []*AggregateInfo
@@ -304,6 +305,9 @@ func (this *WindowAggregate) setupTerms(parent value.Value) bool {
 		for i, t := range this.oby {
 			this.obyTerms[i] = t.Expression().String()
 			this.obyDesc[i] = t.Descending(parent, &this.operatorCtx)
+			if i == 0 {
+				this.obyNullsMove = t.NullsLast(parent, &this.operatorCtx) != this.obyDesc[i]
+			}
 		}
 	}
 	return true
@@ -979,6 +983,10 @@ func (this *AggregateInfo) windowValueRangePeerPos(op *WindowAggregate, rangeVal
 		}
 
 		cc := otherObyVal.Collate(rangeVal)
+		if op.obyNullsMove && (otherObyVal.Type() <= value.NULL) != (rangeVal.Type() <= value.NULL) {
+			// same as in Order: nulls are at the other end
+			cc = -cc
+		}
 		if cc == 0 {
 			if sframe {
 				dups, err = this.windowOrderDuplicatesDirection(op, pos, -1)

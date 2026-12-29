@@ -199,20 +199,17 @@ func (this *builder) searchPagination(searchSargables []*indexEntry, pred expres
 			oExpr = projexpr
 		}
 
-		if scorefn, ok := oExpr.(*search.SearchScore); ok {
+		sortTerm := this.searchSortTerm(orderTerm)
+		if scorefn, ok := oExpr.(*search.SearchScore); ok && sortTerm != nil {
 			for _, entry := range searchSargables {
 				sfn, ok := entry.sargKeys[0].(*search.Search)
 				if ok && expression.Equivalent(sfn.IndexMetaField(),
 					scorefn.IndexMetaField()) {
 					index := entry.index.(datastore.FTSIndex)
+					// each document of the search has a score: position of NULLS has no effect
 					collation := " ASC"
-					if orderTerm.Descending(nil, nil) {
+					if sortTerm.Descending(nil, nil) {
 						collation = " DESC"
-						if orderTerm.NullsLast(nil, nil) {
-							collation += " NULLS FIRST"
-						}
-					} else if orderTerm.NullsLast(nil, nil) {
-						collation += " NULLS LAST"
 					}
 
 					orders = append(orders, "score"+collation)
@@ -237,6 +234,16 @@ func (this *builder) searchPagination(searchSargables []*indexEntry, pred expres
 	}
 
 	return nil, nil, nil
+}
+
+// Sort term with the values of parameters. nil if collation or nulls position is not known (PREPARE)
+func (this *builder) searchSortTerm(term *algebra.SortTerm) *algebra.SortTerm {
+	descending := this.sortOption(term.DescendingExpr())
+	nullsPos := this.sortOption(term.NullsPosExpr())
+	if (descending != nil && descending.Value() == nil) || (nullsPos != nil && nullsPos.Value() == nil) {
+		return nil
+	}
+	return algebra.NewSortTerm(term.Expression(), descending, nullsPos)
 }
 
 func getLimitOffset(expr expression.Expression, defval int64) int64 {
@@ -380,7 +387,8 @@ func (this *builder) buildFTSFlexRequest(alias string, pred expression.Expressio
 
 	// ORDER/LIMIT/OFFSET kept for index group/aggregate pushdown apply to groups.
 	// FTS Flex index can't do group/aggregates, they are reset before the scan is built.
-	pageable := this.group == nil && this.hasOrderOrOffsetOrLimit()
+	// With more keyspaces they apply to the result of the joins.
+	pageable := this.group == nil && len(this.baseKeyspaces) == 1 && this.hasOrderOrOffsetOrLimit()
 	var flexOrder []*datastore.SortTerm
 
 	// order request
@@ -396,15 +404,30 @@ func (this *builder) buildFTSFlexRequest(alias string, pred expression.Expressio
 			}
 		}
 
+		metaId := expression.NewField(expression.NewMeta(expression.NewIdentifier(alias)),
+			expression.NewFieldName("id", false))
+
 		for _, term := range this.order.Terms() {
 			expr := term.Expression()
 			if _, ok := expr.(*expression.Identifier); ok {
 				expr, _ = hashProj[expr.Alias()]
 			}
 
+			sortTerm := this.searchSortTerm(term)
+			if _, ok := expr.(*expression.Identifier); ok || expr == nil || sortTerm == nil {
+				// whole document, or the sort order is not known: index can't do ORDER, LIMIT, OFFSET
+				pageable = false
+				break
+			}
+
 			var nullsPos uint32
-			d := term.Descending(nil, nil)
-			nl := term.NullsLast(nil, nil)
+			d := sortTerm.Descending(nil, nil)
+			nl := sortTerm.NullsLast(nil, nil)
+			if sortTerm.NullsPosExpr() != nil && !nl && !expr.EquivalentTo(metaId) {
+				// index has the documents without the field always at the end
+				pageable = false
+				break
+			}
 			if !d && nl {
 				nullsPos = datastore.ORDER_NULLS_LAST
 			} else if d && nl {
@@ -429,10 +452,8 @@ func (this *builder) buildFTSFlexRequest(alias string, pred expression.Expressio
 
 	if flexRequest.CheckPageable {
 		flexRequest.Order = flexOrder
-		if len(this.baseKeyspaces) == 1 {
-			flexRequest.Offset = getLimitOffset(this.offset, int64(0))
-			flexRequest.Limit = getLimitOffset(this.limit, math.MaxInt64)
-		}
+		flexRequest.Offset = getLimitOffset(this.offset, int64(0))
+		flexRequest.Limit = getLimitOffset(this.limit, math.MaxInt64)
 	}
 
 	return
