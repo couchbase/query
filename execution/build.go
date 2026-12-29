@@ -71,12 +71,24 @@ func (this *builder) setAliasMap(keyspaceTerm *algebra.KeyspaceTerm) {
 		if path == nil {
 			path, _ = getKeyspacePath(keyspaceTerm.FromExpression(), &opContext{nil, this.context})
 			if path != nil {
-				this.aliasMap[keyspaceTerm.Alias()] = path.ProtectedString()
+				this.setAlias(keyspaceTerm.Alias(), path.ProtectedString())
 			}
 		} else {
-			this.aliasMap[keyspaceTerm.Alias()] = keyspaceTerm.PathString()
+			this.setAlias(keyspaceTerm.Alias(), keyspaceTerm.PathString())
 		}
 	}
+}
+
+// The operators built so far use the map: if one of them, in a subquery, has the same alias for another keyspace, use a copy.
+func (this *builder) setAlias(alias, path string) {
+	if prev, ok := this.aliasMap[alias]; ok && prev != path {
+		aliasMap := make(map[string]string, len(this.aliasMap))
+		for k, v := range this.aliasMap {
+			aliasMap[k] = v
+		}
+		this.aliasMap = aliasMap
+	}
+	this.aliasMap[alias] = path
 }
 
 // Remember the bucket of the scanned index.
@@ -236,7 +248,7 @@ func (this *builder) VisitDummyFetch(plan *plan.DummyFetch) (any, error) {
 // Join
 func (this *builder) VisitJoin(plan *plan.Join) (any, error) {
 	this.setAliasMap(plan.Term())
-	return checkOp(NewJoin(plan, this.context), this.context)
+	return checkOp(NewJoin(plan, this.context, this.aliasMap), this.context)
 }
 
 func (this *builder) VisitIndexJoin(plan *plan.IndexJoin) (any, error) {
@@ -266,7 +278,7 @@ func (this *builder) VisitHashJoin(plan *plan.HashJoin) (any, error) {
 
 func (this *builder) VisitNest(plan *plan.Nest) (any, error) {
 	this.setAliasMap(plan.Term())
-	return checkOp(NewNest(plan, this.context), this.context)
+	return checkOp(NewNest(plan, this.context, this.aliasMap), this.context)
 }
 
 func (this *builder) VisitIndexNest(plan *plan.IndexNest) (any, error) {
@@ -295,7 +307,7 @@ func (this *builder) VisitHashNest(plan *plan.HashNest) (any, error) {
 }
 
 func (this *builder) VisitUnnest(plan *plan.Unnest) (any, error) {
-	return checkOp(NewUnnest(plan, this.context), this.context)
+	return checkOp(NewUnnest(plan, this.context, this.aliasMap), this.context)
 }
 
 // Let + Letting
@@ -501,6 +513,17 @@ func (this *builder) VisitSendUpdate(plan *plan.SendUpdate) (any, error) {
 func (this *builder) VisitMerge(plan *plan.Merge) (any, error) {
 	var update, delete, insert Operator
 
+	// with ON KEY the merge itself fetches the target
+	if ref := plan.KeyspaceRef(); !ref.IsSystem() {
+		path := ref.Path()
+		if path == nil {
+			path, _ = getKeyspacePath(ref.ExpressionTerm(), &opContext{nil, this.context})
+		}
+		if path != nil {
+			this.setAlias(ref.Alias(), path.ProtectedString())
+		}
+	}
+
 	if plan.Update() != nil {
 		op, e := plan.Update().Accept(this)
 		if e != nil {
@@ -525,7 +548,7 @@ func (this *builder) VisitMerge(plan *plan.Merge) (any, error) {
 		insert = op.(Operator)
 	}
 
-	merge, err := NewMerge(plan, this.context, update, delete, insert)
+	merge, err := NewMerge(plan, this.context, update, delete, insert, this.aliasMap)
 	if err != nil {
 		return nil, err
 	}

@@ -23,11 +23,13 @@ type Unnest struct {
 	plan           *plan.Unnest
 	timeSeries     bool
 	timeSeriesData *expression.TimeSeriesData
+	aliasMap       map[string]string
 }
 
-func NewUnnest(plan *plan.Unnest, context *Context) *Unnest {
+func NewUnnest(plan *plan.Unnest, context *Context, aliasMap map[string]string) *Unnest {
 	rv := &Unnest{
-		plan: plan,
+		plan:     plan,
+		aliasMap: aliasMap,
 	}
 	newBase(&rv.base, context)
 	_, rv.timeSeries = plan.Term().Expression().(*expression.TimeSeries)
@@ -40,7 +42,7 @@ func (this *Unnest) Accept(visitor Visitor) (any, error) {
 }
 
 func (this *Unnest) Copy() Operator {
-	rv := &Unnest{plan: this.plan}
+	rv := &Unnest{plan: this.plan, aliasMap: this.aliasMap}
 	this.base.copy(&rv.base)
 	rv.timeSeries = this.timeSeries
 	return rv
@@ -55,11 +57,12 @@ func (this *Unnest) RunOnce(context *Context, parent value.Value) {
 }
 
 func (this *Unnest) beforeItems(context *Context, parent value.Value) bool {
+	// the options may be different each time a correlated subquery runs
+	this.timeSeriesData = nil
 	filter := this.plan.Filter()
 	if filter != nil {
 		filter.EnableInlistHash(&this.operatorCtx)
-		aliasMap := make(map[string]string, 1)
-		SetSearchInfo(aliasMap, parent, &this.operatorCtx, filter)
+		SetSearchInfo(this.aliasMap, parent, &this.operatorCtx, filter)
 	}
 	buildBitFilters := this.plan.GetBuildBitFilters()
 	if len(buildBitFilters) > 0 {
@@ -215,6 +218,63 @@ func (this *Unnest) sendOuterItem(item, tracked value.AnnotatedValue, context *C
 	return this.sendItem(item)
 }
 
+// Copy what contains the path, up to the keyspace alias, so that the path can be changed in this item only. The copies are
+// shallow: the value of the path itself is not copied, unless there is more than fields in the path.
+func copyPathParent(path expression.Path, alias string, row value.AnnotatedValue) {
+	var item value.Value = row
+	if sv, ok := row.GetValue().(*value.ScopeValue); ok && sv.Parent() != nil {
+		if _, ok = sv.GetValue().Field(alias); !ok {
+			if _, ok = sv.Parent().Field(alias); !ok {
+				return
+			}
+			// The document is from WITH or an outer query. The copy must not be in the row itself, which would add it to
+			// SELECT *: put it in a scope between the row and its parent.
+			scope := value.NewScopeValue(make(map[string]any, 1), sv.Parent())
+			sv.ResetParent(scope)
+			scope.Recycle() // only the row refers to it
+			item = scope
+		}
+	}
+	if field, ok := path.(*expression.Field); ok && copyPath(field.First(), item) != nil {
+		return
+	}
+	if v, ok := item.Field(alias); ok {
+		item.SetField(alias, v.CopyForUpdate())
+	}
+}
+
+func copyPath(expr expression.Expression, item value.Value) value.Value {
+	switch expr := expr.(type) {
+	case *expression.Identifier:
+		v, ok := item.Field(expr.Identifier())
+		if !ok || v.Type() != value.OBJECT {
+			return nil
+		}
+		v = v.Copy()
+		if item.SetField(expr.Identifier(), v) != nil {
+			return nil
+		}
+		return v
+	case *expression.Field:
+		parent := copyPath(expr.First(), item)
+		name := expr.Second().Value()
+		if parent == nil || name == nil || name.Type() != value.STRING {
+			return nil
+		}
+		v, ok := parent.Field(name.ToString())
+		if !ok || v.Type() != value.OBJECT {
+			return nil
+		}
+		v = v.Copy()
+		if parent.SetField(name.ToString(), v) != nil {
+			return nil
+		}
+		return v
+	default:
+		return nil
+	}
+}
+
 func (this *Unnest) processTimeSeriesItem(item value.AnnotatedValue, context *Context) bool {
 	texpr, ok := this.plan.Term().Expression().(*expression.TimeSeries)
 	if !ok {
@@ -225,12 +285,13 @@ func (this *Unnest) processTimeSeriesItem(item value.AnnotatedValue, context *Co
 		var tsKeep bool
 		var tsRanges, tsProject value.Value
 		var err error
-		// Construct timeseries data once per document
+		tsPaths := texpr.TsPaths()
+		// Construct timeseries data once per execution
 		if len(operands) > 1 {
-			_, tsKeep, tsRanges, tsProject, err = texpr.GetOptionFields(operands[1], item, &this.operatorCtx)
+			tsPaths, tsKeep, tsRanges, tsProject, err = texpr.GetOptionFields(operands[1], item, &this.operatorCtx)
 		}
 		if err == nil {
-			this.timeSeriesData, err = expression.NewTimeSeriesData(texpr.AliasName(), texpr.TsPaths(),
+			this.timeSeriesData, err = expression.NewTimeSeriesData(texpr.AliasName(), tsPaths,
 				tsKeep, tsRanges, tsProject, &this.operatorCtx)
 		}
 		if err != nil {
@@ -262,8 +323,9 @@ func (this *Unnest) processTimeSeriesItem(item value.AnnotatedValue, context *Co
 	useQuota := context.UseRequestQuota()
 	var nitem value.AnnotatedValue
 	if path, ok := this.timeSeriesData.TsDataExpr().(expression.Path); ok && !this.timeSeriesData.TsKeep() {
-		// strip of the tsdata path from original document
+		// strip of the tsdata path from a copy of the document: other rows may have the same document
 		nitem = value.NewAnnotatedValue(item.Copy())
+		copyPathParent(path, texpr.AliasName(), nitem)
 		path.Unset(nitem, &this.operatorCtx)
 		// baseSize remains 0 since we made a copy of the original item
 	} else {

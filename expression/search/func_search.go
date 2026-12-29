@@ -11,6 +11,7 @@ package search
 import (
 	"fmt"
 	"slices"
+	"sync/atomic"
 
 	"github.com/couchbase/query/errors"
 	"github.com/couchbase/query/expression"
@@ -33,11 +34,15 @@ type SearchVerify interface {
 	Evaluate(item value.Value) (bool, errors.Error)
 }
 
+// The check of a document depends on the query of the request: the operator that evaluates SEARCH() keeps it, the
+// expression is part of the plan, which other requests share.
+type SearchContext interface {
+	expression.Context
+	GetSearchVerify(search *Search) (SearchVerify, error)
+}
+
 type Search struct {
 	expression.FunctionBase
-	keyspacePath string
-	verify       SearchVerify
-	err          error
 }
 
 func NewSearch(operands ...expression.Expression) expression.Function {
@@ -91,8 +96,15 @@ func (this *Search) FieldNames(base expression.Expression, names map[string]bool
 }
 
 func (this *Search) Evaluate(item value.Value, context expression.Context) (value.Value, error) {
-	if this.verify == nil {
-		return value.FALSE_VALUE, this.err
+	var verify SearchVerify
+	if searchContext, ok := context.(SearchContext); ok {
+		var err error
+		verify, err = searchContext.GetSearchVerify(this)
+		if verify == nil {
+			return value.FALSE_VALUE, err
+		}
+	} else {
+		return value.FALSE_VALUE, nil
 	}
 
 	// Evaluate document for keyspace. If MISSING or NULL return (For OUTER Join)
@@ -101,7 +113,7 @@ func (this *Search) Evaluate(item value.Value, context expression.Context) (valu
 		return val, err
 	}
 
-	cond, err := this.verify.Evaluate(val)
+	cond, err := verify.Evaluate(val)
 	if err != nil || !cond {
 		return value.FALSE_VALUE, err
 	}
@@ -119,11 +131,6 @@ func (this *Search) Constructor() expression.FunctionConstructor {
 	}
 }
 
-func (this *Search) SetVerify(v SearchVerify, err error) {
-	this.verify = v
-	this.err = err
-}
-
 func (this *Search) Keyspace() *expression.Identifier {
 	ident := expression.NewIdentifier(this.KeyspaceAlias())
 	ident.SetKeyspaceAlias(true)
@@ -133,14 +140,6 @@ func (this *Search) Keyspace() *expression.Identifier {
 func (this *Search) KeyspaceAlias() string {
 	s, _, _ := expression.PathString(this.Operands()[0])
 	return s
-}
-
-func (this *Search) KeyspacePath() string {
-	return this.keyspacePath
-}
-
-func (this *Search) SetKeyspacePath(path string) {
-	this.keyspacePath = path
 }
 
 func (this *Search) FieldName() string {
@@ -289,6 +288,10 @@ func (this *Search) addXattrsFields(names map[string]bool) {
 
 type SearchMeta struct {
 	expression.FunctionBase
+	arg atomic.Pointer[searchMetaArg] // several streams and requests may evaluate this at the same time
+}
+
+type searchMetaArg struct {
 	keyspace *expression.Identifier
 	field    *expression.Field
 	second   value.Value
@@ -347,11 +350,12 @@ func (this *SearchMeta) KeyspaceAlias() string {
 }
 
 func (this *SearchMeta) Evaluate(item value.Value, context expression.Context) (value.Value, error) {
-	if this.keyspace == nil {
+	arg := this.arg.Load()
+	if arg == nil {
 
 		// Transform argument FROM ks.idxname TO META(ks).idxname
-		this.keyspace = this.Keyspace()
-		if this.keyspace == nil {
+		arg = &searchMetaArg{keyspace: this.Keyspace()}
+		if arg.keyspace == nil {
 			return value.NULL_VALUE, nil
 		}
 
@@ -361,18 +365,19 @@ func (this *SearchMeta) Evaluate(item value.Value, context expression.Context) (
 			if _, ok = field.First().(*expression.Identifier); !ok {
 				return value.NULL_VALUE, nil
 			}
-			this.second = field.Second().Value()
-			this.field = expression.NewField(nil, field.Second())
+			arg.second = field.Second().Value()
+			arg.field = expression.NewField(nil, field.Second())
 		}
+		this.arg.Store(arg)
 	}
 
-	val, err := this.getSmeta(this.keyspace, item, context)
+	val, err := this.getSmeta(arg.keyspace, item, context)
 	if err != nil {
 		return value.NULL_VALUE, err
 	}
 
-	if this.field != nil {
-		return this.field.DoEvaluate(context, val, this.second)
+	if arg.field != nil {
+		return arg.field.DoEvaluate(context, val, arg.second)
 	} else {
 		return val, err
 	}
@@ -413,7 +418,7 @@ func (this *SearchMeta) Constructor() expression.FunctionConstructor {
 
 type SearchScore struct {
 	expression.FunctionBase
-	score expression.Expression
+	score atomic.Pointer[expression.Field]
 }
 
 func NewSearchScore(operands ...expression.Expression) expression.Function {
@@ -471,12 +476,14 @@ func (this *SearchScore) KeyspaceAlias() string {
 }
 
 func (this *SearchScore) Evaluate(item value.Value, context expression.Context) (value.Value, error) {
-	if this.score == nil {
+	score := this.score.Load()
+	if score == nil {
 		// Transform argument FROM ks.idxname TO META(ks).idxname.score
-		this.score = expression.NewField(NewSearchMeta(this.Operands()...),
+		score = expression.NewField(NewSearchMeta(this.Operands()...),
 			expression.NewFieldName("score", false))
+		this.score.Store(score)
 	}
-	return this.score.Evaluate(item, context)
+	return score.Evaluate(item, context)
 }
 
 /*

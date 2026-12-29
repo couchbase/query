@@ -122,6 +122,7 @@ func (this *ExpressionScan) RunOnce(context *Context, parent value.Value) {
 		filter := this.plan.Filter()
 		if filter != nil {
 			filter.EnableInlistHash(&this.operatorCtx)
+			SetSearchInfo(nil, parent, &this.operatorCtx, filter) // not a keyspace
 			defer filter.ResetMemory(&this.operatorCtx)
 		}
 

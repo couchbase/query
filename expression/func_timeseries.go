@@ -136,7 +136,9 @@ func (this *TimeSeries) GetOptionFields(arg Expression, item value.Value, contex
 			}
 			options = value.NewValue(m)
 		}
-		if options.Type() == value.OBJECT {
+		if options == nil {
+			// All of the options are a parameter: not known until execution
+		} else if options.Type() == value.OBJECT {
 			for f, v1 := range options.Fields() {
 				v := value.NewValue(v1)
 				switch f {
@@ -157,6 +159,9 @@ func (this *TimeSeries) GetOptionFields(arg Expression, item value.Value, contex
 					tsProject = v
 				}
 			}
+		} else if context != nil {
+			err = fmt.Errorf("Second argument must be OBJECT.")
+			return
 		}
 	}
 
@@ -180,7 +185,8 @@ func (this *TimeSeries) AliasName() string {
 	return ""
 }
 
-// path names strings from options to retrive from the document
+// path names strings from options to retrive from the document. If the options are a parameter these are the defaults,
+// GetOptionFields() returns the actual ones during execution.
 func (this *TimeSeries) TsPaths() map[string]string {
 	return this.tsPaths
 }
@@ -201,8 +207,9 @@ func (this *TimeSeries) Evaluate(item value.Value, context Context) (value.Value
 	// retrive tsRanges
 	var tsRanges, tsProject value.Value
 	var err error
+	tsPaths := this.tsPaths
 	if len(this.operands) > 1 {
-		_, _, tsRanges, tsProject, err = this.GetOptionFields(this.operands[1], item, context)
+		tsPaths, _, tsRanges, tsProject, err = this.GetOptionFields(this.operands[1], item, context)
 		if err != nil {
 			return value.NULL_VALUE, err
 		}
@@ -211,7 +218,7 @@ func (this *TimeSeries) Evaluate(item value.Value, context Context) (value.Value
 	// This need to do every invocation becase no way to store this in function (except in context).
 	// expression is shared across statements due to prepare statements.
 
-	timeSeriesData, err := NewTimeSeriesData(this.AliasName(), this.tsPaths, false, tsRanges, tsProject, context)
+	timeSeriesData, err := NewTimeSeriesData(this.AliasName(), tsPaths, false, tsRanges, tsProject, context)
 	if err != nil {
 		return value.NULL_VALUE, err
 	}

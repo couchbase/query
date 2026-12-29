@@ -126,6 +126,11 @@ func (this *MockServer) ShutdownHttpServer() {
 	this.httpServer.Close()
 }
 
+// Number of requests that can run at the same time: only one unless set
+func (this *MockServer) SetServicers(servicers int) {
+	this.server.SetServicers(servicers)
+}
+
 // node level auto-prepare (requests do not set it)
 func (this *MockServer) SetAutoPrepare(autoPrepare bool) {
 	this.server.SetAutoPrepare(autoPrepare)
