@@ -214,6 +214,28 @@ func NewPartitionIndexNotSupportedError() Error {
 		InternalMsg: "PARTITION index is not supported by indexer.", InternalCaller: CallerN(1)}
 }
 
+// The search function has no search index scan
+func NewKnnSearchNotIndexed(alias string) Error {
+	return &err{level: EXCEPTION, ICode: E_NO_KNN_SEARCH_INDEX, IKey: "plan.search.knn_not_indexed",
+		InternalMsg: fmt.Sprintf("Search() function using KNN on %s is not answered by a search index: other index or keys are used, "+
+			"or it is on the inner side of a nested-loop join", alias),
+		InternalCaller: CallerN(1)}
+}
+
+func NewKnnSearchOr(alias string) Error {
+	return &err{level: EXCEPTION, ICode: E_NO_KNN_SEARCH_INDEX, IKey: "plan.search.knn_or",
+		InternalMsg: fmt.Sprintf("Search() function using KNN on %s is in an OR: each other term of the OR needs an index "+
+			"that evaluates all of it", alias),
+		InternalCaller: CallerN(1)}
+}
+
+func NewKnnTransaction(alias string) Error {
+	return &err{level: EXCEPTION, ICode: E_NO_KNN_SEARCH_INDEX, IKey: "plan.search.knn_transaction",
+		InternalMsg: fmt.Sprintf("Search() function using KNN on %s, which the transaction has changed: a search index doesn't have "+
+			"these changes", alias),
+		InternalCaller: CallerN(1)}
+}
+
 func NewKnnNoSearchIndex() Error {
 	return &err{level: EXCEPTION, ICode: E_NO_KNN_SEARCH_INDEX, IKey: "plan.search.knn",
 		InternalMsg: "Search() function using KNN and no search index. Dynamic mappings will not create a vector index, " +

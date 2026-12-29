@@ -218,6 +218,18 @@ func (this *builder) buildAnsiJoinOp(node *algebra.AnsiJoin) (op plan.Operator, 
 			}
 		}
 
+		if !this.indexAdvisor && this.hasKnnSearch(alias, origOnclause) {
+			err = this.checkKnnHashJoin(alias, "join", hjoin != nil, hjErr, preferNL, inferJoinHint, hjIndexHintError,
+				baseKeyspace, leftBaseKeyspace)
+			if err != nil {
+				return nil, err
+			}
+			if !joinEnum && !buildRight {
+				this.resetHashJoinOrder()
+			}
+			return hjoin, nil
+		}
+
 		// when building hash join this.children could have been switched,
 		// restore before attempting to build nested-loop join
 		this.restoreJoinPlannerState(jps)
@@ -569,6 +581,18 @@ func (this *builder) buildAnsiNestOp(node *algebra.AnsiNest) (op plan.Operator, 
 					baseKeyspace.MarkHashUnavailable()
 				}
 			}
+		}
+
+		if !this.indexAdvisor && this.hasKnnSearch(alias, origOnclause) {
+			err = this.checkKnnHashJoin(alias, "nest", hnest != nil, hnErr, preferNL, inferJoinHint, hjIndexHintError,
+				baseKeyspace, leftBaseKeyspace)
+			if err != nil {
+				return nil, err
+			}
+			if !joinEnum && !buildRight {
+				this.resetHashJoinOrder()
+			}
+			return hnest, nil
 		}
 
 		// when building hash nest this.children could have been switched,

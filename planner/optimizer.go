@@ -92,6 +92,13 @@ func (this *builder) AddOuterOnclause(onclause expression.Expression, alias stri
 
 func (this *builder) BuildScan(node algebra.SimpleFromTerm, order, joinFilter bool) (
 	[]plan.Operator, []plan.Operator, []plan.CoveringOperator, map[*algebra.Unnest]bool, expression.Expression, error) {
+
+	// These plans don't use a search index, which a vector search needs. A search index has no cost, so they would be the only
+	// plans for the keyspace that have one
+	if (order || joinFilter) && this.hasKnnSearch(node.Alias(), nil) {
+		return nil, nil, nil, nil, nil, nil
+	}
+
 	children := this.children
 	subChildren := this.subChildren
 	coveringScans := this.coveringScans

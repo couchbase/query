@@ -47,6 +47,7 @@ const (
 	IE_NONEQ_COND
 	IE_VECTOR_RERANK
 	IE_HAS_REDUNDANT_SARG_KEY
+	IE_SEARCH_MAYBE_KNN // the query is a parameter without a value (PREPARE)
 )
 
 type indexEntry struct {
@@ -90,6 +91,7 @@ type indexEntry struct {
 	exactFilters         map[*base.Filter]bool
 	exactIncludeFilters  map[*base.Filter]bool
 	indexFilters         expression.Expressions
+	allFilters           bool // builder.knnOr: indexFilters and the index condition have all of the filters
 	orderExprs           expression.Expressions
 	partialSortTermCount int
 }

@@ -3053,10 +3053,14 @@ var errData = []ErrData{
 		Reason: []string{
 			"Query uses Search() as predicate with KNN, but there is no matching FTS index",
 			"The FTS index uses a dynamic mapping for the vector field. Dynamic mappings index numeric arrays as plain numbers, not vectors.",
+			"The FTS index is not used: the query has a hint for another index, uses keys, or has the keyspace on the inner side of a nested-loop join.",
+			"The keyspace has been changed in the same transaction.",
 		},
 		Action: []string{
 			"Create appropriate FTS index",
 			"Explicitly map the vector field in the FTS index as type 'vector', specifying its dims and similarity metric.",
+			"Remove the hint or the keys, or do the search in a subquery in the FROM clause.",
+			"Run the search before the changes of the transaction, or outside of it.",
 		},
 		AppliesTo: []string{
 			"Server",

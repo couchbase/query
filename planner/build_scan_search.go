@@ -272,7 +272,11 @@ func (this *builder) sargableSearchIndexes(indexes []datastore.Index, pred expre
 
 	searchSargables = make([]*indexEntry, 0, len(searchFns))
 	for _, s := range searchFns {
-		hasKnn := s.HasKnn()
+		query, err := this.context.ReplaceParameters(s.Query(), false)
+		if err != nil {
+			return nil, err
+		}
+		hasKnn := search.HasKnn(query)
 		siname := s.IndexName()
 		keys := datastore.IndexKeys{&datastore.IndexKey{s.Copy(), datastore.IK_NONE}}
 		if !base.SubsetOf(pred, keys[0].Expr) {
@@ -320,8 +324,10 @@ func (this *builder) sargableSearchIndexes(indexes []datastore.Index, pred expre
 						cond, origCond, nil, exact, nil, false, []bool{true})
 					esize = size
 					en = n
-					if knn {
+					if knn || hasKnn {
 						entry.SetFlags(IE_SEARCH_KNN, true)
+					} else if _, ok := query.(*expression.ObjectConstruct); !ok && query.Value() == nil {
+						entry.SetFlags(IE_SEARCH_MAYBE_KNN, true)
 					}
 				}
 			}
