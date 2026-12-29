@@ -148,5 +148,358 @@
 	       { "_t": 1677730950000, "_v1": 50 },
                { "_t": 1677730951000, "_v1": 51 }
               ]
+    },
+    {
+        "testcase": "ts_ranges of a correlated subquery change with the outer row",
+        "statements": "SELECT RAW (WITH w AS (o) SELECT RAW t._t FROM [{\"ts_start\": 1, \"ts_end\": 6, \"ts_interval\": 1, \"ts_data\": [1, 2, 3, 4, 5, 6]}] AS d UNNEST _TIMESERIES(d, {\"ts_ranges\": w}) AS t) FROM [[1, 2], [5, 6]] AS o",
+        "results": [
+            [
+                1,
+                2
+            ],
+            [
+                5,
+                6
+            ]
+        ]
+    },
+    {
+        "testcase": "MB-76640, document joined with two rows",
+        "statements": "SELECT a.id, t._t, t._v0 FROM [{\"id\": 1, \"ts_start\": 1000, \"ts_end\": 1030, \"ts_interval\": 10, \"ts_data\": [5, 6, 7, 8]}] AS d JOIN [{\"id\": 10, \"s\": 1, \"f\": 1000, \"t\": 1010}, {\"id\": 11, \"s\": 1, \"f\": 1020, \"t\": 1030}] AS a ON a.s = d.id UNNEST _timeseries(d) AS t WHERE t._t BETWEEN a.f AND a.t ORDER BY a.id, t._t",
+        "results": [
+            {
+                "id": 10,
+                "_t": 1000,
+                "_v0": 5
+            },
+            {
+                "id": 10,
+                "_t": 1010,
+                "_v0": 6
+            },
+            {
+                "id": 11,
+                "_t": 1020,
+                "_v0": 7
+            },
+            {
+                "id": 11,
+                "_t": 1030,
+                "_v0": 8
+            }
+        ],
+        "ordered": true
+    },
+    {
+        "testcase": "MB-76640, after another UNNEST, the data is still removed from the rows",
+        "statements": "SELECT x, COUNT(1) AS cnt, COUNT(d.ts_data) AS data FROM [{\"id\": 1, \"ts_start\": 1000, \"ts_end\": 1030, \"ts_interval\": 10, \"ts_data\": [5, 6, 7, 8]}] AS d UNNEST [1, 2, 3] AS x UNNEST _timeseries(d) AS t GROUP BY x ORDER BY x",
+        "results": [
+            {
+                "x": 1,
+                "cnt": 4,
+                "data": 0
+            },
+            {
+                "x": 2,
+                "cnt": 4,
+                "data": 0
+            },
+            {
+                "x": 3,
+                "cnt": 4,
+                "data": 0
+            }
+        ],
+        "ordered": true
+    },
+    {
+        "testcase": "MB-76640, nested path of the data",
+        "statements": "SELECT x, t._v0, d.m FROM [{\"id\": 1, \"ts_start\": 1000, \"ts_end\": 1010, \"ts_interval\": 10, \"m\": {\"u\": \"C\", \"n\": {\"p\": [5, 6], \"q\": 1}}}] AS d UNNEST [1, 2] AS x UNNEST _timeseries(d, {\"ts_data\": \"m.n.p\"}) AS t ORDER BY x, t._t",
+        "results": [
+            {
+                "x": 1,
+                "_v0": 5,
+                "m": {
+                    "u": "C",
+                    "n": {
+                        "q": 1
+                    }
+                }
+            },
+            {
+                "x": 1,
+                "_v0": 6,
+                "m": {
+                    "u": "C",
+                    "n": {
+                        "q": 1
+                    }
+                }
+            },
+            {
+                "x": 2,
+                "_v0": 5,
+                "m": {
+                    "u": "C",
+                    "n": {
+                        "q": 1
+                    }
+                }
+            },
+            {
+                "x": 2,
+                "_v0": 6,
+                "m": {
+                    "u": "C",
+                    "n": {
+                        "q": 1
+                    }
+                }
+            }
+        ],
+        "ordered": true
+    },
+    {
+        "testcase": "MB-76641, options are a named parameter",
+        "statements": "SELECT RAW _timeseries(d, $options) FROM [{\"id\": 1, \"ts_start\": 1000, \"ts_end\": 1030, \"ts_interval\": 10, \"ts_data\": [5, 6, 7, 8]}] AS d",
+        "results": [
+            [
+                {
+                    "_t": 1000,
+                    "_v0": 5
+                },
+                {
+                    "_t": 1010,
+                    "_v0": 6
+                }
+            ]
+        ],
+        "ordered": true,
+        "namedArgs": {
+            "options": {
+                "ts_ranges": [
+                    1000,
+                    1010
+                ]
+            }
+        }
+    },
+    {
+        "testcase": "MB-76641, options are a positional parameter, UNNEST",
+        "statements": "SELECT t.* FROM [{\"id\": 1, \"ts_start\": 1000, \"ts_end\": 1030, \"ts_interval\": 10, \"ts_data\": [5, 6, 7, 8]}] AS d UNNEST _timeseries(d, $1) AS t ORDER BY t._t",
+        "results": [
+            {
+                "_t": 1000,
+                "_v0": 5
+            },
+            {
+                "_t": 1010,
+                "_v0": 6
+            }
+        ],
+        "ordered": true,
+        "positionalArgs": [
+            {
+                "ts_ranges": [
+                    1000,
+                    1010
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76641, paths in the parameter",
+        "statements": "SELECT t.* FROM [{\"id\": 1, \"ts_start\": 1000, \"ts_end\": 1010, \"ts_interval\": 10, \"m\": {\"u\": \"C\", \"n\": {\"p\": [5, 6], \"q\": 1}}}] AS d UNNEST _timeseries(d, $options) AS t ORDER BY t._t",
+        "results": [
+            {
+                "_t": 1000,
+                "_v0": 5
+            },
+            {
+                "_t": 1010,
+                "_v0": 6
+            }
+        ],
+        "ordered": true,
+        "namedArgs": {
+            "options": {
+                "ts_data": "m.n.p"
+            }
+        }
+    },
+    {
+        "testcase": "MB-76641, paths in the parameter, not UNNEST",
+        "statements": "SELECT RAW _timeseries(d, $options) FROM [{\"id\": 1, \"ts_start\": 1000, \"ts_end\": 1010, \"ts_interval\": 10, \"m\": {\"u\": \"C\", \"n\": {\"p\": [5, 6], \"q\": 1}}}] AS d",
+        "results": [
+            [
+                {
+                    "_t": 1000,
+                    "_v0": 5
+                },
+                {
+                    "_t": 1010,
+                    "_v0": 6
+                }
+            ]
+        ],
+        "ordered": true,
+        "namedArgs": {
+            "options": {
+                "ts_data": "m.n.p"
+            }
+        }
+    },
+    {
+        "testcase": "MB-76641, parameter is not an object",
+        "statements": "SELECT t.* FROM [{\"id\": 1, \"ts_start\": 1000, \"ts_end\": 1030, \"ts_interval\": 10, \"ts_data\": [5, 6, 7, 8]}] AS d UNNEST _timeseries(d, $options) AS t",
+        "namedArgs": {
+            "options": 5
+        },
+        "errorCode": 5010
+    },
+    {
+        "testcase": "MB-76640, path of the data with an array element",
+        "ordered": true,
+        "statements": "SELECT x, t._v0, d.m FROM [{\"id\": 1, \"ts_start\": 1000, \"ts_end\": 1010, \"ts_interval\": 10, \"m\": [{\"p\": [5, 6], \"q\": 1}]}] AS d UNNEST [1, 2] AS x UNNEST _timeseries(d, {\"ts_data\": \"m[0].p\"}) AS t ORDER BY x, t._t",
+        "results": [
+            {
+                "x": 1,
+                "_v0": 5,
+                "m": [
+                    {
+                        "q": 1
+                    }
+                ]
+            },
+            {
+                "x": 1,
+                "_v0": 6,
+                "m": [
+                    {
+                        "q": 1
+                    }
+                ]
+            },
+            {
+                "x": 2,
+                "_v0": 5,
+                "m": [
+                    {
+                        "q": 1
+                    }
+                ]
+            },
+            {
+                "x": 2,
+                "_v0": 6,
+                "m": [
+                    {
+                        "q": 1
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76640, SELECT * without the document of WITH",
+        "statements": "WITH w AS ({\"id\": 1, \"ts_start\": 1000, \"ts_end\": 1010, \"ts_interval\": 10, \"ts_data\": [5, 6]}) SELECT * FROM [1, 2] AS x UNNEST _timeseries(w) AS t ORDER BY x, t._t",
+        "results": [
+            {
+                "x": 1,
+                "t": {
+                    "_t": 1000,
+                    "_v0": 5
+                }
+            },
+            {
+                "x": 1,
+                "t": {
+                    "_t": 1010,
+                    "_v0": 6
+                }
+            },
+            {
+                "x": 2,
+                "t": {
+                    "_t": 1000,
+                    "_v0": 5
+                }
+            },
+            {
+                "x": 2,
+                "t": {
+                    "_t": 1010,
+                    "_v0": 6
+                }
+            }
+        ],
+        "ordered": true
+    },
+    {
+        "testcase": "MB-76640, SELECT * without the document of the outer query",
+        "statements": "SELECT RAW (SELECT * FROM [1, 2] AS x UNNEST _timeseries(d) AS t ORDER BY x, t._t) FROM [{\"id\": 1, \"ts_start\": 1000, \"ts_end\": 1010, \"ts_interval\": 10, \"ts_data\": [5, 6]}] AS d",
+        "results": [
+            [
+                {
+                    "x": 1,
+                    "t": {
+                        "_t": 1000,
+                        "_v0": 5
+                    }
+                },
+                {
+                    "x": 1,
+                    "t": {
+                        "_t": 1010,
+                        "_v0": 6
+                    }
+                },
+                {
+                    "x": 2,
+                    "t": {
+                        "_t": 1000,
+                        "_v0": 5
+                    }
+                },
+                {
+                    "x": 2,
+                    "t": {
+                        "_t": 1010,
+                        "_v0": 6
+                    }
+                }
+            ]
+        ]
+    },
+    {
+        "testcase": "MB-76640, the data is removed from the document of the outer query for these rows only",
+        "statements": "SELECT ARRAY_LENGTH(d.ts_data) AS n, (SELECT x, t._v0, d.id, d.ts_data FROM [1, 2] AS x UNNEST _timeseries(d) AS t ORDER BY x, t._t) AS r FROM [{\"id\": 1, \"ts_start\": 1000, \"ts_end\": 1010, \"ts_interval\": 10, \"ts_data\": [5, 6]}] AS d",
+        "results": [
+            {
+                "n": 2,
+                "r": [
+                    {
+                        "x": 1,
+                        "_v0": 5,
+                        "id": 1
+                    },
+                    {
+                        "x": 1,
+                        "_v0": 6,
+                        "id": 1
+                    },
+                    {
+                        "x": 2,
+                        "_v0": 5,
+                        "id": 1
+                    },
+                    {
+                        "x": 2,
+                        "_v0": 6,
+                        "id": 1
+                    }
+                ]
+            }
+        ]
     }
 ]

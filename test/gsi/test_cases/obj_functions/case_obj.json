@@ -384,5 +384,107 @@
     "testcase": "MB-76676 string expression",
     "statements": "SELECT t.* EXCLUDE TO_STRING((SELECT RAW 'a')[0]) FROM [{'a':1,'b':2}] AS t",
     "results": [{"b": 2}]
-  }
+  },
+    {
+        "testcase": "MB-76673, OBJECT_FIELD() with a parameter, prepare",
+        "statements": "PREPARE FORCE mb76673a FROM SELECT RAW OBJECT_FIELD(c, $1) FROM [{\"city\": \"Pune\", \"phone\": \"555-0101\"}] AS c"
+    },
+    {
+        "testcase": "MB-76673, OBJECT_FIELD() with a parameter, execute",
+        "statements": "EXECUTE mb76673a",
+        "positionalArgs": [
+            "city"
+        ],
+        "results": [
+            "Pune"
+        ]
+    },
+    {
+        "testcase": "MB-76673, OBJECT_FIELD() with a parameter, execute",
+        "statements": "EXECUTE mb76673a",
+        "positionalArgs": [
+            "phone"
+        ],
+        "results": [
+            "555-0101"
+        ]
+    },
+    {
+        "testcase": "MB-76673, OBJECT_FIELD() with a parameter, execute",
+        "statements": "EXECUTE mb76673a",
+        "positionalArgs": [
+            "city"
+        ],
+        "results": [
+            "Pune"
+        ]
+    },
+    {
+        "testcase": "MB-76673, dynamic field with a parameter, prepare",
+        "statements": "PREPARE FORCE mb76673b FROM SELECT RAW c.[$1] FROM [{\"city\": \"Pune\", \"phone\": \"555-0101\"}] AS c"
+    },
+    {
+        "testcase": "MB-76673, dynamic field with a parameter, execute",
+        "statements": "EXECUTE mb76673b",
+        "positionalArgs": [
+            "city"
+        ],
+        "results": [
+            "Pune"
+        ]
+    },
+    {
+        "testcase": "MB-76673, dynamic field with a parameter, execute",
+        "statements": "EXECUTE mb76673b",
+        "positionalArgs": [
+            "phone"
+        ],
+        "results": [
+            "555-0101"
+        ]
+    },
+    {
+        "testcase": "MB-76673, dynamic field with a parameter, execute",
+        "statements": "EXECUTE mb76673b",
+        "positionalArgs": [
+            "city"
+        ],
+        "results": [
+            "Pune"
+        ]
+    },
+    {
+        "testcase": "MB-76673, case insensitive dynamic field with a parameter, prepare",
+        "statements": "PREPARE FORCE mb76673c FROM SELECT RAW c.[$1]i FROM [{\"city\": \"Pune\", \"phone\": \"555-0101\"}] AS c"
+    },
+    {
+        "testcase": "MB-76673, case insensitive dynamic field with a parameter, execute",
+        "statements": "EXECUTE mb76673c",
+        "positionalArgs": [
+            "city"
+        ],
+        "results": [
+            "Pune"
+        ]
+    },
+    {
+        "testcase": "MB-76673, case insensitive dynamic field with a parameter, execute",
+        "statements": "EXECUTE mb76673c",
+        "positionalArgs": [
+            "phone"
+        ],
+        "results": [
+            "555-0101"
+        ]
+    },
+    {
+        "testcase": "MB-76673, case insensitive dynamic field with a parameter, execute",
+        "statements": "EXECUTE mb76673c",
+        "positionalArgs": [
+            "city"
+        ],
+        "results": [
+            "Pune"
+        ]
+    }
 ]

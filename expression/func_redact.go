@@ -23,7 +23,6 @@ import (
 
 type Redact struct {
 	FunctionBase
-	filters []*redactFilter
 }
 
 func NewRedact(operands ...Expression) Function {
@@ -63,7 +62,8 @@ func (this *Redact) Evaluate(item value.Value, context Context) (value.Value, er
 
 	missing := false
 	null := false
-	this.filters = nil
+	// not kept in the expression: other streams and requests may be evaluating it at the same time
+	var filters []*redactFilter
 
 	for n := 1; n < len(this.operands); n++ {
 		options, err := this.operands[n].Evaluate(item, context)
@@ -127,6 +127,11 @@ func (this *Redact) Evaluate(item value.Value, context Context) (value.Value, er
 		}
 
 		if p, ok := options.Field("pattern"); ok {
+			if p.Type() != value.STRING {
+				// can't tell what to redact: don't return the document
+				null = true
+				continue
+			}
 			pattern := p.ToString()
 			if len(pattern) > 0 {
 				if rex, ok := options.Field("regex"); ok && rex.Type() == value.BOOLEAN {
@@ -168,16 +173,18 @@ func (this *Redact) Evaluate(item value.Value, context Context) (value.Value, er
 					}
 				}
 				if rf.ignorecase == value.TRUE {
-					pattern = strings.ToLower(pattern)
+					// changing the case of the pattern would change its meaning: \D is not \d
+					// \u0130 has a lower case, but (?i) doesn't match them
+					pattern = "(?i)" + strings.ReplaceAll(pattern, "\u0130", "i")
 				}
 				rf.re, err = regexp.Compile(pattern)
 				if err != nil {
 					return nil, err
 				}
-				this.filters = append(this.filters, rf)
+				filters = append(filters, rf)
 			}
 		} else {
-			this.filters = append(this.filters, rf)
+			filters = append(filters, rf)
 		}
 	}
 	if missing {
@@ -185,8 +192,8 @@ func (this *Redact) Evaluate(item value.Value, context Context) (value.Value, er
 	} else if null {
 		return value.NULL_VALUE, nil
 	}
-	if len(this.filters) == 0 {
-		this.filters = append(this.filters, &redactFilter{mask: "x"})
+	if len(filters) == 0 {
+		filters = append(filters, &redactFilter{mask: "x"})
 	}
 
 	v := arg.Actual()
@@ -197,27 +204,30 @@ func (this *Redact) Evaluate(item value.Value, context Context) (value.Value, er
 	case map[string]interface{}:
 		redactV, redactN, strict, omit, fixedLen, mask = false, false, false, false, false, "x"
 	default:
-		redactV, redactN, strict, omit, fixedLen, mask = this.shouldRedact("", false, false, false, false, "x")
+		redactV, redactN, strict, omit, fixedLen, mask = this.shouldRedact(filters, "", false, false, false, false, "x")
 	}
 
 	if !omit {
-		return value.NewValue(this.redact(v, "", redactV, redactN, strict, fixedLen, mask)), nil
+		return value.NewValue(this.redact(filters, v, "", redactV, redactN, strict, fixedLen, mask)), nil
 	}
 	return value.NewValue(v), nil
 
 }
 
-func (this *Redact) redact(v interface{}, base string, redactV, redactN, strict, fixedLen bool, mask string) interface{} {
+func (this *Redact) redact(filters []*redactFilter, v interface{}, base string, redactV, redactN, strict, fixedLen bool,
+	mask string) interface{} {
+
 	switch v := v.(type) {
 	case []interface{}:
 		n := make([]interface{}, len(v))
 		for i, v1 := range v {
 			vact := value.NewValue(v1)
-			nredactV, nredactN, nstrict, omit, nfixedLen, nmask := this.shouldRedact("", redactV, redactN, strict, fixedLen, mask)
+			nredactV, nredactN, nstrict, omit, nfixedLen, nmask := this.shouldRedact(filters, "", redactV, redactN, strict,
+				fixedLen, mask)
 			if omit {
 				continue
 			}
-			n[i] = value.NewValue(this.redact(vact.Actual(), base, nredactV, nredactN, nstrict, nfixedLen, nmask))
+			n[i] = value.NewValue(this.redact(filters, vact.Actual(), base, nredactV, nredactN, nstrict, nfixedLen, nmask))
 		}
 		return n
 	case map[string]interface{}:
@@ -232,7 +242,8 @@ func (this *Redact) redact(v interface{}, base string, redactV, redactN, strict,
 		for i = range names {
 			v1 := v[names[i]]
 			vact := value.NewValue(v1)
-			nredactV, nredactN, nstrict, omit, nfixedLen, nmask := this.shouldRedact(names[i], redactV, redactN, strict, fixedLen, mask)
+			nredactV, nredactN, nstrict, omit, nfixedLen, nmask := this.shouldRedact(filters, names[i], redactV, redactN, strict,
+				fixedLen, mask)
 			if omit {
 				continue
 			}
@@ -244,7 +255,7 @@ func (this *Redact) redact(v interface{}, base string, redactV, redactN, strict,
 					nk = fmt.Sprintf("f%04d", i)
 				}
 			}
-			o[nk] = value.NewValue(this.redact(vact.Actual(), nk, nredactV, nredactN, nstrict, nfixedLen, nmask))
+			o[nk] = value.NewValue(this.redact(filters, vact.Actual(), nk, nredactV, nredactN, nstrict, nfixedLen, nmask))
 		}
 		return o
 	case string:
@@ -344,22 +355,17 @@ func (this *Redact) redact(v interface{}, base string, redactV, redactN, strict,
 	}
 }
 
-func (this *Redact) shouldRedact(name string, defV bool, defN bool, defStrict bool, defFixedLen bool, defMask string) (
-	bool, bool, bool, bool, bool, string) {
+func (this *Redact) shouldRedact(filters []*redactFilter, name string, defV bool, defN bool, defStrict bool, defFixedLen bool,
+	defMask string) (bool, bool, bool, bool, bool, string) {
 
-	if len(this.filters) == 0 {
+	if len(filters) == 0 {
 		return defV, defN, defStrict, false, defFixedLen, defMask
 	}
-	for i := range this.filters {
-		n := name
-
-		exclude := value.ToBool(this.filters[i].exclude)
-		if this.filters[i].ignorecase == value.TRUE {
-			n = strings.ToLower(n)
-		}
+	for i := range filters {
+		exclude := value.ToBool(filters[i].exclude)
 
 		redactN := false
-		switch this.filters[i].name {
+		switch filters[i].name {
 		case value.TRUE:
 			redactN = true
 		case value.FALSE:
@@ -369,7 +375,7 @@ func (this *Redact) shouldRedact(name string, defV bool, defN bool, defStrict bo
 		}
 
 		s := false
-		switch this.filters[i].strict {
+		switch filters[i].strict {
 		case value.TRUE:
 			s = true
 		case value.FALSE:
@@ -378,11 +384,12 @@ func (this *Redact) shouldRedact(name string, defV bool, defN bool, defStrict bo
 			s = defStrict
 		}
 
-		if this.filters[i].re == nil || this.filters[i].re.MatchString(n) {
-			return !exclude, redactN && !exclude, s, (this.filters[i].omit == value.TRUE),
-				(this.filters[i].fixedlen == value.TRUE), this.filters[i].mask
+		if filters[i].re == nil || filters[i].re.MatchString(name) ||
+			(filters[i].ignorecase == value.TRUE && filters[i].re.MatchString(strings.ToLower(name))) {
+			return !exclude, redactN && !exclude, s, (filters[i].omit == value.TRUE),
+				(filters[i].fixedlen == value.TRUE), filters[i].mask
 		} else if exclude == true {
-			return true, redactN, s, false, (this.filters[i].fixedlen == value.TRUE), this.filters[i].mask
+			return true, redactN, s, false, (filters[i].fixedlen == value.TRUE), filters[i].mask
 		}
 	}
 	return defV, defN, defStrict, false, defFixedLen, defMask
