@@ -10,6 +10,7 @@ package expression
 
 import (
 	"strings"
+	"sync/atomic"
 
 	"github.com/couchbase/query/value"
 )
@@ -23,7 +24,7 @@ type Field struct {
 	BinaryFunctionBase
 	caseInsensitive bool
 	parenthesis     bool
-	cache           Expression
+	cache           atomic.Pointer[Identifier]
 }
 
 func NewField(first, second Expression) *Field {
@@ -77,14 +78,15 @@ func (this *Field) Evaluate(item value.Value, context Context) (value.Value, err
 		if fieldName {
 			return this.doEvaluate(context, first, second, walk)
 		}
-		exp := this.cache
-		static := this.operands[1].StaticNoVariable() != nil
-		// only consider cached value if operand is static
-		if exp == nil || !static {
-			exp = NewIdentifier(second.ToString())
-			exp.(*Identifier).SetCaseInsensitive(this.CaseInsensitive())
-			if static {
-				this.cache = exp
+		// executions with other parameters may share this expression: only use what is cached for the same name
+		name := second.ToString()
+		exp := this.cache.Load()
+		if exp == nil || exp.Identifier() != name {
+			exp = NewIdentifier(name)
+			exp.SetCaseInsensitive(this.CaseInsensitive())
+			// only cache if operand is static
+			if this.operands[1].StaticNoVariable() != nil {
+				this.cache.Store(exp)
 			}
 		}
 		return exp.Evaluate(first, context)

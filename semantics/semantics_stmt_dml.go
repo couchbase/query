@@ -239,34 +239,60 @@ func (this *SemChecker) VisitMerge(stmt *algebra.Merge) (r interface{}, err erro
 	}
 
 	if source.SubqueryTerm() != nil {
-		return source.SubqueryTerm().Accept(this)
+		_, err = source.SubqueryTerm().Accept(this)
 	} else if source.ExpressionTerm() != nil {
-		return source.ExpressionTerm().Accept(this)
+		_, err = source.ExpressionTerm().Accept(this)
 	} else if source.From() != nil {
-		return source.From().Accept(this)
+		_, err = source.From().Accept(this)
 	} else {
-		return nil, errors.NewMergeMissingSourceError()
+		err = errors.NewMergeMissingSourceError()
 	}
-
-	if stmt.On() != nil {
-		if !stmt.IsOnKey() {
-			this.setSemFlag(_SEM_ON)
-		}
-		_, err = this.Map(stmt.On())
-		this.unsetSemFlag(_SEM_ON)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	if err = stmt.Actions().MapExpressions(this); err != nil {
+	if err != nil {
 		return nil, err
 	}
 
-	if stmt.Limit() != nil {
-		if _, err = this.Map(stmt.Limit()); err != nil {
+	if stmt.IsOnKey() {
+		err = this.mapExprs(0, stmt.On())
+	} else {
+		err = this.mapExprs(_SEM_ON, stmt.On())
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	if update := actions.Update(); update != nil {
+		if update.Set() != nil {
+			if err = update.Set().MapExpressions(this); err != nil {
+				return nil, err
+			}
+		}
+		if update.Unset() != nil {
+			if err = update.Unset().MapExpressions(this); err != nil {
+				return nil, err
+			}
+		}
+		if err = this.mapExprs(_SEM_WHERE, update.Where()); err != nil {
 			return nil, err
 		}
+	}
+
+	if delete := actions.Delete(); delete != nil {
+		if err = this.mapExprs(_SEM_WHERE, delete.Where()); err != nil {
+			return nil, err
+		}
+	}
+
+	if insert != nil {
+		if err = this.mapExprs(0, insert.Key(), insert.Value(), insert.Options()); err != nil {
+			return nil, err
+		}
+		if err = this.mapExprs(_SEM_WHERE, insert.Where()); err != nil {
+			return nil, err
+		}
+	}
+
+	if err = this.mapExprs(0, stmt.Limit()); err != nil {
+		return nil, err
 	}
 
 	if stmt.Returning() != nil {
@@ -275,7 +301,21 @@ func (this *SemChecker) VisitMerge(stmt *algebra.Merge) (r interface{}, err erro
 		}
 	}
 
-	return nil, stmt.MapExpressions(this)
+	return nil, nil
+}
+
+// Check the expressions, if any, of the clause that the flag is for
+func (this *SemChecker) mapExprs(flag uint32, exprs ...expression.Expression) error {
+	this.setSemFlag(flag)
+	defer this.unsetSemFlag(flag)
+	for _, expr := range exprs {
+		if expr != nil {
+			if _, err := this.Map(expr); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Validate the semantics of the ORDER BY direction and NULLS position

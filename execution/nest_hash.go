@@ -88,6 +88,7 @@ func (this *HashNest) beforeItems(context *Context, parent value.Value) bool {
 	filter := this.plan.Filter()
 	if filter != nil {
 		filter.EnableInlistHash(&this.operatorCtx)
+		SetSearchInfo(this.aliasMap, parent, &this.operatorCtx, filter)
 	}
 
 	// build hash table

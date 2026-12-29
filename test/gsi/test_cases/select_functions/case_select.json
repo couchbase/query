@@ -534,6 +534,83 @@
     "error": "Keyspace term must be case sensitive (near line 1, column 15)"
   },
     {
+        "testcase": "MB-76674, EXCLUDE with a parameter, prepare",
+        "statements": "PREPARE FORCE mb76674 FROM SELECT c.o AS o, c.p AS p EXCLUDE $1 FROM [{\"o\": {\"x\": 1, \"y\": 2}, \"p\": {\"x\": 1, \"y\": 2}}] AS c"
+    },
+    {
+        "testcase": "MB-76674, EXCLUDE with a parameter, execute",
+        "statements": "EXECUTE mb76674",
+        "positionalArgs": [
+            "o.x"
+        ],
+        "results": [
+            {
+                "o": {
+                    "y": 2
+                },
+                "p": {
+                    "x": 1,
+                    "y": 2
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76674, EXCLUDE with a parameter, execute",
+        "statements": "EXECUTE mb76674",
+        "positionalArgs": [
+            "p.y"
+        ],
+        "results": [
+            {
+                "o": {
+                    "x": 1,
+                    "y": 2
+                },
+                "p": {
+                    "x": 1
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76674, EXCLUDE with a parameter, execute",
+        "statements": "EXECUTE mb76674",
+        "positionalArgs": [
+            "none"
+        ],
+        "results": [
+            {
+                "o": {
+                    "x": 1,
+                    "y": 2
+                },
+                "p": {
+                    "x": 1,
+                    "y": 2
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76674, EXCLUDE with a parameter, execute",
+        "statements": "EXECUTE mb76674",
+        "positionalArgs": [
+            "o.x"
+        ],
+        "results": [
+            {
+                "o": {
+                    "y": 2
+                },
+                "p": {
+                    "x": 1,
+                    "y": 2
+                }
+            }
+        ]
+    },
+    {
         "testcase": "MB-76638, SELECT * EXCLUDE, array element of a document in two rows",
         "statements": "SELECT * EXCLUDE o.items[0] FROM [{\"id\": 1, \"items\": [\"pen\", \"cup\", \"bag\"]}] AS o UNNEST [1, 2] AS x ORDER BY x",
         "ordered": true,

@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/couchbase/query/errors"
 	"github.com/couchbase/query/logging"
@@ -1989,13 +1990,19 @@ func (this *ObjectExtract) Constructor() FunctionConstructor {
 
 type ObjectField struct {
 	BinaryFunctionBase
-	cache Expression
+	cache atomic.Pointer[parsedField]
+}
+
+// The expression is part of the plan, which executions with other parameters share, also at the same time: what is
+// cached is never changed and only used for the same field descriptor.
+type parsedField struct {
+	field string
+	expr  Expression
 }
 
 func NewObjectField(first, second Expression) Function {
 	rv := &ObjectField{
-		*NewBinaryFunctionBase("object_field", first, second),
-		nil,
+		BinaryFunctionBase: *NewBinaryFunctionBase("object_field", first, second),
 	}
 	rv.expr = rv
 	return rv
@@ -2025,12 +2032,13 @@ func (this *ObjectField) Evaluate(item value.Value, context Context) (value.Valu
 		return value.NULL_VALUE, nil
 	}
 
-	exp := this.cache
-	static := this.operands[1].StaticNoVariable() != nil
-	// only consider using a cached value if second argument is static
-	if exp == nil || !static {
+	var exp Expression
+	field := fld.ToString()
+	if cached := this.cache.Load(); cached != nil && cached.field == field {
+		exp = cached.expr
+	} else {
 		// parse field descriptor expression
-		r, e := context.Parse(fld.ToString())
+		r, e := context.Parse(field)
 		if e != nil || r == nil {
 			return value.NULL_VALUE, nil
 		}
@@ -2039,11 +2047,12 @@ func (this *ObjectField) Evaluate(item value.Value, context Context) (value.Valu
 		if !ok {
 			return value.NULL_VALUE, nil
 		}
-		if e := checkParsedPath(exp, fld.ToString()); e != nil {
+		if e := checkParsedPath(exp, field); e != nil {
 			return nil, e
 		}
-		if static {
-			this.cache = exp
+		// only cache if second argument is static
+		if this.operands[1].StaticNoVariable() != nil {
+			this.cache.Store(&parsedField{field, exp})
 		}
 	}
 	res, err := exp.Evaluate(obj, context)

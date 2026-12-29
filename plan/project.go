@@ -15,7 +15,6 @@ import (
 	"github.com/couchbase/query/expression"
 	"github.com/couchbase/query/expression/parser"
 	"github.com/couchbase/query/sort"
-	"github.com/couchbase/query/value"
 )
 
 type InitialProject struct {
@@ -377,18 +376,9 @@ func (this *IndexCountProject) UnmarshalJSON(body []byte) error {
 type ProjectTerms []*ProjectTerm
 
 type ProjectTerm struct {
-	result   *algebra.ResultTerm
-	mustCopy value.Tristate
+	result *algebra.ResultTerm
 }
 
 func (this *ProjectTerm) Result() *algebra.ResultTerm {
 	return this.result
-}
-
-func (this *ProjectTerm) MustCopy() value.Tristate {
-	return this.mustCopy
-}
-
-func (this *ProjectTerm) SetMustCopy(s value.Tristate) {
-	this.mustCopy = s
 }

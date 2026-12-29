@@ -23,13 +23,11 @@ import (
 
 type Redact struct {
 	FunctionBase
-	filters []*redactFilter
 }
 
 func NewRedact(operands ...Expression) Function {
 	rv := &Redact{
 		*NewFunctionBase("redact", operands...),
-		nil,
 	}
 
 	rv.expr = rv
@@ -64,7 +62,8 @@ func (this *Redact) Evaluate(item value.Value, context Context) (value.Value, er
 
 	missing := false
 	null := false
-	this.filters = nil
+	// not kept in the expression: other streams and requests may be evaluating it at the same time
+	var filters []*redactFilter
 
 	for n := 1; n < len(this.operands); n++ {
 		options, err := this.operands[n].Evaluate(item, context)
@@ -119,6 +118,11 @@ func (this *Redact) Evaluate(item value.Value, context Context) (value.Value, er
 			}
 		}
 		if p, ok := options.Field("pattern"); ok {
+			if p.Type() != value.STRING {
+				// can't tell what to redact: don't return the document
+				null = true
+				continue
+			}
 			pattern := p.ToString()
 			if len(pattern) > 0 {
 				if rex, ok := options.Field("regex"); ok && rex.Type() == value.BOOLEAN {
@@ -142,7 +146,7 @@ func (this *Redact) Evaluate(item value.Value, context Context) (value.Value, er
 							} else if ru == '\\' {
 								escaped = true
 							} else if ru == '|' {
-								ru, _, err := r.ReadRune()
+								ru, _, err = r.ReadRune()
 								if err != nil {
 									break
 								}
@@ -160,16 +164,18 @@ func (this *Redact) Evaluate(item value.Value, context Context) (value.Value, er
 					}
 				}
 				if rf.ignorecase == value.TRUE {
-					pattern = strings.ToLower(pattern)
+					// changing the case of the pattern would change its meaning: \D is not \d
+					// \u0130 has a lower case, but (?i) doesn't match them
+					pattern = "(?i)" + strings.ReplaceAll(pattern, "\u0130", "i")
 				}
 				rf.re, err = regexp.Compile(pattern)
 				if err != nil {
 					return nil, err
 				}
-				this.filters = append(this.filters, rf)
+				filters = append(filters, rf)
 			}
 		} else {
-			this.filters = append(this.filters, rf)
+			filters = append(filters, rf)
 		}
 	}
 	if missing {
@@ -177,18 +183,18 @@ func (this *Redact) Evaluate(item value.Value, context Context) (value.Value, er
 	} else if null {
 		return value.NULL_VALUE, nil
 	}
-	if len(this.filters) == 0 {
-		this.filters = append(this.filters, &redactFilter{})
+	if len(filters) == 0 {
+		filters = append(filters, &redactFilter{})
 	}
 
 	n := make(map[string]interface{})
-	this.redact(arg, n, "", false, false, false, false, "x")
+	this.redact(filters, arg, n, "", false, false, false, false, "x")
 
 	return value.NewValue(n), nil
 }
 
-func (this *Redact) redact(v value.Value, n map[string]interface{}, base string, defRedactV bool, defRedactN bool, defStrict bool,
-	defFixedLen bool, defMask string) {
+func (this *Redact) redact(filters []*redactFilter, v value.Value, n map[string]interface{}, base string, defRedactV bool,
+	defRedactN bool, defStrict bool, defFixedLen bool, defMask string) {
 
 	flds := v.Fields()
 	if flds == nil {
@@ -203,7 +209,7 @@ func (this *Redact) redact(v value.Value, n map[string]interface{}, base string,
 	sort.Strings(names)
 	for i = range names {
 
-		redactV, redactN, strict, omit, fixedlen, mask := this.shouldRedact(names[i], defRedactV, defRedactN, defStrict,
+		redactV, redactN, strict, omit, fixedlen, mask := this.shouldRedact(filters, names[i], defRedactV, defRedactN, defStrict,
 			defFixedLen, defMask)
 
 		if omit {
@@ -226,7 +232,7 @@ func (this *Redact) redact(v value.Value, n map[string]interface{}, base string,
 		switch v.Type() {
 		case value.OBJECT:
 			nn := make(map[string]interface{})
-			this.redact(v, nn, nk, redactV, redactN, strict, fixedlen, mask)
+			this.redact(filters, v, nn, nk, redactV, redactN, strict, fixedlen, mask)
 			n[nk] = value.NewValue(nn)
 		case value.ARRAY:
 			act := v.Actual().([]interface{})
@@ -235,7 +241,7 @@ func (this *Redact) redact(v value.Value, n map[string]interface{}, base string,
 				av := value.NewValue(act[i])
 				if av.Type() == value.OBJECT || av.Type() == value.ARRAY {
 					nm := make(map[string]interface{})
-					this.redact(value.NewValue(act[i]), nm, nk, redactV, redactN, strict, fixedlen, mask)
+					this.redact(filters, value.NewValue(act[i]), nm, nk, redactV, redactN, strict, fixedlen, mask)
 					nn[i] = value.NewValue(nm)
 				} else {
 					if redactV {
@@ -266,20 +272,17 @@ func (this *Redact) redact(v value.Value, n map[string]interface{}, base string,
 	}
 }
 
-func (this *Redact) shouldRedact(name string, defV bool, defN bool, defStrict bool, defFixedLen bool, defMask string) (
-	bool, bool, bool, bool, bool, string) {
+func (this *Redact) shouldRedact(filters []*redactFilter, name string, defV bool, defN bool, defStrict bool, defFixedLen bool,
+	defMask string) (bool, bool, bool, bool, bool, string) {
 
-	if len(this.filters) == 0 {
+	if len(filters) == 0 {
 		return defV, defN, defStrict, false, defFixedLen, defMask
 	}
-	for i := range this.filters {
-		n := name
-		if this.filters[i].ignorecase == value.TRUE {
-			n = strings.ToLower(n)
-		}
-		if this.filters[i].re == nil || this.filters[i].re.MatchString(n) {
+	for i := range filters {
+		if filters[i].re == nil || filters[i].re.MatchString(name) ||
+			(filters[i].ignorecase == value.TRUE && filters[i].re.MatchString(strings.ToLower(name))) {
 			n := false
-			switch this.filters[i].name {
+			switch filters[i].name {
 			case value.TRUE:
 				n = true
 			case value.FALSE:
@@ -288,7 +291,7 @@ func (this *Redact) shouldRedact(name string, defV bool, defN bool, defStrict bo
 				n = defN
 			}
 			s := false
-			switch this.filters[i].strict {
+			switch filters[i].strict {
 			case value.TRUE:
 				s = true
 			case value.FALSE:
@@ -296,7 +299,7 @@ func (this *Redact) shouldRedact(name string, defV bool, defN bool, defStrict bo
 			default:
 				s = defStrict
 			}
-			return true, n, s, (this.filters[i].omit == value.TRUE), (this.filters[i].fixedlen == value.TRUE), this.filters[i].mask
+			return true, n, s, (filters[i].omit == value.TRUE), (filters[i].fixedlen == value.TRUE), filters[i].mask
 		}
 	}
 	return defV, defN, defStrict, false, defFixedLen, defMask

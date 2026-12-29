@@ -24,6 +24,7 @@ import (
 	"github.com/couchbase/query/datastore"
 	"github.com/couchbase/query/errors"
 	"github.com/couchbase/query/expression"
+	"github.com/couchbase/query/expression/search"
 	"github.com/couchbase/query/logging"
 	"github.com/couchbase/query/util"
 	"github.com/couchbase/query/value"
@@ -180,6 +181,7 @@ type base struct {
 	handles         map[*executionHandle]bool // stores all the currently active handles created under this operator
 	inlineUdfStart  int32                     // depth of the inline UDF calls that started this operator, through subqueries
 	inlineUdfDepth  int32                     // depth of the inline UDF calls in progress in this operator
+	searchVerifyMap map[*search.Search]searchVerify
 }
 
 const _ITEM_CAP = 512
@@ -390,6 +392,7 @@ func (this *base) baseDone() {
 		// MB-74532 pooled operators outlive the request: drop references to the request's
 		// execution context, so that it (and everything it holds) can be garbage collected
 		this.operatorCtx = opContext{}
+		this.searchVerifyMap = nil
 		this.stash = nil
 	}
 	this.activeCond.L.Unlock()
