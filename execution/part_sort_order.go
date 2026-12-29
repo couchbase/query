@@ -89,7 +89,7 @@ func (this *PartSortOrder) beforeItems(context *Context, parent value.Value) boo
 	}
 	this.remainingLimit = 0
 	if this.limit != nil {
-		this.remainingLimit = uint64(this.limit.limit)
+		this.remainingLimit = uint64(max(this.limit.limit, 0))
 	}
 	heapSize := int(this.remainingOffset + this.remainingLimit)
 	if this.fallbackNum < heapSize {

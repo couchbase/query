@@ -186,8 +186,8 @@ func (this *IndexScan2) scan(context *Context, conn *datastore.IndexConnection, 
 		return
 	}
 
-	offset := evalLimitOffset(this.plan.Offset(), parent, int64(0), this.plan.Covering(), &this.operatorCtx)
-	limit := evalLimitOffset(this.plan.Limit(), parent, math.MaxInt64, this.plan.Covering(), &this.operatorCtx)
+	offset := evalScanOffset(this.plan.Offset(), parent, this.plan.Covering(), &this.operatorCtx)
+	limit := evalScanLimit(this.plan.Limit(), parent, math.MaxInt64, this.plan.Covering(), &this.operatorCtx)
 
 	var indexProjection *datastore.IndexProjection
 

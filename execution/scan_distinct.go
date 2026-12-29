@@ -85,8 +85,8 @@ func (this *DistinctScan) RunOnce(context *Context, parent value.Value) {
 		this.SetInput(this.scan)
 		this.fork(this.scan, context, parent)
 
-		limit := evalLimitOffset(this.plan.Limit(), parent, int64(-1), this.plan.Covering(), &this.operatorCtx)
-		offset := evalLimitOffset(this.plan.Offset(), parent, int64(0), this.plan.Covering(), &this.operatorCtx)
+		limit := evalScanLimit(this.plan.Limit(), parent, int64(-1), this.plan.Covering(), &this.operatorCtx)
+		offset := evalScanOffset(this.plan.Offset(), parent, this.plan.Covering(), &this.operatorCtx)
 		n := 1
 		ok := true
 
@@ -146,7 +146,7 @@ func (this *DistinctScan) processKey(item value.AnnotatedValue,
 		return true
 	}
 
-	if limit > 0 && length > (limit+offset) {
+	if limit > 0 && length-offset > limit { // limit+offset can overflow
 		if context.UseRequestQuota() {
 			context.ReleaseValueSize(item.Size())
 		}

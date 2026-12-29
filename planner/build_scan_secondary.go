@@ -1484,7 +1484,7 @@ func (this *builder) getIndexFilters(entry *indexEntry, node *algebra.KeyspaceTe
 					var sortCard float64
 					if entry.IsPushDownProperty(_PUSHDOWN_EXACTSPANS) {
 						if cons {
-							sortCard = float64(nlimit + noffset)
+							sortCard = float64(nlimit) + float64(max(noffset, 0))
 						} else {
 							// in case limit/offset is not constant, for
 							// costing purpose here assume half of the

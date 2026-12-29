@@ -314,8 +314,23 @@ func (this *Select) FormalizeSubquery(parent *expression.Formalizer, isSubq bool
 		if this.correlation == nil {
 			this.correlation = make(map[string]uint32, len(fields))
 		}
-		for k, _ := range fields {
+		for k, v := range fields {
+			// flags are required to know the reference is to the keyspace (ex: covering)
 			this.correlation[k] |= expression.IDENT_IS_UNKNOWN
+			if flags, ok := value.NewValue(v).ActualForIndex().(int64); ok {
+				this.correlation[k] |= uint32(flags)
+			}
+		}
+	}
+
+	// expression of the plan is parsed again (ex: prepared), references to the outer query are only in the correlation
+	if parent.IsCheckCorrelation() && len(parent.GetCorrelation()) > 0 {
+		this.correlated = true
+		if this.correlation == nil {
+			this.correlation = make(map[string]uint32, len(parent.GetCorrelation()))
+		}
+		for k, v := range parent.GetCorrelation() {
+			this.correlation[k] |= v
 		}
 	}
 

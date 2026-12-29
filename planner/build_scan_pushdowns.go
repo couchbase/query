@@ -76,8 +76,9 @@ func (this *builder) indexPushDownProperty(entry *indexEntry, indexKeys,
 		//        *  Offset can be pushed based on spans becasue OFFSET needs to be exact NOT hint to indexer
 		//        *  Query Order By not present
 		//        *  Query Order By matches with Index key order
+		//        *  No aggregates without GROUP BY. OFFSET is for the only result row, index skips the entries
 
-		if this.offset != nil && exactLimitOffset &&
+		if this.offset != nil && exactLimitOffset && (this.group == nil || len(this.group.By()) > 0) &&
 			useIndex2API(entry.index, this.context.IndexApiVersion()) &&
 			entry.spans.CanPushDownOffset(entry.index, overlapSpans(pred),
 				!unnest && indexHasArrayIndexKey(entry.index)) {
@@ -154,8 +155,17 @@ func (this *builder) indexAggPushDownProperty(entry *indexEntry, indexKeys expre
 		return pushDownProperty, !implicitAny
 	}
 
+	// buildIndexGroupAggs() only supports these. ORDER, LIMIT must not be pushed when the grouping is not.
+	if _, ok := entry.spans.(*TermSpans); !ok || entry.index.Type() == datastore.SEQ_SCAN {
+		return pushDownProperty, false
+	}
+
 	// Group keys needs to be covered by index keys (including document key)
 	for _, gexpr := range this.group.By() {
+		// not a constant or a parameter
+		if !dependsOnIndexKeys(gexpr, indexKeys) {
+			return pushDownProperty, false
+		}
 		if !isImplicitCovered(gexpr, indexKeys, alias, unnestAliases, implicitAny, entry.arrayKey) {
 			return pushDownProperty, false
 		}
@@ -173,7 +183,8 @@ nextagg:
 
 		// aggregate expression needs to be covered by index keys (including document key)
 		if !constOp {
-			if !isImplicitCovered(op, indexKeys, alias, unnestAliases, implicitAny, entry.arrayKey) {
+			if !isImplicitCovered(op, indexKeys, alias, unnestAliases, implicitAny, entry.arrayKey) ||
+				!dependsOnIndexKeys(op, indexKeys) {
 				return pushDownProperty, false
 			}
 		}
@@ -215,6 +226,15 @@ nextagg:
 		pushDownProperty |= _PUSHDOWN_FULLGROUPAGGS
 	}
 	return pushDownProperty, false
+}
+
+func dependsOnIndexKeys(expr expression.Expression, indexKeys expression.Expressions) bool {
+	for _, indexKey := range indexKeys {
+		if expr.EquivalentTo(indexKey) || expr.DependsOn(indexKey) {
+			return true
+		}
+	}
+	return false
 }
 
 func isImplicitCovered(expr expression.Expression, indexKeys expression.Expressions, alias string,

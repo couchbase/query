@@ -225,7 +225,8 @@ func (this *Subquery) CoveredBy(keyspace string, exprs expression.Expressions,
 	if this.IsCorrelated() {
 		correlated := this.query.GetCorrelation()
 		if c, ok := correlated[keyspace]; ok {
-			if c&expression.IDENT_IS_KEYSPACE > 0 {
+			// the reparse of a prepared plan doesn't have the outer query, it only marks the name as correlated
+			if c&expression.IDENT_IS_KEYSPACE > 0 || c&^expression.IDENT_IS_UNKNOWN == expression.IDENT_IS_CORRELATED {
 				rv = this.ExprBase().CoveredBy(keyspace, exprs, options)
 			}
 		}

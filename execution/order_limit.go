@@ -88,24 +88,25 @@ func (this *OrderLimit) beforeItems(context *Context, parent value.Value) bool {
 	this.numProcessedRows = 0
 	this.setupTerms(parent, context)
 
-	heapSize := 0
+	offset := int64(0)
 	if this.offset != nil {
 		// There is an offset in the query.
 		if !this.offset.beforeItems(context, parent) {
 			return false
 		}
-		heapSize += int(this.offset.offset)
+		offset = this.offset.offset
 	}
 
 	if !this.limit.beforeItems(context, parent) {
 		return false
 	}
-	heapSize += int(this.limit.limit)
+	limit := this.limit.limit
 
-	this.ignoreInput = heapSize <= 0
+	this.ignoreInput = limit <= 0
 
-	if !this.ignoreInput && heapSize < this.fallbackNum {
-		this.values.SetHeapSize(heapSize)
+	// limit + offset can overflow, LIMIT with the largest integer is used as no limit
+	if !this.ignoreInput && offset < int64(this.fallbackNum) && limit < int64(this.fallbackNum)-offset {
+		this.values.SetHeapSize(int(limit + offset))
 	} else {
 		this.values.SetHeapSize(-1)
 	}

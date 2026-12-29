@@ -84,8 +84,8 @@ func (this *PrimaryScan3) scanPrimary(context *Context, parent value.Value) {
 	defer this.conn.Dispose()  // Dispose of the connection
 	defer this.conn.SendStop() // Notify index that I have stopped
 
-	offset := evalLimitOffset(this.plan.Offset(), parent, int64(0), false, &this.operatorCtx)
-	limit := evalLimitOffset(this.plan.Limit(), parent, math.MaxInt64, false, &this.operatorCtx)
+	offset := evalScanOffset(this.plan.Offset(), parent, false, &this.operatorCtx)
+	limit := evalScanLimit(this.plan.Limit(), parent, math.MaxInt64, false, &this.operatorCtx)
 
 	util.Fork(func(interface{}) {
 		this.scanEntries(context, this.conn, offset, limit)
