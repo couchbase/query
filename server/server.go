@@ -1846,7 +1846,8 @@ func (this *Server) getPrepared(request Request, context *execution.Context) (*p
 	positionalArgs := request.PositionalArgs()
 	dsContext := context
 	autoExecute := request.AutoExecute() == value.TRUE
-	if autoExecute {
+	if autoExecute || prepared != nil {
+		// only for the text of a statement, not if the request has the name of a prepared statement
 		autoPrepare = false
 	}
 
@@ -1968,7 +1969,7 @@ func (this *Server) getPrepared(request Request, context *execution.Context) (*p
 		case "EXECUTE":
 			var err errors.Error
 			exec, _ := stmt.(*algebra.Execute)
-			if prepared, err = this.getPreparedByName(exec.Prepared(), request, context); err != nil {
+			if prepared, err = this.getPreparedByName(exec.Prepared(), request.QueryContext(), request, context); err != nil {
 				return nil, err
 			}
 
@@ -2026,7 +2027,8 @@ func (this *Server) getPrepared(request Request, context *execution.Context) (*p
 	} else {
 		if (request.TxId() != "" || request.TxImplicit()) && !autoPrepare {
 			var err errors.Error
-			if prepared, err = this.getPreparedByName(prepared.Name(), request, context); err != nil {
+			// with its own query context: the request may have given that as part of the name
+			if prepared, err = this.getPreparedByName(prepared.Name(), prepared.QueryContext(), request, context); err != nil {
 				return nil, err
 			}
 		}
@@ -2169,12 +2171,12 @@ func (this *Server) getAutoExecutePrepared(request Request, prepared *plan.Prepa
 	return prepared, nil
 }
 
-func (this *Server) getPreparedByName(prepareName string, request Request, context *execution.Context) (
+func (this *Server) getPreparedByName(prepareName, queryContext string, request Request, context *execution.Context) (
 	*plan.Prepared, errors.Error) {
 
 	var reprepTime time.Duration
 
-	prepared, err := prepareds.GetPreparedWithContext(prepareName, request.QueryContext(),
+	prepared, err := prepareds.GetPreparedWithContext(prepareName, queryContext,
 		context.DeltaKeyspaces(), prepareds.OPT_TRACK|prepareds.OPT_REMOTE|prepareds.OPT_VERIFY,
 		&reprepTime, context)
 	if reprepTime > 0 {

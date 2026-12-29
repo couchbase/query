@@ -330,7 +330,7 @@ func encodeName(name string, queryContext string) string {
 }
 
 func (this *preparedCache) GetPlan(name, text, namespace string, context *planner.PrepareContext) (*plan.Prepared, errors.Error) {
-	prep, err := getPrepared(name, context.QueryContext(), context.DeltaKeyspaces(), OPT_VERIFY, nil, context.Context())
+	prep, err := getPrepared(name, context.QueryContext(), nil, OPT_VERIFY, nil, context.Context())
 	if err != nil {
 		if err.Code() == errors.E_NO_SUCH_PREPARED {
 			return nil, nil
@@ -490,6 +490,11 @@ func AddAutoPreparePlan(stmt algebra.Statement, prepared *plan.Prepared) bool {
 	case "PREPARE":
 		return false
 	case "":
+		return false
+	}
+
+	// the plan is for the keyspaces that this transaction has changed, others can't use it
+	if prepared.IsTxPlan() {
 		return false
 	}
 
@@ -1050,11 +1055,16 @@ func getTxPrepared(prepared *plan.Prepared, deltaKeyspaces map[string]bool, phas
 	txPrepared *plan.Prepared, err errors.Error) {
 	var hashCode string
 	txPrepared, hashCode = prepared.GetTxPrepared(deltaKeyspaces)
+	// The indexes of a transaction plan can differ from those of the statement's own plan, which has been checked already
 	if txPrepared != nil {
-		return
+		if txPrepared == prepared || txPrepared.MetadataCheck() || txPrepared.Verify() == nil {
+			return
+		}
+		// Verify() has set the new versions, the next check would be good
+		prepared.RemoveTxPrepared(txPrepared, hashCode)
 	}
 	txPrepared, err = reprepare(prepared, deltaKeyspaces, phaseTime, log)
-	if err == nil {
+	if err == nil && txPrepared.Verify() == nil { // this adds the indexers for the check above
 		prepared.SetTxPrepared(txPrepared, hashCode)
 	}
 	return

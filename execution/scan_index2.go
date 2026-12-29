@@ -71,7 +71,8 @@ func (this *IndexScan2) RunOnce(context *Context, parent value.Value) {
 			defer func() {
 				this.keys, this.pool = this.deltaKeyspaceDone(this.keys, this.pool)
 			}()
-			this.keys, this.pool = this.scanDeltaKeyspace(this.plan.Keyspace(), parent, this.Phase(), context, this.plan.Covers())
+			this.keys, this.pool = this.scanDeltaKeyspace(this.plan.Keyspace(), parent, this.Phase(), context,
+				this.plan.Covers(), this.plan.Term().Alias(), nil)
 		}
 
 		this.conn = datastore.NewIndexConnection(context)

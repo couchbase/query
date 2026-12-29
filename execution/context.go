@@ -1479,7 +1479,12 @@ func (this *opContext) EvaluateSubquery(query *algebra.Select, parent value.Valu
 			// check again, just in case somebody has done it while we were waiting
 			_, subplan, subplanIsks, planFound = psubplans.Get(query, false)
 			if !planFound {
-				subplan, subplanIsks, err = this.SubqueryPlan(query, mutex, nil, nil, nil, false)
+				// a transaction plan is only used while its keyspaces have changes
+				var deltaKeyspaces map[string]bool
+				if this.prepared.IsTxPlan() {
+					deltaKeyspaces = this.deltaKeyspaces
+				}
+				subplan, subplanIsks, err = this.SubqueryPlan(query, mutex, deltaKeyspaces, nil, nil, false)
 				if err != nil {
 					mutex.Unlock()
 					return nil, err
@@ -1493,8 +1498,8 @@ func (this *opContext) EvaluateSubquery(query *algebra.Select, parent value.Valu
 			mutex.Unlock()
 		}
 		if subplanIsks != nil {
-			for ks, _ := range subplanIsks.(map[string]bool) {
-				if _, ok := this.deltaKeyspaces[ks]; ok {
+			for ks, delta := range subplanIsks.(map[string]bool) {
+				if _, ok := this.deltaKeyspaces[ks]; ok && !delta {
 					planFound = false
 					break
 				}

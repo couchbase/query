@@ -9,6 +9,8 @@
 package execution
 
 import (
+	"sort"
+
 	"github.com/couchbase/query/datastore"
 	"github.com/couchbase/query/errors"
 	"github.com/couchbase/query/expression"
@@ -21,6 +23,7 @@ type joinBase struct {
 	joinBatch    []value.AnnotatedJoinPair
 	joinKeyCount int
 	mk           missingKeys
+	delta        *joinDelta
 }
 
 func newJoinBase(joinBase *joinBase, context *Context) {
@@ -289,6 +292,101 @@ func (this *joinBase) nestEntries(keyCount map[string]int, pairMap map[string]va
 	}
 
 	return true
+}
+
+// What the transaction has changed in the inner keyspace of an index join or nest
+type joinDelta struct {
+	changed map[string]bool     // keys changed or deleted: the index entries of these are out of date
+	keys    map[string][]string // keys of the changed documents by their value of the join expression
+}
+
+// The index doesn't have the changes of the transaction: get the changed documents and evaluate the join expression on them
+func (this *joinBase) loadJoinDelta(keyspace datastore.Keyspace, alias string, joinKeys expression.Expression,
+	context *Context) bool {
+
+	this.delta = nil
+
+	conn := datastore.NewIndexConnection(context)
+	defer conn.Dispose()
+	defer conn.SendStop()
+
+	go context.datastore.TransactionDeltaKeyScan(keyspace.QualifiedName(), conn)
+
+	delta := &joinDelta{changed: make(map[string]bool), keys: make(map[string][]string)}
+	var keys []string
+	for {
+		entry, ok := this.getItemEntry(conn)
+		if !ok {
+			return false
+		}
+		if entry == nil {
+			break
+		}
+		delta.changed[entry.PrimaryKey] = true
+		if entry.MetaData == nil { // not deleted
+			keys = append(keys, entry.PrimaryKey)
+		}
+	}
+	sort.Strings(keys)
+
+	batchSize := PipelineBatchSize()
+	for len(keys) > 0 {
+		if !this.isRunning() {
+			return false
+		}
+		n := len(keys)
+		if n > batchSize {
+			n = batchSize
+		}
+		docs := make(map[string]value.AnnotatedValue, n)
+		this.switchPhase(_SERVTIME)
+		errs := keyspace.Fetch(keys[:n], docs, context, nil, nil, false)
+		this.switchPhase(_EXECTIME)
+		for _, err := range errs {
+			context.Error(err)
+			if err.IsFatal() {
+				return false
+			}
+		}
+		for _, key := range keys[:n] {
+			doc, ok := docs[key]
+			if !ok {
+				continue
+			}
+			item := value.NewAnnotatedValue(map[string]interface{}{alias: doc})
+			val, err := joinKeys.Evaluate(item, &this.operatorCtx)
+			if err != nil {
+				context.Error(errors.NewEvaluationError(err, "index join key"))
+				return false
+			}
+			if val.Type() == value.STRING {
+				id := val.ToString()
+				delta.keys[id] = append(delta.keys[id], key)
+			}
+		}
+		keys = keys[n:]
+	}
+
+	this.delta = delta
+	return true
+}
+
+// Keys of the documents that join with the id
+func (this *joinBase) joinDocKeys(id string, entries []*datastore.IndexEntry) []string {
+	var deltaKeys []string
+	if this.delta != nil {
+		deltaKeys = this.delta.keys[id]
+	}
+	if len(entries)+len(deltaKeys) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(entries)+len(deltaKeys))
+	for _, entry := range entries {
+		if this.delta == nil || !this.delta.changed[entry.PrimaryKey] {
+			keys = append(keys, entry.PrimaryKey)
+		}
+	}
+	return append(keys, deltaKeys...)
 }
 
 func (this *joinBase) reopen(context *Context) bool {

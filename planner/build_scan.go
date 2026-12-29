@@ -123,6 +123,10 @@ func (this *builder) buildScan(keyspace datastore.Keyspace, node *algebra.Keyspa
 
 	hasDeltaKeyspace := this.context.HasDeltaKeyspace(baseKeyspace.Keyspace())
 	if hasDeltaKeyspace {
+		if this.hasBuilderFlag(BUILDER_CHK_INDEX_ORDER) {
+			// documents changed by the transaction aren't in index order
+			return nil, nil, nil
+		}
 		this.resetPushDowns()
 	}
 	id := expression.NewField(
