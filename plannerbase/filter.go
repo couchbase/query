@@ -50,6 +50,7 @@ const TEMP_PLAN_FLAGS = (FLTR_IN_INDEX_SPAN | FLTR_IN_HASH_JOIN)
 type Filter struct {
 	fltrExpr      expression.Expression // filter expression
 	origExpr      expression.Expression // original filter expression
+	onclauseTerm  expression.Expression // term of the ON-clause that the filter comes from
 	keyspaces     map[string]string     // keyspace references
 	origKeyspaces map[string]string     // original keyspace references
 	fltrFlags     uint64                // filter flags
@@ -110,6 +111,8 @@ func (this *Filter) Copy() *Filter {
 		eqRight:   this.eqRight,
 		eqfId:     this.eqfId,
 	}
+
+	rv.onclauseTerm = expression.Copy(this.onclauseTerm)
 
 	rv.keyspaces = make(map[string]string, len(this.keyspaces))
 	for key, value := range this.keyspaces {
@@ -249,6 +252,12 @@ func (this *Filter) HasAdjustJoinSelec() bool {
 	return (this.fltrFlags & FLTR_ADJUST_JOIN_SELEC) != 0
 }
 
+// A term of an ON-clause can be split into several filters, e.g. NOT (l.x = 1 OR r.y = 2), and only one of them has the term as its
+// original expression.
+func (this *Filter) SetOnclauseTerm(term expression.Expression) {
+	this.onclauseTerm = term
+}
+
 func (this *Filter) SetNotPushable() {
 	this.fltrFlags |= FLTR_NOT_PUSHABLE
 }
@@ -367,15 +376,11 @@ func (this *Filter) inOnclause(onclause expression.Expression) (bool, error) {
 		return true, nil
 	}
 
-	terms := expression.Expressions{onclause}
-	if and, ok := onclause.(*expression.And); ok {
-		and, _ = expression.FlattenAndNoDedup(and)
-		terms = and.Operands()
-	}
-
+	terms := onclauseTerms(onclause, nil)
 	for _, term := range terms {
 		if sameTerm(term, this.fltrExpr) ||
-			(this.origExpr != nil && sameTerm(term, this.origExpr)) {
+			(this.origExpr != nil && sameTerm(term, this.origExpr)) ||
+			(this.onclauseTerm != nil && sameTerm(term, this.onclauseTerm)) {
 			return true, nil
 		}
 	}
@@ -410,6 +415,18 @@ func (this *Filter) inOnclause(onclause expression.Expression) (bool, error) {
 	return false, nil
 }
 
+// FlattenAndNoDedup() doesn't look into an AND that is never TRUE, e.g. (r.x = 1 AND FALSE)
+func onclauseTerms(expr expression.Expression, terms expression.Expressions) expression.Expressions {
+	and, ok := expr.(*expression.And)
+	if !ok {
+		return append(terms, expr)
+	}
+	for _, op := range and.Operands() {
+		terms = onclauseTerms(op, terms)
+	}
+	return terms
+}
+
 func dnfOnclause(expr expression.Expression) (expression.Expression, error) {
 	dnfExpr := expr.Copy()
 	dnf := NewDNF(dnfExpr, true, false)
@@ -422,10 +439,12 @@ expressions with the same constant value to be equivalent, e.g. r.x != NULL and
 p.y = NULL as both are NULL: compare such expressions as written instead.
 */
 func sameTerm(term, expr expression.Expression) bool {
-	if term.Value() != nil || expr.Value() != nil {
+	// EquivalentTo() is always false with a volatile function
+	if term.Value() != nil || expr.Value() != nil || term.HasVolatileExpr() {
 		return term.String() == expr.String()
 	}
-	return term.EquivalentTo(expr)
+	// and with a subquery
+	return term.EquivalentTo(expr) || term.String() == expr.String()
 }
 
 func (this *Filter) IsPostjoinFilter(onclause expression.Expression, outer bool) bool {
