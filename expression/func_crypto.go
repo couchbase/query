@@ -91,6 +91,17 @@ func parsePolynomial(p string) uint32 {
 	return polynomial
 }
 
+/*
+The result has a value when the second argument is MISSING or NULL.
+*/
+func (this *Hashbytes) PropagatesMissing() bool {
+	return isValuedConstant(this.operands[1:]) && this.ExpressionBase.PropagatesMissing()
+}
+
+func (this *Hashbytes) PropagatesNull() bool {
+	return isValuedConstant(this.operands[1:]) && this.ExpressionBase.PropagatesNull()
+}
+
 func (this *Hashbytes) Evaluate(item value.Value, context Context) (value.Value, error) {
 	algo := _DEFALT_ALGORITHM
 	var d []byte

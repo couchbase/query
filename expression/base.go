@@ -327,6 +327,19 @@ func (this *ExpressionBase) PropagatesNull() bool {
 }
 
 /*
+Whether all exprs are constants other than MISSING and NULL.
+*/
+func isValuedConstant(exprs Expressions) bool {
+	for _, expr := range exprs {
+		if val := expr.Value(); val == nil || val.Type() <= value.NULL {
+			return false
+		}
+	}
+
+	return true
+}
+
+/*
 Indicates if this expression is equivalent to the other expression.
 False negatives are allowed. Used in index selection.
 */

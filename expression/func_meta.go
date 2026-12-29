@@ -48,6 +48,11 @@ func (this *Base64Encode) Accept(visitor Visitor) (interface{}, error) {
 
 func (this *Base64Encode) Type() value.Type { return value.STRING }
 
+/*
+NULL is encoded.
+*/
+func (this *Base64Encode) PropagatesNull() bool { return false }
+
 func (this *Base64Encode) Evaluate(item value.Value, context Context) (value.Value, error) {
 	arg, err := this.operands[0].Evaluate(item, context)
 	if err != nil {

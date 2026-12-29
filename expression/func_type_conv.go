@@ -262,6 +262,17 @@ func (this *ToNumber) Accept(visitor Visitor) (interface{}, error) {
 
 func (this *ToNumber) Type() value.Type { return value.NUMBER }
 
+/*
+The second argument is not used when the first one is a number.
+*/
+func (this *ToNumber) PropagatesMissing() bool {
+	return isValuedConstant(this.operands[1:]) && this.ExpressionBase.PropagatesMissing()
+}
+
+func (this *ToNumber) PropagatesNull() bool {
+	return isValuedConstant(this.operands[1:]) && this.ExpressionBase.PropagatesNull()
+}
+
 func (this *ToNumber) Evaluate(item value.Value, context Context) (value.Value, error) {
 	arg, err := this.operands[0].Evaluate(item, context)
 	if err != nil {

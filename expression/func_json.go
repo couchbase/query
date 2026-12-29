@@ -128,6 +128,13 @@ func (this *JSONEncode) Accept(visitor Visitor) (interface{}, error) {
 func (this *JSONEncode) Type() value.Type { return value.STRING }
 
 /*
+The result for MISSING and NULL is "null".
+*/
+func (this *JSONEncode) PropagatesMissing() bool { return false }
+
+func (this *JSONEncode) PropagatesNull() bool { return false }
+
+/*
 This method returns a Json encoded string by sing the MarshalJSON
 method. The return bytes value is cast to a string and returned.
 */
@@ -190,6 +197,13 @@ func (this *EncodedSize) Accept(visitor Visitor) (interface{}, error) {
 }
 
 func (this *EncodedSize) Type() value.Type { return value.NUMBER }
+
+/*
+MISSING and NULL have a size.
+*/
+func (this *EncodedSize) PropagatesMissing() bool { return false }
+
+func (this *EncodedSize) PropagatesNull() bool { return false }
 
 func (this *EncodedSize) Evaluate(item value.Value, context Context) (value.Value, error) {
 	arg, err := this.operands[0].Evaluate(item, context)

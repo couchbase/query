@@ -1008,10 +1008,17 @@ is rewritten as:
 SELECT AVG(v) FROM widget w WHERE v IS NOT NULL;
 
 This enables the query to use an index on v.
+
+ARRAY_AGG() includes NULL values and skips only MISSING. If any of the aggregates is ARRAY_AGG(), IS NOT MISSING is used.
 */
 func (this *builder) constrainAggregate(cond expression.Expression, aggs algebra.Aggregates) expression.Expression {
 	var first expression.Expression
+	keepNull := false
 	for _, agg := range aggs {
+		if _, ok := agg.(*algebra.ArrayAgg); ok {
+			keepNull = true
+		}
+
 		if first == nil {
 			first = agg.Operands()[0]
 			if first == nil {
@@ -1036,7 +1043,12 @@ func (this *builder) constrainAggregate(cond expression.Expression, aggs algebra
 		return cond
 	}
 
-	var constraint expression.Expression = expression.NewIsNotNull(first)
+	var constraint expression.Expression
+	if keepNull {
+		constraint = expression.NewIsNotMissing(first)
+	} else {
+		constraint = expression.NewIsNotNull(first)
+	}
 
 	if cond == nil {
 		return constraint
