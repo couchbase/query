@@ -155,7 +155,7 @@ func key2parts(key string) (string, string) {
 	}
 	key = key[len(_PREFIX)+10:] // strip prefix and scope UID
 	dot := strings.IndexByte(key, '.')
-	if dot <= 1 {
+	if dot < 1 {
 		return "", ""
 	}
 	return key[:dot], key[dot+1:]
