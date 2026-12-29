@@ -116,11 +116,11 @@ func (this *Lag) Default(item value.Value, context Context) (value.Value, error)
 	if len(ops) > 1 {
 		nval, err := ops[1].Evaluate(item, context)
 		if err == nil {
-			if nval == nil || nval.Type() != value.NUMBER || nval.(value.NumberValue).Float64() <= 0.0 ||
-				!value.IsInt(nval.(value.NumberValue).Float64()) {
+			if nval == nil || nval.Type() != value.NUMBER || value.AsNumberValue(nval).Float64() <= 0.0 ||
+				!value.IsInt(value.AsNumberValue(nval).Float64()) {
 				err = fmt.Errorf("%s() second argument%s must evaluate to a positive integer.", this.Name(), ops[1].ErrorContext())
 			} else {
-				this.nthItem = int(nval.(value.NumberValue).Int64())
+				this.nthItem = int(value.AsNumberValue(nval).Int64())
 			}
 		}
 		if err != nil {

@@ -36,14 +36,14 @@ func NewHashbytes(operands ...Expression) Function {
 		0,
 	}
 
-	if len(operands) == 2 && operands[1].Type() == value.OBJECT {
+	if len(operands) == 2 && operands[1].Value() != nil && operands[1].Type() == value.OBJECT {
 		if ps, ok := operands[1].Value().Field("polynomial"); ok {
 			if ps.Type() == value.STRING {
 				p := strings.ToLower(ps.ToString())
 				rv.polynomial = parsePolynomial(p)
 				rv.table = crc32.MakeTable(rv.polynomial)
 			} else if ps.Type() == value.NUMBER {
-				nv := ps.(value.NumberValue)
+				nv := value.AsNumberValue(ps)
 				rv.polynomial = uint32(nv.Int64())
 				rv.table = crc32.MakeTable(rv.polynomial)
 			}
@@ -150,7 +150,7 @@ func (this *Hashbytes) Evaluate(item value.Value, context Context) (value.Value,
 					p := strings.ToLower(ps.ToString())
 					polynomial = parsePolynomial(p)
 				} else if ps.Type() == value.NUMBER {
-					nv := ps.(value.NumberValue)
+					nv := value.AsNumberValue(ps)
 					polynomial = uint32(nv.Int64())
 				}
 			}

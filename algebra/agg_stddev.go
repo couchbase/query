@@ -147,5 +147,5 @@ func (this *Stddev) ComputeFinal(cumulative value.Value, context Context) (value
 		return value.NULL_VALUE, nil
 	}
 
-	return value.NewValue(math.Sqrt(variance.(value.NumberValue).Float64())), nil
+	return value.NewValue(math.Sqrt(value.AsNumberValue(variance).Float64())), nil
 }

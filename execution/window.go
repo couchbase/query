@@ -847,7 +847,7 @@ func (this *AggregateInfo) windowValuePos(op *WindowAggregate, val value.Value, 
 		return this.windowValuePeerPos(op, rangeVal, int64(0), cIndex, direction, collation, sframe)
 	}
 
-	offset := val.(value.NumberValue).Int64()
+	offset := value.AsNumberValue(val).Int64()
 
 	if this.wTerm.WindowFrame().RowsWindowFrame() {
 		// Physical offset for ROWS
@@ -1017,8 +1017,8 @@ func (this *AggregateInfo) windowValidateValExpr(valExpr expression.Expression,
 	if err != nil {
 		return val, err
 	}
-	if val != nil && val.Type() == value.NUMBER && val.(value.NumberValue).Float64() >= 0.0 &&
-		(rangeWindow || value.IsInt(val.(value.NumberValue).Float64())) {
+	if val != nil && val.Type() == value.NUMBER && value.AsNumberValue(val).Float64() >= 0.0 &&
+		(rangeWindow || value.IsInt(value.AsNumberValue(val).Float64())) {
 		return val, nil
 	}
 
@@ -1200,6 +1200,10 @@ func evaluateWindowByValues(item value.AnnotatedValue, exprs expression.Expressi
 		if err != nil {
 			return err
 		}
+		if values[i] != nil {
+			// compared with the later rows, item may have been sent and recycled by then
+			values[i].Track()
+		}
 	}
 	return nil
 }
@@ -1310,6 +1314,12 @@ func (this *WindowAggregate) processWindowAggregates(c int64, item value.Annotat
 			// evalue aggregate
 			if err == nil {
 				err = aInfo.evaluate(this, wf, c)
+			}
+
+			// The same value can be given to many rows, and can be part of another row (ex: FIRST_VALUE()). Rows are
+			// recycled independently: this reference is never released, it keeps the value when a row is recycled.
+			if err == nil && aInfo.val != nil {
+				aInfo.val.Track()
 			}
 
 			if e, ok := err.(errors.Error); ok && e.Code() == errors.E_MEMORY_QUOTA_EXCEEDED {

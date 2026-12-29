@@ -67,7 +67,7 @@ func evalLimitOffset(expr expression.Expression, parent value.Value, defval int6
 			if n, ok := exactInt64(val); ok {
 				return n
 			}
-			return val.(value.NumberValue).Int64()
+			return value.AsNumberValue(val).Int64()
 		}
 	}
 

@@ -52,7 +52,8 @@ func (this *Len) Evaluate(item value.Value, context Context) (value.Value, error
 	case value.MISSING:
 		return value.MISSING_VALUE, nil
 	case value.STRING:
-		return value.NewValue(arg.Size()), nil
+		// Size() is the memory used, when the value is annotated (ex: from UNNEST or RAW subquery)
+		return value.NewValue(len(arg.ToString())), nil
 	case value.OBJECT:
 		oa := arg.Actual().(map[string]interface{})
 		return value.NewValue(len(oa)), nil
@@ -60,6 +61,9 @@ func (this *Len) Evaluate(item value.Value, context Context) (value.Value, error
 		aa := arg.Actual().([]interface{})
 		return value.NewValue(len(aa)), nil
 	case value.BINARY:
+		if b, ok := arg.Actual().([]byte); ok {
+			return value.NewValue(len(b)), nil
+		}
 		return value.NewValue(arg.Size()), nil
 	case value.BOOLEAN:
 		return value.ONE_VALUE, nil

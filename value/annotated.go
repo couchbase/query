@@ -129,6 +129,24 @@ func NewAnnotatedValue(val interface{}) AnnotatedValue {
 	}
 }
 
+// A new annotated value with the value of av, its attachments and value can be changed without changing av
+func NewSharedAnnotatedValue(av AnnotatedValue) AnnotatedValue {
+	this, ok := av.(*annotatedValue)
+	if !ok || this.hasSelfRef() {
+		return av.Copy().(AnnotatedValue)
+	}
+	rv := newAnnotatedValue()
+	rv.Value = this.Value
+	rv.Value.Track()
+	copyAttachments(this.attachments, rv)
+	copyMeta(this.meta, rv)
+	rv.bit = this.bit
+	if this.covers != nil {
+		rv.covers = this.covers.Copy()
+	}
+	return rv
+}
+
 const (
 	_SHARED_ANNOTATIONS = 1 << iota
 	_NO_RECYCLE

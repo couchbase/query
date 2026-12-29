@@ -134,9 +134,8 @@ func (this *InitialProject) processItem(item value.AnnotatedValue, context *Cont
 				return false
 			}
 		}
-		if av, ok := v.(value.AnnotatedValue); ok {
-			av.Track()
-		}
+		// recycled with the row, whatever its type
+		v.Track()
 
 		if result.Self() {
 			v = value.NewValue(v.Actual())
