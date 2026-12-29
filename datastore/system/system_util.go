@@ -465,3 +465,32 @@ func decodeNodeName(node string) string {
 	}
 	return ""
 }
+
+type accessCheck func(context datastore.QueryContext, ds datastore.Datastore, elems ...string) bool
+
+// Keys to fetch do not always come from a scan, e.g. USE KEYS: fetch has to apply the access check of the scan.
+// Returns a function that checks if the user has access to any level of a path, from the bucket down.
+func fetchAccess(context datastore.QueryContext, store datastore.Datastore, check accessCheck) func(elems ...string) bool {
+	if canAccessSystemTables(context, true) {
+		return func(...string) bool { return true }
+	}
+	checked := make(map[string]bool)
+	return func(elems ...string) bool {
+		namespace, err := store.NamespaceById(elems[0])
+		if err != nil {
+			return false
+		}
+		for i := 2; i <= len(elems); i++ {
+			id := makeId(elems[:i]...)
+			res, ok := checked[id]
+			if !ok {
+				res = check(context, namespace.Datastore(), elems[:i]...)
+				checked[id] = res
+			}
+			if res {
+				return true
+			}
+		}
+		return false
+	}
+}

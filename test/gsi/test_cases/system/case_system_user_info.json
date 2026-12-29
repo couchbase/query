@@ -2,7 +2,7 @@
 	{
 	"statements": "select * from system:user_info where id = foo",
         "userArgs": {
-            "userAdminLocal": "userAdminLocalpass"
+            "testAdmin": "testAdminpass"
         },
 	"results": [
 	]

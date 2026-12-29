@@ -127,7 +127,13 @@ func (b *sequenceKeyspace) Fetch(keys []string, keysMap map[string]value.Annotat
 
 	formData := map[string]interface{}{"duration_style": context.DurationStyle().String()}
 
+	// keys do not always come from a scan, e.g. USE KEYS
+	canAccess := sequenceAccess(context, b.store)
 	for _, key := range keys {
+		if elements := algebra.ParsePath(key); len(elements) >= 3 && !canAccess(elements) {
+			context.Warning(errors.NewSystemFilteredRowsWarning("system:" + b.Name()))
+			continue
+		}
 		av, err := sequences.FetchSequence(key, false)
 		if err != nil {
 			errs = append(errs, err)
@@ -275,6 +281,31 @@ func canListSequences(context datastore.QueryContext, ds datastore.Datastore, na
 	return (ds.AuthorizeInternal(privs, creds) == nil)
 }
 
+// Returns a function that checks if the user can see the sequences of the scope of a sequence path
+func sequenceAccess(context datastore.QueryContext, store datastore.Datastore) func(elements []string) bool {
+	if canAccessSystemTables(context, true) {
+		return func([]string) bool { return true }
+	}
+	scopes := make(map[string]bool)
+	return func(elements []string) bool {
+		if len(elements) < 3 {
+			return false
+		}
+		scope := algebra.NewPathScope(elements[0], elements[1], elements[2]).FullName()
+		res, ok := scopes[scope]
+		if !ok {
+			namespace, err := store.NamespaceById(elements[0])
+			if err == nil {
+				ds := namespace.Datastore()
+				res = canRead(context, ds, elements[0], elements[1], elements[2]) ||
+					canListSequences(context, ds, elements[0], elements[1], elements[2])
+			}
+			scopes[scope] = res
+		}
+		return res
+	}
+}
+
 func (pi *sequenceIndex) ScanEntries(requestId string, limit int64, cons datastore.ScanConsistency,
 	vector timestamp.Vector, conn *datastore.IndexConnection) {
 	pi.doScanEntries(requestId, func(string) bool { return true }, limit, cons, vector, conn)
@@ -357,6 +388,9 @@ func (pi *sequenceIndex) doScanEntries(requestId string, filter func(string) boo
 		}
 	}
 	if !includeOnDisk {
+
+		// other nodes return the keys of all their cached sequences
+		canAccess := sequenceAccess(conn.QueryContext(), pi.keyspace.store)
 		distributed.RemoteAccess().GetRemoteKeys([]string{}, "sequences", func(name string) bool {
 			n := strings.Index(name, "]")
 			if n != -1 {
@@ -366,6 +400,9 @@ func (pi *sequenceIndex) doScanEntries(requestId string, filter func(string) boo
 				return true
 			}
 			dedup[name] = true
+			if !canAccess(algebra.ParsePath(name)) {
+				return true
+			}
 			indexEntry := datastore.IndexEntry{PrimaryKey: name}
 			return sendSystemKey(conn, &indexEntry)
 		}, func(warn errors.Error) {
