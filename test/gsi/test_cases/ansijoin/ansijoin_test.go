@@ -167,6 +167,24 @@ func TestAnsiJoin(t *testing.T) {
 	runStmt(qc, "DROP INDEX orders.ord_so_ix1")
 	runStmt(qc, "DROP INDEX orders.ord_so_ix2")
 
+	// MB-76857: an index on a field of the subservient side of an outer join (not on the join
+	// key) that is only filtered in the ON-clause of a later inner join, with join enumeration
+	runStmt(qc, "CREATE INDEX ord_np_ix1 ON orders(budget) WHERE test_id = \"nonpush\"")
+	runStmt(qc, "CREATE INDEX ord_np_ix2 ON orders(type) WHERE test_id = \"nonpush\"")
+	runStmt(qc, "INSERT INTO orders (KEY, VALUE) "+
+		"VALUES (\"nonpush_e1\", {\"test_id\": \"nonpush\", \"type\": \"emp\", \"dept\": 1, \"loc\": 1}), "+
+		"VALUES (\"nonpush_e3\", {\"test_id\": \"nonpush\", \"type\": \"emp\", \"dept\": 3, \"loc\": 1}), "+
+		"VALUES (\"nonpush_d1\", {\"test_id\": \"nonpush\", \"type\": \"dept\", \"no\": 1, \"budget\": 2}), "+
+		"VALUES (\"nonpush_d3\", {\"test_id\": \"nonpush\", \"type\": \"dept\", \"no\": 3, \"budget\": null}), "+
+		"VALUES (\"nonpush_l1\", {\"test_id\": \"nonpush\", \"type\": \"loc\", \"id\": 1})")
+	runStmt(qc, "UPDATE STATISTICS FOR orders(test_id, type, dept, loc, `no`, budget, id)")
+
+	runMatch("case_ansijoin_nonpush_cbo.json", false, true, qc, t)
+
+	runStmt(qc, "DELETE FROM orders WHERE test_id = \"nonpush\"")
+	runStmt(qc, "DROP INDEX orders.ord_np_ix1")
+	runStmt(qc, "DROP INDEX orders.ord_np_ix2")
+
 	// DELETE optimizer statistics
 	runStmt(qc, "UPDATE STATISTICS FOR purchase DELETE ALL")
 	runStmt(qc, "UPDATE STATISTICS FOR customer DELETE ALL")
