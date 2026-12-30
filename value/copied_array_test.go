@@ -135,7 +135,7 @@ func TestDeepCopiedArrayDoesNotShareElements(t *testing.T) {
 
 // The arrays of a document that is updated are listValues, a copy shares the elements
 func TestListValueCopy(t *testing.T) {
-	doc := NewValue(map[string]interface{}{"arr": []interface{}{3, 1, 2}}).CopyForUpdate()
+	doc := NewValue(map[string]any{"arr": []any{3, 1, 2}}).CopyForUpdate()
 	arr, _ := doc.Field("arr")
 	if _, ok := arr.(*listValue); !ok {
 		t.Fatalf("Array of the updated document is not of type *listValue, instead %v.", reflect.TypeOf(arr))

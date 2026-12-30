@@ -28,17 +28,17 @@ func TestTrackCount(t *testing.T) {
 
 	// the new array has a reference for each element, the object only when it is tracked
 	x, y := NewAnnotatedValue(1), NewAnnotatedValue(2)
-	arr := NewTrackedValue([]interface{}{x})
-	obj := NewTrackedValue(map[string]interface{}{"a": arr, "y": y})
+	arr := NewTrackedValue([]any{x})
+	obj := NewTrackedValue(map[string]any{"a": arr, "y": y})
 	check("new array", x, 2)
 	check("new object", y, 1)
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		obj.Track()
 	}
 	arr.Track()
 	check("tracked, nested", x, 3)
 	check("tracked", y, 2)
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		obj.Recycle()
 	}
 	check("still tracked, nested", x, 3)
@@ -51,7 +51,7 @@ func TestTrackCount(t *testing.T) {
 
 	// recycled by its creator, and tracked again before that
 	z := NewAnnotatedValue(3)
-	proj := NewTrackedValue(make(map[string]interface{}, 1))
+	proj := NewTrackedValue(make(map[string]any, 1))
 	proj.SetField("z", z)
 	check("set field", z, 2)
 	proj.Track()
@@ -64,9 +64,9 @@ func TestTrackCount(t *testing.T) {
 
 	// other references of a new array
 	u, v := NewAnnotatedValue(4), NewAnnotatedValue(5)
-	arr = NewTrackedValue([]interface{}{u})
+	arr = NewTrackedValue([]any{u})
 	arr.Track()
-	app, _ := arr.Append([]interface{}{v})
+	app, _ := arr.Append([]any{v})
 	app.Track()
 	arr.Recycle()
 	check("append", u, 3)
@@ -84,8 +84,8 @@ func TestTrackCount(t *testing.T) {
 // The count is kept when the value is spilled to disk
 func TestTrackCountSpill(t *testing.T) {
 	for _, val := range []Value{
-		NewTrackedValue([]interface{}{NewAnnotatedValue(1)}),
-		NewTrackedValue(map[string]interface{}{"a": NewAnnotatedValue(1)}),
+		NewTrackedValue([]any{NewAnnotatedValue(1)}),
+		NewTrackedValue(map[string]any{"a": NewAnnotatedValue(1)}),
 	} {
 		val.Track()
 		val.Track()
@@ -127,11 +127,11 @@ func TestTrackCountFields(t *testing.T) {
 		var set func(v Value)
 		x, y, z := NewAnnotatedValue(1), NewAnnotatedValue(2), NewAnnotatedValue(3)
 		if kind == OBJECT {
-			val = NewTrackedValue(map[string]interface{}{"a": x})
+			val = NewTrackedValue(map[string]any{"a": x})
 			val.SetField("b", y)
 			set = func(v Value) { val.SetField("b", v) }
 		} else {
-			val = NewTrackedValue([]interface{}{x, y})
+			val = NewTrackedValue([]any{x, y})
 			set = func(v Value) { val.SetIndex(1, v) }
 		}
 		check := func(what string, v Value, want int32) {
@@ -170,8 +170,8 @@ func TestTrackCountFields(t *testing.T) {
 // Track() of a value nested in others is not repeated for each level
 func BenchmarkTrackNested(b *testing.B) {
 	var v Value = NewAnnotatedValue(1)
-	for i := 0; i < 8; i++ {
-		v = NewTrackedValue([]interface{}{v, v, map[string]interface{}{"a": i}})
+	for i := range 8 {
+		v = NewTrackedValue([]any{v, v, map[string]any{"a": i}})
 	}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {

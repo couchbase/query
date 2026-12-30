@@ -58,9 +58,9 @@ func (s mapList) Less(i, j int) bool {
 }
 
 // The pairs can be kept after the object they are from is recycled, track the values in them
-func newTrackedPairs(pairs []interface{}) value.Value {
+func newTrackedPairs(pairs []any) value.Value {
 	for i, p := range pairs {
-		if m, ok := p.(map[string]interface{}); ok {
+		if m, ok := p.(map[string]any); ok {
 			pairs[i] = value.NewTrackedValue(m)
 		}
 	}

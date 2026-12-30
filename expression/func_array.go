@@ -2172,7 +2172,7 @@ func (this *ArraySort) Evaluate(item value.Value, context Context) (value.Value,
 	cv := arg.Copy()
 	sorter := value.NewSorter(cv)
 	sort.Sort(sorter)
-	return value.NewTrackedValue(cv.Actual().([]interface{})), nil
+	return value.NewTrackedValue(cv.Actual().([]any)), nil
 }
 
 /*

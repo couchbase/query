@@ -61,13 +61,13 @@ func TestResultOutlivesRow(t *testing.T) {
 					t.Errorf("%s: %s: %v", s, step, r)
 				}
 			}()
-			inner := value.NewAnnotatedValue(map[string]interface{}{"k": 7})
-			elem := value.NewAnnotatedValue(map[string]interface{}{"k": 8})
-			obj := map[string]interface{}{"n": 1, "o": inner, "arr": value.NewTrackedValue([]interface{}{elem})}
+			inner := value.NewAnnotatedValue(map[string]any{"k": 7})
+			elem := value.NewAnnotatedValue(map[string]any{"k": 8})
+			obj := map[string]any{"n": 1, "o": inner, "arr": value.NewTrackedValue([]any{elem})}
 			x := value.NewAnnotatedValue(value.NewTrackedValue(obj))
 			elem.Recycle() // the array has its own reference
 
-			item := value.NewAnnotatedValue(value.NewScopeValue(map[string]interface{}{"x": x}, nil))
+			item := value.NewAnnotatedValue(value.NewScopeValue(map[string]any{"x": x}, nil))
 			rv, err := expr.Evaluate(item, ctx)
 			if err != nil {
 				t.Errorf("%s: %v", s, err)
@@ -81,9 +81,9 @@ func TestResultOutlivesRow(t *testing.T) {
 				// some other reference is never released, the pool doesn't get it
 				step = "use"
 			}
-			for i := 0; i < 4; i++ {
+			for i := range 4 {
 				// use whatever went back to the pool
-				value.NewAnnotatedValue(map[string]interface{}{"other": i})
+				value.NewAnnotatedValue(map[string]any{"other": i})
 			}
 			if got := rv.String(); got != want {
 				t.Errorf("%s: got %s, want %s", s, got, want)
@@ -147,7 +147,7 @@ func TestToArrayRawDocument(t *testing.T) {
 	}
 	raw := []byte(`{"n":1,"a":{"z":1,"b":2}}`)
 	for _, x := range []value.Value{value.NewValue(raw), value.NewAnnotatedValue(value.NewValue(raw))} {
-		item := value.NewAnnotatedValue(value.NewScopeValue(map[string]interface{}{"x": x}, nil))
+		item := value.NewAnnotatedValue(value.NewScopeValue(map[string]any{"x": x}, nil))
 		rv, err := expr.Evaluate(item, expression.NewIndexContext())
 		if err != nil {
 			t.Fatal(err)
