@@ -1197,7 +1197,7 @@ opt_exclude:
 |
 EXCLUDE exprs /* syn list of aliases */
 {
-    $$ = $2
+    $$ = expression.ExpandReferences($2, ParseExpression)
 }
 ;
 

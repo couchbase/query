@@ -2415,7 +2415,7 @@ func (this *Context) FormatDuration(d time.Duration) string {
 
 func (this *Context) NextSequenceValue(name string) (int64, errors.Error) {
 	v, e := sequences.NextSequenceValue(name)
-	if this.txContext != nil && this.txContext.TxValid() == nil {
+	if e == nil && this.txContext != nil && this.txContext.TxValid() == nil {
 		this.txContext.SetSequence(name, v)
 	}
 	return v, e

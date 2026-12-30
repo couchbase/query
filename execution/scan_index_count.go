@@ -85,7 +85,7 @@ func (this *IndexCountScan) RunOnce(context *Context, parent value.Value) {
 
 			subcount := int64(0)
 			if val.Type() == value.NUMBER {
-				subcount = val.(value.NumberValue).Int64()
+				subcount = value.AsNumberValue(val).Int64()
 			}
 
 			// current policy is to only count 'in' documents

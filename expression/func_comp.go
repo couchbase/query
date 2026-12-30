@@ -208,6 +208,13 @@ func (this *Successor) Type() value.Type {
 	return this.Operand().Type().Successor()
 }
 
+/*
+MISSING and NULL have a successor.
+*/
+func (this *Successor) PropagatesMissing() bool { return false }
+
+func (this *Successor) PropagatesNull() bool { return false }
+
 func (this *Successor) Evaluate(item value.Value, context Context) (value.Value, error) {
 	arg, err := this.operands[0].Evaluate(item, context)
 	if err != nil {

@@ -366,7 +366,7 @@ func (this *builder) buildAnsiJoinOp(node *algebra.AnsiJoin) (op plan.Operator, 
 		newKeyspaceTerm.SetJoinKeys(primaryJoinKeys)
 
 		// need to get extra filters in the ON-clause that's not the primary join filter
-		onFilter, err := this.getOnclauseFilter(baseKeyspace.Filters(), outer)
+		onFilter, err := this.getOnclauseFilter(baseKeyspace.Filters(), origOnclause)
 		if err != nil {
 			return nil, err
 		}
@@ -716,7 +716,7 @@ func (this *builder) buildAnsiNestOp(node *algebra.AnsiNest) (op plan.Operator, 
 		newKeyspaceTerm.SetJoinKeys(primaryJoinKeys)
 
 		// need to get extra filters in the ON-clause that's not the primary join filter
-		onFilter, err := this.getOnclauseFilter(baseKeyspace.Filters(), outer)
+		onFilter, err := this.getOnclauseFilter(baseKeyspace.Filters(), origOnclause)
 		if err != nil {
 			return nil, err
 		}
@@ -1918,13 +1918,25 @@ func markIndexFlags(index datastore.Index, spans, includeSpans plan.Spans2, filt
 	return nil
 }
 
-func (this *builder) getOnclauseFilter(filters base.Filters, outer bool) (expression.Expression, error) {
-	terms := make(expression.Expressions, 0, len(filters))
+// The ON-clause without the primary join filter. The filters of the inner keyspace can't be used for this: they don't include the
+// terms that don't refer to it.
+func (this *builder) getOnclauseFilter(filters base.Filters, onclause expression.Expression) (expression.Expression, error) {
+	var primary expression.Expression
 	for _, fltr := range filters {
-		if fltr.IsOnclause() && !fltr.IsPrimaryJoin() && !(outer && fltr.IsDerived()) {
-			terms = append(terms, fltr.FltrExpr())
+		if fltr.IsPrimaryJoin() {
+			primary = fltr.FltrExpr()
+			break
 		}
 	}
+	terms := make(expression.Expressions, 0, 4)
+	for _, term := range onclauseTerms(onclause, nil) {
+		// EquivalentTo() is always false with a volatile function or a subquery, compare the text too: the document keys must not
+		// be evaluated again
+		if primary == nil || !(term.EquivalentTo(primary) || term.String() == primary.String()) {
+			terms = append(terms, term.Copy())
+		}
+	}
+
 	var filter expression.Expression
 	var err error
 	if len(terms) == 0 {
@@ -2542,4 +2554,15 @@ func (this *builder) allPlanDone(refs map[string]string) bool {
 		}
 	}
 	return true
+}
+
+func onclauseTerms(expr expression.Expression, terms expression.Expressions) expression.Expressions {
+	if and, ok := expr.(*expression.And); ok {
+		for _, op := range and.Operands() {
+			terms = onclauseTerms(op, terms)
+		}
+	} else if expr != nil {
+		terms = append(terms, expr)
+	}
+	return terms
 }

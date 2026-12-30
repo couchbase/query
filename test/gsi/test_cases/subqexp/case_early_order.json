@@ -1,0 +1,151 @@
+[
+    {
+        "testcase": "early order in a correlated subquery, outer keyspace covered",
+        "statements": "INSERT INTO shellTest (KEY, VALUE) VALUES (\"early_order0\", {\"test_id\": \"subqexp\", \"type\": \"early_order\", \"c1\": 0, \"c2\": 0, \"id\": 10, \"c3\": 0}), (\"early_order1\", {\"test_id\": \"subqexp\", \"type\": \"early_order\", \"c1\": 1, \"c2\": 1, \"id\": 9, \"c3\": 10}), (\"early_order2\", {\"test_id\": \"subqexp\", \"type\": \"early_order\", \"c1\": 0, \"c2\": 2, \"id\": 8, \"c3\": 20}), (\"early_order3\", {\"test_id\": \"subqexp\", \"type\": \"early_order\", \"c1\": 1, \"c2\": 3, \"id\": 7, \"c3\": 30}), (\"early_order4\", {\"test_id\": \"subqexp\", \"type\": \"early_order\", \"c1\": 0, \"c2\": 4, \"id\": 6, \"c3\": 40}), (\"early_order5\", {\"test_id\": \"subqexp\", \"type\": \"early_order\", \"c1\": 1, \"c2\": 5, \"id\": 5, \"c3\": 50})",
+        "results": []
+    },
+    {
+        "testcase": "early order in a correlated subquery, outer keyspace covered, filter",
+        "statements": "SELECT t.id, (SELECT RAW m.c3 FROM shellTest AS m WHERE m.test_id = \"subqexp\" AND m.type = \"early_order\" AND m.c1 = t.c1 ORDER BY m.id LIMIT 2) AS r FROM shellTest AS t WHERE t.test_id = \"subqexp\" AND t.type = \"early_order\" AND t.c1 >= 0 ORDER BY t.id",
+        "results": [
+            {
+                "id": 5,
+                "r": [
+                    50,
+                    30
+                ]
+            },
+            {
+                "id": 6,
+                "r": [
+                    40,
+                    20
+                ]
+            },
+            {
+                "id": 7,
+                "r": [
+                    50,
+                    30
+                ]
+            },
+            {
+                "id": 8,
+                "r": [
+                    40,
+                    20
+                ]
+            },
+            {
+                "id": 9,
+                "r": [
+                    50,
+                    30
+                ]
+            },
+            {
+                "id": 10,
+                "r": [
+                    40,
+                    20
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "early order in a correlated subquery, outer keyspace covered, offset",
+        "statements": "SELECT t.id, (SELECT RAW m.c3 FROM shellTest AS m WHERE m.test_id = \"subqexp\" AND m.type = \"early_order\" AND m.c1 = t.c1 ORDER BY m.id LIMIT 2 OFFSET 1) AS r FROM shellTest AS t WHERE t.test_id = \"subqexp\" AND t.type = \"early_order\" AND t.c1 >= 0 ORDER BY t.id",
+        "results": [
+            {
+                "id": 5,
+                "r": [
+                    30,
+                    10
+                ]
+            },
+            {
+                "id": 6,
+                "r": [
+                    20,
+                    0
+                ]
+            },
+            {
+                "id": 7,
+                "r": [
+                    30,
+                    10
+                ]
+            },
+            {
+                "id": 8,
+                "r": [
+                    20,
+                    0
+                ]
+            },
+            {
+                "id": 9,
+                "r": [
+                    30,
+                    10
+                ]
+            },
+            {
+                "id": 10,
+                "r": [
+                    20,
+                    0
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "early order in a correlated subquery, outer keyspace covered, projection",
+        "statements": "SELECT t.id, (SELECT RAW m.c3 + t.c1 FROM shellTest AS m WHERE m.test_id = \"subqexp\" AND m.type = \"early_order\" AND m.c1 = 1 ORDER BY m.id LIMIT 2) AS r FROM shellTest AS t WHERE t.test_id = \"subqexp\" AND t.type = \"early_order\" AND t.c1 >= 0 ORDER BY t.id",
+        "results": [
+            {
+                "id": 5,
+                "r": [
+                    51,
+                    31
+                ]
+            },
+            {
+                "id": 6,
+                "r": [
+                    50,
+                    30
+                ]
+            },
+            {
+                "id": 7,
+                "r": [
+                    51,
+                    31
+                ]
+            },
+            {
+                "id": 8,
+                "r": [
+                    50,
+                    30
+                ]
+            },
+            {
+                "id": 9,
+                "r": [
+                    51,
+                    31
+                ]
+            },
+            {
+                "id": 10,
+                "r": [
+                    50,
+                    30
+                ]
+            }
+        ]
+    }
+]

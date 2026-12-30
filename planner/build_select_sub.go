@@ -286,6 +286,14 @@ func (this *builder) VisitSubselect(node *algebra.Subselect) (interface{}, error
 			}
 		}
 
+		// so are the values used in EXCLUDE
+		for _, expr := range expression.ReferenceValues(node.Projection().Exclude()) {
+			err = constrainGroupTerm(expr, groupKeys, allowed)
+			if err != nil {
+				return nil, err
+			}
+		}
+
 		if this.order != nil {
 			allow_flags := value.NewValue(uint32(expression.IDENT_IS_PROJ_ALIAS))
 			for _, t := range proj {
@@ -1068,10 +1076,17 @@ is rewritten as:
 SELECT AVG(v) FROM widget w WHERE v IS NOT NULL;
 
 This enables the query to use an index on v.
+
+ARRAY_AGG() includes NULL values and skips only MISSING. If any of the aggregates is ARRAY_AGG(), IS NOT MISSING is used.
 */
 func (this *builder) constrainAggregate(cond expression.Expression, aggs algebra.Aggregates) expression.Expression {
 	var first expression.Expression
+	keepNull := false
 	for _, agg := range aggs {
+		if _, ok := agg.(*algebra.ArrayAgg); ok {
+			keepNull = true
+		}
+
 		if first == nil {
 			first = agg.Operands()[0]
 			if first == nil {
@@ -1096,7 +1111,12 @@ func (this *builder) constrainAggregate(cond expression.Expression, aggs algebra
 		return cond
 	}
 
-	var constraint expression.Expression = expression.NewIsNotNull(first)
+	var constraint expression.Expression
+	if keepNull {
+		constraint = expression.NewIsNotMissing(first)
+	} else {
+		constraint = expression.NewIsNotNull(first)
+	}
 
 	if cond == nil {
 		return constraint

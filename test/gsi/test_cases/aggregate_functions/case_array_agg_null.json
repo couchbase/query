@@ -1,0 +1,324 @@
+[
+    {
+        "testcase": "MB-76738",
+        "statements": "INSERT INTO orders (KEY, VALUE) VALUES (\"agg_null1\", {\"test_id\": \"agg_func\", \"type\": \"agg_null\", \"a\": 1}), (\"agg_null2\", {\"test_id\": \"agg_func\", \"type\": \"agg_null\", \"a\": null}), (\"agg_null3\", {\"test_id\": \"agg_func\", \"type\": \"agg_null\", \"b\": 3}), (\"agg_null4\", {\"test_id\": \"agg_func\", \"type\": \"agg_null\", \"a\": 2})",
+        "results": []
+    },
+    {
+        "testcase": "MB-76738",
+        "statements": "SELECT ARRAY_AGG(v) AS r FROM [{\"arr\": [1, null, 2]}] AS t UNNEST t.arr AS v",
+        "results": [
+            {
+                "r": [
+                    null,
+                    1,
+                    2
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76738",
+        "statements": "SELECT ARRAY_AGG(v) AS r, COUNT(*) AS n FROM [{\"arr\": [1, null, 2]}] AS t UNNEST t.arr AS v",
+        "results": [
+            {
+                "r": [
+                    null,
+                    1,
+                    2
+                ],
+                "n": 3
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76738",
+        "statements": "SELECT ARRAY_AGG(DISTINCT v) AS r, SUM(v) AS s, COUNT(v) AS n FROM [{\"arr\": [1, null, 2]}] AS t UNNEST t.arr AS v",
+        "results": [
+            {
+                "r": [
+                    null,
+                    1,
+                    2
+                ],
+                "s": 3,
+                "n": 2
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76738",
+        "statements": "SELECT ARRAY_AGG(v) FILTER (WHERE v IS NOT NULL) AS r FROM [{\"arr\": [1, null, 2]}] AS t UNNEST t.arr AS v",
+        "results": [
+            {
+                "r": [
+                    1,
+                    2
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76738",
+        "statements": "SELECT SUM(v) AS s, MIN(v) AS mn, COUNT(v) AS n FROM [{\"arr\": [1, null, 2]}] AS t UNNEST t.arr AS v",
+        "results": [
+            {
+                "s": 3,
+                "mn": 1,
+                "n": 2
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76738",
+        "statements": "SELECT ARRAY_AGG(v) AS r FROM [{\"arr\": [null, null]}] AS t UNNEST t.arr AS v",
+        "results": [
+            {
+                "r": [
+                    null,
+                    null
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76738",
+        "statements": "SELECT ARRAY_AGG(v.x) AS r FROM [{\"arr\": [{\"x\": 1}, {\"y\": 1}, {\"x\": null}]}] AS t UNNEST t.arr AS v",
+        "results": [
+            {
+                "r": [
+                    null,
+                    1
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76738",
+        "statements": "SELECT ARRAY_AGG(x.a) AS r FROM [{\"a\": 1, \"j\": 1}, {\"a\": null, \"j\": 2}] AS x JOIN [{\"j\": 1}, {\"j\": 2}] AS y ON y.j = x.j",
+        "results": [
+            {
+                "r": [
+                    null,
+                    1
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76738",
+        "statements": "SELECT ARRAY_AGG(o.a) AS r FROM orders AS o USE INDEX (`ix_agg_null`) WHERE o.test_id = \"agg_func\" AND o.type = \"agg_null\"",
+        "results": [
+            {
+                "r": [
+                    null,
+                    1,
+                    2
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76738",
+        "statements": "SELECT ARRAY_AGG(DISTINCT o.a) AS r, MAX(o.a) AS m FROM orders AS o USE INDEX (`ix_agg_null`) WHERE o.test_id = \"agg_func\" AND o.type = \"agg_null\"",
+        "results": [
+            {
+                "r": [
+                    null,
+                    1,
+                    2
+                ],
+                "m": 2
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76738",
+        "statements": "SELECT SUM(o.a) AS s, COUNT(o.a) AS n FROM orders AS o USE INDEX (`ix_agg_null`) WHERE o.test_id = \"agg_func\" AND o.type = \"agg_null\"",
+        "results": [
+            {
+                "s": 3,
+                "n": 2
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76738",
+        "statements": "SELECT ARRAY_AGG(o.a) AS r FROM orders AS o USE INDEX (`#primary`) WHERE o.test_id = \"agg_func\" AND o.type = \"agg_null\"",
+        "results": [
+            {
+                "r": [
+                    null,
+                    1,
+                    2
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76738",
+        "statements": "SELECT ARRAY_AGG(DISTINCT o.a) AS r, MAX(o.a) AS m FROM orders AS o USE INDEX (`#primary`) WHERE o.test_id = \"agg_func\" AND o.type = \"agg_null\"",
+        "results": [
+            {
+                "r": [
+                    null,
+                    1,
+                    2
+                ],
+                "m": 2
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76738",
+        "statements": "SELECT SUM(o.a) AS s, COUNT(o.a) AS n FROM orders AS o USE INDEX (`#primary`) WHERE o.test_id = \"agg_func\" AND o.type = \"agg_null\"",
+        "results": [
+            {
+                "s": 3,
+                "n": 2
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76738",
+        "statements": "SELECT ARRAY_AGG(o.a) AS r FROM orders AS o WHERE o.test_id = \"agg_func\" AND o.type = \"agg_null\"",
+        "results": [
+            {
+                "r": [
+                    null,
+                    1,
+                    2
+                ]
+            }
+        ],
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "idx": "ix_agg_null"
+                }
+            ],
+            "statement": "SELECT DISTINCT p.`index` AS idx FROM $explan AS e UNNEST e.plan.`~children` AS p WHERE p.`index` IS NOT MISSING"
+        }
+    },
+    {
+        "testcase": "MB-76738 expression on the index key",
+        "statements": "SELECT ARRAY_AGG(o.a + 1) AS r FROM orders AS o WHERE o.test_id = \"agg_func\" AND o.type = \"agg_null\"",
+        "results": [
+            {
+                "r": [
+                    null,
+                    2,
+                    3
+                ]
+            }
+        ],
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "idx": "ix_agg_null"
+                }
+            ],
+            "statement": "SELECT DISTINCT p.`index` AS idx FROM $explan AS e UNNEST e.plan.`~children` AS p WHERE p.`index` IS NOT MISSING"
+        }
+    },
+    {
+        "testcase": "MB-76738 expression on the index key",
+        "statements": "SELECT ARRAY_AGG(TOSTRING(o.a)) AS r FROM orders AS o WHERE o.test_id = \"agg_func\" AND o.type = \"agg_null\"",
+        "results": [
+            {
+                "r": [
+                    null,
+                    "1",
+                    "2"
+                ]
+            }
+        ],
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "idx": "ix_agg_null"
+                }
+            ],
+            "statement": "SELECT DISTINCT p.`index` AS idx FROM $explan AS e UNNEST e.plan.`~children` AS p WHERE p.`index` IS NOT MISSING"
+        }
+    },
+    {
+        "testcase": "MB-76738 value for NULL, MISSING index key",
+        "statements": "SELECT COUNT(ENCODED_SIZE(o.a)) AS s, COUNT(JSON_ENCODE(o.a)) AS j, COUNT(TO_NUMBER(1, o.a)) AS n FROM orders AS o WHERE o.test_id = \"agg_func\" AND o.type = \"agg_null\"",
+        "results": [
+            {
+                "s": 4,
+                "j": 4,
+                "n": 4
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76738 value for NULL, MISSING index key",
+        "statements": "SELECT COUNT(ENCODED_SIZE(o.a)) AS s FROM orders AS o WHERE o.test_id = \"agg_func\" AND o.type = \"agg_null\"",
+        "results": [
+            {
+                "s": 4
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76738 value for NULL, MISSING index key",
+        "statements": "SELECT COUNT(BASE64_ENCODE(o.a)) AS b FROM orders AS o WHERE o.test_id = \"agg_func\" AND o.type = \"agg_null\"",
+        "results": [
+            {
+                "b": 3
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76738 value for NULL, MISSING index key",
+        "statements": "SELECT COUNT(*) AS n FROM orders AS o WHERE o.test_id = \"agg_func\" AND o.type = \"agg_null\" AND TO_NUMBER(1, o.a) IS NOT NULL",
+        "results": [
+            {
+                "n": 4
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76738 value for NULL, MISSING index key",
+        "statements": "SELECT COUNT(*) AS n FROM orders AS o WHERE o.test_id = \"agg_func\" AND o.type = \"agg_null\" AND JSON_ENCODE(o.a) = \"null\"",
+        "results": [
+            {
+                "n": 2
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76738 value for NULL, MISSING index key",
+        "statements": "SELECT COUNT(TO_NUMBER(o.a)) AS n FROM orders AS o WHERE o.test_id = \"agg_func\" AND o.type = \"agg_null\"",
+        "results": [
+            {
+                "n": 2
+            }
+        ],
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "idx": "ix_agg_null"
+                }
+            ],
+            "statement": "SELECT DISTINCT p.`index` AS idx FROM $explan AS e UNNEST e.plan.`~children` AS p WHERE p.`index` IS NOT MISSING"
+        }
+    },
+    {
+        "testcase": "MB-76738 value for NULL, MISSING index key",
+        "statements": "SELECT JSON_ENCODE(null) AS j, BASE64_ENCODE(null) AS b, TO_NUMBER(1, null) AS n",
+        "results": [
+            {
+                "j": "null",
+                "b": "bnVsbA==",
+                "n": 1
+            }
+        ]
+    }
+]

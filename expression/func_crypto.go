@@ -33,14 +33,14 @@ func NewHashbytes(operands ...Expression) Function {
 	rv := &Hashbytes{}
 	rv.Init("hashbytes", operands...)
 
-	if len(operands) == 2 && operands[1].Type() == value.OBJECT {
+	if len(operands) == 2 && operands[1].Value() != nil && operands[1].Type() == value.OBJECT {
 		if ps, ok := operands[1].Value().Field("polynomial"); ok {
 			if ps.Type() == value.STRING {
 				p := strings.ToLower(ps.ToString())
 				rv.polynomial = parsePolynomial(p)
 				rv.table = crc32.MakeTable(rv.polynomial)
 			} else if ps.Type() == value.NUMBER {
-				nv := ps.(value.NumberValue)
+				nv := value.AsNumberValue(ps)
 				rv.polynomial = uint32(nv.Int64())
 				rv.table = crc32.MakeTable(rv.polynomial)
 			}
@@ -86,6 +86,17 @@ func parsePolynomial(p string) uint32 {
 		}
 	}
 	return polynomial
+}
+
+/*
+The result has a value when the second argument is MISSING or NULL.
+*/
+func (this *Hashbytes) PropagatesMissing() bool {
+	return isValuedConstant(this.operands[1:]) && this.ExpressionBase.PropagatesMissing()
+}
+
+func (this *Hashbytes) PropagatesNull() bool {
+	return isValuedConstant(this.operands[1:]) && this.ExpressionBase.PropagatesNull()
 }
 
 func (this *Hashbytes) Evaluate(item value.Value, context Context) (value.Value, error) {
@@ -136,7 +147,7 @@ func (this *Hashbytes) Evaluate(item value.Value, context Context) (value.Value,
 					p := strings.ToLower(ps.ToString())
 					polynomial = parsePolynomial(p)
 				} else if ps.Type() == value.NUMBER {
-					nv := ps.(value.NumberValue)
+					nv := value.AsNumberValue(ps)
 					polynomial = uint32(nv.Int64())
 				}
 			}

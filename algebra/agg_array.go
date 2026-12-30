@@ -116,6 +116,11 @@ func (this *ArrayAgg) CumulateInitial(item, cumulative value.Value, context Cont
 	}
 
 	if this.Distinct() {
+		// The set keeps the value after the row is recycled: window recycles all the rows, group only the first one (it has the
+		// aggregates).
+		if this.WindowTerm() != nil || cumulative == value.NULL_VALUE {
+			item.Track()
+		}
 		return setAdd(item, cumulative, false), nil
 	} else {
 		return this.cumulatePart(value.NewTrackedValue([]interface{}{item}), cumulative, context)

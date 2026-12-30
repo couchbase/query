@@ -68,11 +68,28 @@ func evalLimitOffset(expr expression.Expression, parent value.Value, defval int6
 	if expr != nil {
 		val, e := expr.Evaluate(parent, context)
 		if e == nil && val.Type() == value.NUMBER {
-			return val.(value.NumberValue).Int64()
+			if n, ok := exactInt64(val); ok {
+				return n
+			}
+			return value.AsNumberValue(val).Int64()
 		}
 	}
 
 	return defval
+}
+
+// Negative LIMIT can be overflow of limit + offset. Limit operator handles the actual negative LIMIT.
+func evalScanLimit(expr expression.Expression, parent value.Value, defval int64, covering bool, context *opContext) int64 {
+	limit := evalLimitOffset(expr, parent, defval, covering, context)
+	if limit < 0 {
+		return defval
+	}
+	return limit
+}
+
+// Negative OFFSET is same as no OFFSET
+func evalScanOffset(expr expression.Expression, parent value.Value, covering bool, context *opContext) int64 {
+	return max(evalLimitOffset(expr, parent, 0, covering, context), 0)
 }
 
 func getKeyspacePath(expr expression.Expression, context *opContext) (*algebra.Path, error) {

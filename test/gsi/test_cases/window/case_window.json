@@ -3309,7 +3309,86 @@
                 "nv": 19
             }
         ]
-    }
+    },
+  {
+    "testcase": "MB-76714 window functions with a different position of NULL: default, NULLS LAST",
+    "ordered": true,
+    "statements": "SELECT t.id, ROW_NUMBER() OVER (ORDER BY t.a) AS d, ROW_NUMBER() OVER (ORDER BY t.a NULLS LAST) AS l, FIRST_VALUE(t.a) OVER (ORDER BY t.a NULLS LAST) AS fv FROM [{\"id\":\"k1\",\"a\":1},{\"id\":\"k2\",\"a\":2},{\"id\":\"k3\",\"a\":null},{\"id\":\"k4\"}] AS t ORDER BY t.id",
+    "results": [
+        {"id": "k1", "d": 3, "l": 1, "fv": 1},
+        {"id": "k2", "d": 4, "l": 2, "fv": 1},
+        {"id": "k3", "d": 2, "l": 4, "fv": 1},
+        {"id": "k4", "d": 1, "l": 3, "fv": 1}
+    ]
+  },
+  {
+    "testcase": "MB-76714 window functions with a different position of NULL: NULLS FIRST, NULLS LAST",
+    "ordered": true,
+    "statements": "SELECT t.id, ROW_NUMBER() OVER (ORDER BY t.a NULLS FIRST) AS f, ROW_NUMBER() OVER (ORDER BY t.a NULLS LAST) AS l FROM [{\"id\":\"k1\",\"a\":1},{\"id\":\"k2\",\"a\":2},{\"id\":\"k3\",\"a\":null},{\"id\":\"k4\"}] AS t ORDER BY t.id",
+    "results": [
+        {"id": "k1", "f": 3, "l": 1},
+        {"id": "k2", "f": 4, "l": 2},
+        {"id": "k3", "f": 2, "l": 4},
+        {"id": "k4", "f": 1, "l": 3}
+    ]
+  },
+  {
+    "testcase": "MB-76714 window functions with a different position of NULL: DESC, DESC NULLS FIRST",
+    "ordered": true,
+    "statements": "SELECT t.id, ROW_NUMBER() OVER (ORDER BY t.a DESC) AS d, ROW_NUMBER() OVER (ORDER BY t.a DESC NULLS LAST) AS l, ROW_NUMBER() OVER (ORDER BY t.a DESC NULLS FIRST) AS f FROM [{\"id\":\"k1\",\"a\":1},{\"id\":\"k2\",\"a\":2},{\"id\":\"k3\",\"a\":null},{\"id\":\"k4\"}] AS t ORDER BY t.id",
+    "results": [
+        {"id": "k1", "d": 2, "l": 2, "f": 4},
+        {"id": "k2", "d": 1, "l": 1, "f": 3},
+        {"id": "k3", "d": 3, "l": 3, "f": 1},
+        {"id": "k4", "d": 4, "l": 4, "f": 2}
+    ]
+  },
+  {
+    "testcase": "MB-76714 window functions with a different position of NULL: parameters",
+    "namedArgs": {"n": "last"},
+    "ordered": true,
+    "statements": "SELECT t.id, ROW_NUMBER() OVER (ORDER BY t.a) AS d, ROW_NUMBER() OVER (ORDER BY t.a NULLS $n) AS l, COUNT(1) OVER (ORDER BY t.a NULLS $n) AS c FROM [{\"id\":\"k1\",\"a\":1},{\"id\":\"k2\",\"a\":2},{\"id\":\"k3\",\"a\":null},{\"id\":\"k4\"}] AS t ORDER BY t.id",
+    "results": [
+        {"id": "k1", "d": 3, "l": 1, "c": 1},
+        {"id": "k2", "d": 4, "l": 2, "c": 2},
+        {"id": "k3", "d": 2, "l": 4, "c": 4},
+        {"id": "k4", "d": 1, "l": 3, "c": 3}
+    ]
+  },
+  {
+    "testcase": "MB-76714 window functions with a different collation: parameters",
+    "namedArgs": {"d": "desc"},
+    "ordered": true,
+    "statements": "SELECT t.id, ROW_NUMBER() OVER (ORDER BY t.a) AS a, ROW_NUMBER() OVER (ORDER BY t.a $d) AS d, COUNT(1) OVER (ORDER BY t.a DESC) AS c FROM [{\"id\":\"k1\",\"a\":1},{\"id\":\"k2\",\"a\":2},{\"id\":\"k3\",\"a\":null},{\"id\":\"k4\"}] AS t ORDER BY t.id",
+    "results": [
+        {"id": "k1", "a": 3, "d": 2, "c": 2},
+        {"id": "k2", "a": 4, "d": 1, "c": 1},
+        {"id": "k3", "a": 2, "d": 3, "c": 3},
+        {"id": "k4", "a": 1, "d": 4, "c": 4}
+    ]
+  },
+  {
+    "testcase": "RANGE frame has no nulls for the numbers next to them: NULLS LAST",
+    "ordered": true,
+    "statements": "SELECT t.id, COUNT(1) OVER (ORDER BY t.a NULLS LAST RANGE BETWEEN CURRENT ROW AND 1 FOLLOWING) AS f, COUNT(1) OVER (ORDER BY t.a NULLS LAST RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) AS p FROM [{\"id\":1,\"a\":1},{\"id\":2,\"a\":5},{\"id\":3,\"a\":null},{\"id\":4}] AS t ORDER BY t.id",
+    "results": [
+        {"id": 1, "f": 1, "p": 1},
+        {"id": 2, "f": 1, "p": 1},
+        {"id": 3, "f": 1, "p": 1},
+        {"id": 4, "f": 1, "p": 1}
+    ]
+  },
+  {
+    "testcase": "RANGE frame has no nulls for the numbers next to them: DESC NULLS FIRST",
+    "ordered": true,
+    "statements": "SELECT t.id, COUNT(1) OVER (ORDER BY t.a DESC NULLS FIRST RANGE BETWEEN CURRENT ROW AND 1 FOLLOWING) AS f, COUNT(1) OVER (ORDER BY t.a DESC NULLS FIRST RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) AS p FROM [{\"id\":1,\"a\":1},{\"id\":2,\"a\":5},{\"id\":3,\"a\":null},{\"id\":4}] AS t ORDER BY t.id",
+    "results": [
+        {"id": 1, "f": 1, "p": 1},
+        {"id": 2, "f": 1, "p": 1},
+        {"id": 3, "f": 1, "p": 1},
+        {"id": 4, "f": 1, "p": 1}
+    ]
+  }
 ]
         
         

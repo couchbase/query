@@ -1256,7 +1256,7 @@ func (this *Mask) Evaluate(item value.Value, context Context) (value.Value, erro
 				switch r.Type() {
 				case value.NUMBER:
 					anchorType = _POSITION
-					anchorPos = int(r.(value.NumberValue).Int64())
+					anchorPos = int(value.AsNumberValue(r).Int64())
 					anchorRe = nil
 				case value.STRING:
 					p := r.Actual().(string)

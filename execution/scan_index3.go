@@ -408,8 +408,8 @@ func (this *IndexScan3) scan(context *Context, conn *datastore.IndexConnection, 
 		context.Debugf("'%s':'%s' has %v Spans", qplan.Term().Alias(), index3.Name(), len(dspans))
 	}
 
-	offset := evalLimitOffset(qplan.Offset(), parent, int64(0), qplan.Covering(), &this.operatorCtx)
-	limit := evalLimitOffset(qplan.Limit(), parent, math.MaxInt64, qplan.Covering(), &this.operatorCtx)
+	offset := evalScanOffset(qplan.Offset(), parent, qplan.Covering(), &this.operatorCtx)
+	limit := evalScanLimit(qplan.Limit(), parent, math.MaxInt64, qplan.Covering(), &this.operatorCtx)
 
 	if index6, ok := index3.(datastore.Index6); ok && indexVector != nil {
 		maxHeap := int64(0)

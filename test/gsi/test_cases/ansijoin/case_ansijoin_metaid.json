@@ -253,6 +253,159 @@
             "purchaseId": "purchase4315"
         }
     ]
+    },
+    {
+        "testcase": "ON clause condition on the left side only, lookup join",
+        "statements": "SELECT p.purchaseId, c.customerId IS NOT MISSING AS joined FROM purchase p LEFT JOIN customer c ON META(c).id = p.customerId || \"_\" || p.test_id AND p.purchaseId = \"purchase1016\" WHERE p.purchaseId IN [\"purchase1016\", \"purchase1017\"] ORDER BY p.purchaseId",
+        "results": [
+            {
+                "joined": true,
+                "purchaseId": "purchase1016"
+            },
+            {
+                "joined": false,
+                "purchaseId": "purchase1017"
+            }
+        ]
+    },
+    {
+        "testcase": "NOT of an OR with both sides in the ON clause, lookup join",
+        "statements": "SELECT p.purchaseId, c.customerId IS NOT MISSING AS joined FROM purchase p LEFT JOIN customer c ON META(c).id = p.customerId || \"_\" || p.test_id AND NOT (p.purchaseId = \"purchase1017\" OR c.customerId = \"none\") WHERE p.purchaseId IN [\"purchase1016\", \"purchase1017\"] ORDER BY p.purchaseId",
+        "results": [
+            {
+                "joined": true,
+                "purchaseId": "purchase1016"
+            },
+            {
+                "joined": false,
+                "purchaseId": "purchase1017"
+            }
+        ]
+    },
+    {
+        "testcase": "NOT of an OR with both sides in the ON clause, index join",
+        "statements": "SELECT p.purchaseId, c.customerId IS NOT MISSING AS joined FROM purchase p LEFT JOIN customer c ON c.customerId = p.customerId AND c.test_id = p.test_id AND NOT (p.purchaseId = \"purchase1017\" OR c.customerId = \"none\") WHERE p.purchaseId IN [\"purchase1016\", \"purchase1017\"] ORDER BY p.purchaseId",
+        "results": [
+            {
+                "joined": true,
+                "purchaseId": "purchase1016"
+            },
+            {
+                "joined": false,
+                "purchaseId": "purchase1017"
+            }
+        ]
+    },
+    {
+        "testcase": "NOT of an OR with both sides in the ON clause, index nest",
+        "statements": "SELECT p.purchaseId, ARRAY_LENGTH(c) > 0 AS joined FROM purchase p LEFT NEST customer c ON c.customerId = p.customerId AND c.test_id = p.test_id AND NOT (p.purchaseId = \"purchase1017\" OR c.customerId = \"none\") WHERE p.purchaseId IN [\"purchase1016\", \"purchase1017\"] ORDER BY p.purchaseId",
+        "results": [
+            {
+                "joined": true,
+                "purchaseId": "purchase1016"
+            },
+            {
+                "joined": false,
+                "purchaseId": "purchase1017"
+            }
+        ]
+    },
+    {
+        "testcase": "NOT of an OR with both sides in the ON clause, lookup nest",
+        "statements": "SELECT p.purchaseId, ARRAY_LENGTH(c) > 0 AS joined FROM purchase p LEFT NEST customer c ON META(c).id = p.customerId || \"_\" || p.test_id AND NOT (p.purchaseId = \"purchase1017\" OR c.customerId = \"none\") WHERE p.purchaseId IN [\"purchase1016\", \"purchase1017\"] ORDER BY p.purchaseId",
+        "results": [
+            {
+                "joined": true,
+                "purchaseId": "purchase1016"
+            },
+            {
+                "joined": false,
+                "purchaseId": "purchase1017"
+            }
+        ]
+    },
+    {
+        "testcase": "volatile function in a term of the ON clause, lookup join",
+        "statements": "SELECT p.purchaseId, c.customerId IS NOT MISSING AS joined FROM purchase p LEFT JOIN customer c ON META(c).id = p.customerId || \"_\" || p.test_id AND NOT (p.purchaseId = \"purchase1017\" OR c.customerId = \"none\" OR CLOCK_MILLIS() < 0) WHERE p.purchaseId IN [\"purchase1016\", \"purchase1017\"] ORDER BY p.purchaseId",
+        "results": [
+            {
+                "joined": true,
+                "purchaseId": "purchase1016"
+            },
+            {
+                "joined": false,
+                "purchaseId": "purchase1017"
+            }
+        ]
+    },
+    {
+        "testcase": "subquery in a NOT of an OR in the ON clause, lookup join",
+        "statements": "SELECT p.purchaseId, c.customerId IS NOT MISSING AS joined FROM purchase p LEFT JOIN customer c ON META(c).id = p.customerId || \"_\" || p.test_id AND NOT (c.customerId = \"none\" OR p.purchaseId IN (SELECT RAW s FROM [\"purchase1017\"] AS s)) WHERE p.purchaseId IN [\"purchase1016\", \"purchase1017\"] ORDER BY p.purchaseId",
+        "results": [
+            {
+                "joined": true,
+                "purchaseId": "purchase1016"
+            },
+            {
+                "joined": false,
+                "purchaseId": "purchase1017"
+            }
+        ]
+    },
+    {
+        "testcase": "subquery in a NOT of an OR in the ON clause, index join",
+        "statements": "SELECT p.purchaseId, c.customerId IS NOT MISSING AS joined FROM purchase p LEFT JOIN customer c ON c.customerId = p.customerId AND c.test_id = p.test_id AND NOT (c.customerId = \"none\" OR p.purchaseId IN (SELECT RAW s FROM [\"purchase1017\"] AS s)) WHERE p.purchaseId IN [\"purchase1016\", \"purchase1017\"] ORDER BY p.purchaseId",
+        "results": [
+            {
+                "joined": true,
+                "purchaseId": "purchase1016"
+            },
+            {
+                "joined": false,
+                "purchaseId": "purchase1017"
+            }
+        ]
+    },
+    {
+        "testcase": "subquery in a NOT of an OR in the ON clause, index nest",
+        "statements": "SELECT p.purchaseId, ARRAY_LENGTH(c) > 0 AS joined FROM purchase p LEFT NEST customer c ON c.customerId = p.customerId AND c.test_id = p.test_id AND NOT (c.customerId = \"none\" OR p.purchaseId IN (SELECT RAW s FROM [\"purchase1017\"] AS s)) WHERE p.purchaseId IN [\"purchase1016\", \"purchase1017\"] ORDER BY p.purchaseId",
+        "results": [
+            {
+                "joined": true,
+                "purchaseId": "purchase1016"
+            },
+            {
+                "joined": false,
+                "purchaseId": "purchase1017"
+            }
+        ]
+    },
+    {
+        "testcase": "FALSE in the ON clause, lookup join",
+        "statements": "SELECT p.purchaseId, c.customerId IS NOT MISSING AS joined FROM purchase p LEFT JOIN customer c ON META(c).id = p.customerId || \"_\" || p.test_id AND (NOT (p.purchaseId = \"purchase1017\" OR c.customerId = \"none\") AND FALSE) WHERE p.purchaseId IN [\"purchase1016\", \"purchase1017\"] ORDER BY p.purchaseId",
+        "results": [
+            {
+                "joined": false,
+                "purchaseId": "purchase1016"
+            },
+            {
+                "joined": false,
+                "purchaseId": "purchase1017"
+            }
+        ]
+    },
+    {
+        "testcase": "FALSE in the ON clause, index join",
+        "statements": "SELECT p.purchaseId, c.customerId IS NOT MISSING AS joined FROM purchase p LEFT JOIN customer c ON c.customerId = p.customerId AND c.test_id = p.test_id AND (NOT (p.purchaseId = \"purchase1017\" OR c.customerId = \"none\") AND FALSE) WHERE p.purchaseId IN [\"purchase1016\", \"purchase1017\"] ORDER BY p.purchaseId",
+        "results": [
+            {
+                "joined": false,
+                "purchaseId": "purchase1016"
+            },
+            {
+                "joined": false,
+                "purchaseId": "purchase1017"
+            }
+        ]
     }
 ]
-

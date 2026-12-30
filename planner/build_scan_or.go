@@ -156,11 +156,12 @@ func (this *builder) buildOrScanNoPushdowns(node *algebra.KeyspaceTerm, id expre
 	}()
 
 	this.cover = nil
-	this.resetIndexGroupAggs()
 
-	if this.order != nil {
+	// the arms return documents, they can't stop at LIMIT when the documents are still to be grouped
+	if this.order != nil || this.group != nil {
 		this.resetOrderOffsetLimit()
 	}
+	this.resetIndexGroupAggs()
 
 	limit := offsetPlusLimit(this.offset, this.limit)
 	this.resetOffset()

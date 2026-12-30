@@ -109,5 +109,157 @@
     {
         "statements": "DELETE FROM orders WHERE test_id = 'seq'",
         "results":[]
+    },
+    {
+        "testcase": "MB-76787",
+        "statements": "DROP SEQUENCE IF EXISTS orders.seqs.seq5"
+    },
+    {
+        "testcase": "MB-76787",
+        "statements": "CREATE SEQUENCE orders.seqs.seq5 CACHE 10"
+    },
+    {
+        "testcase": "MB-76787",
+        "statements": "SELECT RAW MAX(n) FROM (SELECT RAW NEXTVAL FOR orders.seqs.seq5 FROM ARRAY_RANGE(0, 10) AS i) AS n",
+        "results": [
+            9
+        ]
+    },
+    {
+        "testcase": "MB-76787",
+        "statements": "SELECT RAW PREVVAL FOR orders.seqs.seq5",
+        "results": [
+            9
+        ]
+    },
+    {
+        "testcase": "MB-76787",
+        "statements": "SELECT RAW PREVVAL FOR orders.seqs.seq5 FROM [1, 2, 3] AS i",
+        "results": [
+            9,
+            9,
+            9
+        ]
+    },
+    {
+        "testcase": "MB-76787",
+        "statements": "SELECT RAW NEXTVAL FOR orders.seqs.seq5",
+        "results": [
+            10
+        ]
+    },
+    {
+        "testcase": "MB-76787",
+        "statements": "DROP SEQUENCE orders.seqs.seq5"
+    },
+    {
+        "testcase": "MB-76790 MB-76791",
+        "statements": "CREATE SEQUENCE orders.seqs.seq5 START WITH 1 MAXVALUE 100"
+    },
+    {
+        "testcase": "MB-76790 MB-76791",
+        "statements": "SELECT COUNT(n) AS issued, MAX(n) AS last_value FROM (SELECT RAW NEXTVAL FOR orders.seqs.seq5 FROM ARRAY_RANGE(0, 100) AS i) AS n",
+        "results": [
+            {
+                "issued": 100,
+                "last_value": 100
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76790 MB-76791",
+        "statements": "SELECT RAW NEXTVAL FOR orders.seqs.seq5",
+        "results": [],
+        "errorCode": 5010
+    },
+    {
+        "testcase": "MB-76790 MB-76791",
+        "statements": "SELECT RAW NEXTVAL FOR orders.seqs.seq5",
+        "results": [],
+        "errorCode": 5010
+    },
+    {
+        "testcase": "MB-76790 MB-76791",
+        "statements": "SELECT RAW PREVVAL FOR orders.seqs.seq5",
+        "results": [
+            100
+        ]
+    },
+    {
+        "testcase": "MB-76790 MB-76791, transaction",
+        "statements": "BEGIN WORK"
+    },
+    {
+        "testcase": "MB-76790 MB-76791, transaction",
+        "statements": "SELECT RAW NEXTVAL FOR orders.seqs.seq5",
+        "results": [],
+        "errorCode": 5010
+    },
+    {
+        "testcase": "MB-76790 MB-76791, transaction",
+        "statements": "SELECT RAW PREVVAL FOR orders.seqs.seq5",
+        "results": [
+            100
+        ]
+    },
+    {
+        "testcase": "MB-76790 MB-76791, transaction",
+        "statements": "ROLLBACK"
+    },
+    {
+        "testcase": "MB-76790 MB-76791",
+        "statements": "ALTER SEQUENCE orders.seqs.seq5 MAXVALUE 200"
+    },
+    {
+        "testcase": "MB-76790 MB-76791",
+        "statements": "SELECT RAW NEXTVAL FOR orders.seqs.seq5",
+        "results": [
+            101
+        ]
+    },
+    {
+        "testcase": "MB-76792",
+        "statements": "ALTER SEQUENCE orders.seqs.seq5 MINVALUE 300 MAXVALUE 400 RESTART WITH 300"
+    },
+    {
+        "testcase": "MB-76792",
+        "statements": "SELECT RAW NEXTVAL FOR orders.seqs.seq5",
+        "results": [
+            300
+        ]
+    },
+    {
+        "testcase": "MB-76788 MB-76789",
+        "statements": "DROP SEQUENCE orders.seqs.seq5"
+    },
+    {
+        "testcase": "MB-76788 MB-76789",
+        "statements": "SELECT s.name, s.`cache` FROM system:sequences AS s USE KEYS \"default:orders.seqs.seq5\"",
+        "results": []
+    },
+    {
+        "testcase": "MB-76788 MB-76789",
+        "statements": "CREATE SEQUENCE orders.seqs.seq5 START WITH 1000"
+    },
+    {
+        "testcase": "MB-76788 MB-76789",
+        "statements": "SELECT RAW NEXTVAL FOR orders.seqs.seq5",
+        "results": [
+            1000
+        ]
+    },
+    {
+        "testcase": "MB-76788 MB-76789",
+        "statements": "SELECT s.name, s.`cache` FROM system:sequences AS s USE KEYS \"default:orders.seqs.seq5\"",
+        "results": [
+            {
+                "name": "seq5",
+                "cache": 50
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76788 MB-76789",
+        "statements": "DROP SEQUENCE orders.seqs.seq5"
     }
 ]
