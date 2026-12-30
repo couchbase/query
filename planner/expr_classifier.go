@@ -461,18 +461,36 @@ func (this *exprClassifier) visitDefault(expr expression.Expression) (interface{
 	}
 
 	isOuter := false
+	nestTerm := false
+	keepOthers := false
 	if this.isOnclause {
 		// remove references to keyspaces that's already processed
+		hasOuterRef := false
 		for kspace, _ := range keyspaces {
 			if baseKspace, ok := this.baseKeyspaces[kspace]; ok {
 				if baseKspace.PlanDone() {
 					delete(keyspaces, kspace)
+				} else if baseKspace.IsOuter() {
+					hasOuterRef = true
 				}
 			}
 		}
 		if this.alias != "" {
-			if baseKspace, ok := this.baseKeyspaces[this.alias]; ok && baseKspace.IsOuter() {
-				isOuter = true
+			if baseKspace, ok := this.baseKeyspaces[this.alias]; ok {
+				isOuter = baseKspace.IsOuter()
+				// a term in the ON-clause of a nest that references the nested keyspace
+				_, refAlias := keyspaces[this.alias]
+				nestTerm = refAlias && baseKspace.IsAnsiNest()
+			}
+			// MB-76844: a term in the ON-clause of an inner join (or nest) that does not
+			// reference the joined keyspace nor any outer keyspace, e.g. a term on the
+			// subservient side of an outer join that is transformed into an inner join,
+			// behaves like a WHERE clause term, and is added to the keyspaces it references
+			// (otherwise it is lost with join enumeration, where the ON-clause is gathered
+			// from the filters; without join enumeration such keyspaces are already
+			// processed and the original ON-clause is used)
+			if _, ok := keyspaces[this.alias]; !ok && !isOuter && !hasOuterRef {
+				keepOthers = true
 			}
 		}
 	}
@@ -494,14 +512,19 @@ func (this *exprClassifier) visitDefault(expr expression.Expression) (interface{
 				// skip keyspaces already processed
 				continue
 			} else if this.alias != "" && kspace != this.alias {
-				if baseKspace.IsOuter() && !isOuter {
+				if baseKspace.IsOuter() && !isOuter && !nestTerm {
 					// Predicate from ON-clause of an inner join, but referencing
 					// an outer keyspace, is non-pushable and needs to be added
 					// to the outer keyspace such that it can be evaluated later
 					// as post-join filter for the outer keyspace during join
 					// enumeration. (not an issue without join enumeration).
+					// MB-76844: not for a term in the ON-clause of an inner nest that
+					// references the nested keyspace, which can only be evaluated as
+					// part of the nest (the nested keyspace is an array after the nest);
+					// a nest depends on the keyspaces referenced in its ON-clause, and
+					// is always done after them
 					notPushable = true
-				} else {
+				} else if !keepOthers {
 					// if alias is set, only add filter to the specified keyspace
 					continue
 				}
