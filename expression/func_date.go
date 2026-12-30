@@ -6111,14 +6111,33 @@ func timeTrunc(t time.Time, part string) (time.Time, error) {
 // returns a negative value, return a negative result.
 func dateDiff(t1, t2 time.Time, part string) (int64, error) {
 	sign := 1
-	if t1.String() < t2.String() {
+	if t1.Before(t2) {
 		t1, t2 = t2, t1
 		sign = -1
 	}
+	t1, t2 = commonZone(t1, t2, part)
 
 	diff := diffDates(t1, t2)
 	d, err := diffPart(t1, t2, diff, part)
 	return d * int64(sign), err
+}
+
+// The fields of two dates can only be compared if they have the same offset from UTC. If they don't, use UTC, except for a day or more
+// if both are in the same zone: there the offset differs because of daylight saving, and the local dates are the ones to compare.
+func commonZone(t1, t2 time.Time, part string) (time.Time, time.Time) {
+	_, off1 := t1.Zone()
+	_, off2 := t2.Zone()
+	if off1 == off2 {
+		return t1, t2
+	}
+	switch strings.ToLower(part) {
+	case "hour", "minute", "second", "millisecond":
+	default:
+		if t1.Location().String() == t2.Location().String() {
+			return t1, t2
+		}
+	}
+	return t1.UTC(), t2.UTC()
 }
 
 func GetQuarter(t time.Time) int {
