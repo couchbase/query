@@ -113,7 +113,7 @@ func (this *Array) Evaluate(item value.Value, context Context) (value.Value, err
 		}
 	}
 
-	return value.NewValue(rv), nil
+	return value.NewTrackedValue(rv), nil
 }
 
 func (this *Array) EvaluateForIndex(item value.Value, context Context) (value.Value, value.Values, error) {

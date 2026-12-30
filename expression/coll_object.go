@@ -116,7 +116,7 @@ func (this *Object) Evaluate(item value.Value, context Context) (value.Value, er
 		}
 	}
 
-	return value.NewValue(rv), nil
+	return value.NewTrackedValue(rv), nil
 }
 
 func (this *Object) Copy() Expression {

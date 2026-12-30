@@ -3388,8 +3388,125 @@
         {"id": 3, "f": 1, "p": 1},
         {"id": 4, "f": 1, "p": 1}
     ]
+  },
+    {
+        "testcase": "Window MIN MAX frames",
+        "statements": "SELECT t.g, t.x, MAX(t.v) OVER (PARTITION BY t.g ORDER BY t.x ROWS 2 PRECEDING) AS mx, MIN(t.v) OVER (PARTITION BY t.g ORDER BY t.x ROWS 2 PRECEDING) AS mn, MAX(t.v) OVER (PARTITION BY t.g ORDER BY t.x) AS rmx, MIN({\"a\":t.v}) OVER (PARTITION BY t.g ORDER BY t.x ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS omn, MAX(t.v) OVER (PARTITION BY t.g ORDER BY t.x ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING) AS fmx FROM [{\"g\":1,\"x\":1,\"v\":9},{\"g\":1,\"x\":2,\"v\":4},{\"g\":1,\"x\":3,\"v\":7},{\"g\":1,\"x\":4,\"v\":2},{\"g\":1,\"x\":5,\"v\":2},{\"g\":1,\"x\":6},{\"g\":1,\"x\":7,\"v\":null},{\"g\":2,\"x\":1,\"v\":\"b\"},{\"g\":2,\"x\":2,\"v\":5},{\"g\":2,\"x\":3,\"v\":5}] AS t ORDER BY t.g, t.x",
+        "results": [
+            {
+                "fmx": 9,
+                "g": 1,
+                "mn": 9,
+                "mx": 9,
+                "omn": {
+                    "a": 4
+                },
+                "rmx": 9,
+                "x": 1
+            },
+            {
+                "fmx": 7,
+                "g": 1,
+                "mn": 4,
+                "mx": 9,
+                "omn": {
+                    "a": 4
+                },
+                "rmx": 9,
+                "x": 2
+            },
+            {
+                "fmx": 7,
+                "g": 1,
+                "mn": 4,
+                "mx": 9,
+                "omn": {
+                    "a": 2
+                },
+                "rmx": 9,
+                "x": 3
+            },
+            {
+                "fmx": 2,
+                "g": 1,
+                "mn": 2,
+                "mx": 7,
+                "omn": {
+                    "a": 2
+                },
+                "rmx": 9,
+                "x": 4
+            },
+            {
+                "fmx": 2,
+                "g": 1,
+                "mn": 2,
+                "mx": 7,
+                "omn": {},
+                "rmx": 9,
+                "x": 5
+            },
+            {
+                "fmx": null,
+                "g": 1,
+                "mn": 2,
+                "mx": 2,
+                "omn": {},
+                "rmx": 9,
+                "x": 6
+            },
+            {
+                "fmx": null,
+                "g": 1,
+                "mn": 2,
+                "mx": 2,
+                "omn": {},
+                "rmx": 9,
+                "x": 7
+            },
+            {
+                "fmx": "b",
+                "g": 2,
+                "mn": "b",
+                "mx": "b",
+                "omn": {
+                    "a": 5
+                },
+                "rmx": "b",
+                "x": 1
+            },
+            {
+                "fmx": 5,
+                "g": 2,
+                "mn": 5,
+                "mx": "b",
+                "omn": {
+                    "a": 5
+                },
+                "rmx": "b",
+                "x": 2
+            },
+            {
+                "fmx": 5,
+                "g": 2,
+                "mn": 5,
+                "mx": "b",
+                "omn": {
+                    "a": 5
+                },
+                "rmx": "b",
+                "x": 3
+            }
+        ]
+    },
+  {
+    "testcase": "LAG, LEAD, NTH_VALUE with [*] and % in the arguments",
+    "ordered": true,
+    "statements": "SELECT t.n, LAG(t.arr[*].k) OVER (ORDER BY t.n) AS lg, LEAD(t.arr[*].k, 1, \"none\") OVER (ORDER BY t.n) AS ld, NTH_VALUE(t.arr[*].k, 1) OVER (ORDER BY t.n) AS nv, LAG(t.n % 2) OVER (ORDER BY t.n) AS md FROM [{\"n\":1,\"arr\":[{\"k\":3},{\"k\":1}]},{\"n\":2,\"arr\":[{\"k\":5}]},{\"n\":3,\"arr\":[{\"k\":4},{\"k\":8}]}] AS t ORDER BY t.n",
+    "results": [
+        {"n": 1, "lg": null, "ld": [5], "nv": [3, 1], "md": null},
+        {"n": 2, "lg": [3, 1], "ld": [4, 8], "nv": [3, 1], "md": 1},
+        {"n": 3, "lg": [5], "ld": "none", "nv": [3, 1], "md": 0}
+    ]
   }
 ]
-        
-        
-        

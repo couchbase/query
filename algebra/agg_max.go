@@ -146,3 +146,8 @@ func (this *Max) cumulatePart(part, cumulative value.Value, context Context) (va
 		return cumulative, nil
 	}
 }
+
+// The next largest value isn't known, use the sliding frame
+func (this *Max) CumulateRemove(item, cumulative value.Value, context Context) (value.Value, error) {
+	return nil, nil
+}

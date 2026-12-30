@@ -150,7 +150,7 @@ func (this *Field) doArrayEvaluate(first value.Value, fname string) value.Value 
 	if len(rv) == 0 {
 		return value.MISSING_VALUE
 	}
-	return value.NewValue(rv)
+	return value.NewTrackedValue(rv)
 }
 
 func (this *Field) Alias() string {

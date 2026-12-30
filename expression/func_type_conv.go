@@ -62,7 +62,12 @@ func (this *ToArray) Evaluate(item value.Value, context Context) (value.Value, e
 		return value.NULL_VALUE, nil
 	}
 
-	return value.NewValue([]any{arg.Actual()}), nil
+	// Called only to parse a document that is still raw, the result is not used on purpose: a raw document is written with
+	// its own order of the fields, a parsed one with the names sorted. HASHBYTES(TO_ARRAY(d)) must not depend on that.
+	arg.Actual()
+
+	// Use arg, not its Actual(): the array needs the reference to it, and Actual() of a large integer isn't exact.
+	return value.NewTrackedValue([]any{arg}), nil
 }
 
 /*

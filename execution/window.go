@@ -145,8 +145,8 @@ func (this *slidingFrame) release(context *opContext) {
 /*
 AVG aggregate is object. Store only sum and count, object for each row needs lot more memory.
 */
-func (this *slidingFrame) setOlder(i int, val value.Value) {
-	if val.Type() == value.OBJECT {
+func (this *slidingFrame) setOlder(i int, val value.Value, avg bool) {
+	if avg && val.Type() == value.OBJECT {
 		if cap(this.counts) < len(this.older) {
 			this.counts = make([]int64, len(this.older))
 		}
@@ -206,9 +206,12 @@ const (
 	_WINDOW_AICOMPUTE
 	_WINDOW_AIFULLSET
 	_WINDOW_AIRERANK
+	_WINDOW_MIN_MAX
 )
 
 var _AGG_FLAGS = map[string]uint32{
+	"min":             _WINDOW_MIN_MAX,
+	"max":             _WINDOW_MIN_MAX,
 	"row_number":      _WINDOW_ROW_NUMBER | _WINDOW_NOEQUAL_ROWS,
 	"rank":            _WINDOW_RANK | _WINDOW_NOEQUAL_ROWS,
 	"dense_rank":      _WINDOW_DENSE_RANK | _WINDOW_NOEQUAL_ROWS,
@@ -294,6 +297,9 @@ func (this *WindowAggregate) setupTerms(parent value.Value) bool {
 			this.removeFlags(_WINDOW_RELEASE_CURRENTROW)
 		}
 
+		// The projection looks for the result under this name. The one of a copy can differ, ex: [*] is array_star()
+		id := agg.String()
+
 		// These aggregates keep state while evaluating. Plan is shared by all executions of prepared statement
 		// Reopen uses the same copy, context caches LIKE patterns by expression
 		if (flags & (_WINDOW_NTILE | _WINDOW_NTH_VALUE | _WINDOW_LAG | _WINDOW_LEAD)) != 0 {
@@ -305,7 +311,7 @@ func (this *WindowAggregate) setupTerms(parent value.Value) bool {
 		}
 
 		// setup aggregate information.
-		aInfo := &AggregateInfo{agg: agg, id: agg.String(), wTerm: wTerm, flags: flags}
+		aInfo := &AggregateInfo{agg: agg, id: id, wTerm: wTerm, flags: flags}
 		err := aInfo.setOnce(&this.operatorCtx, parent)
 		if err != nil {
 			this.operatorCtx.Fatal(errors.NewWindowEvaluationError(err, "Error inital setup"))
@@ -707,7 +713,12 @@ func (this *AggregateInfo) evaluate(op *WindowAggregate, wf *windowFrame, cItem 
 			}
 
 			// store value into cumVal for feature
-			this.cumVal = this.val.Copy()
+			if this.hasFlags(_WINDOW_MIN_MAX) {
+				// one of the input values, not modified. Large ones must not be copied for each row
+				this.cumVal = this.val
+			} else {
+				this.cumVal = this.val.Copy()
+			}
 		} else if this.hasFlags(_WINDOW_FIRST_VALUE | _WINDOW_LAST_VALUE | _WINDOW_NTH_VALUE | _WINDOW_LAG | _WINDOW_LEAD) {
 			// evaluate Value functions seprately
 			empty, err = this.evaluateValueFuncs(op, wf, s, e, cItem)
@@ -943,7 +954,7 @@ func (this *AggregateInfo) evaluateSlidingFrame(op *WindowAggregate, s, e int64)
 			if err != nil {
 				return nil, err
 			}
-			sf.setOlder(int(c-s), val)
+			sf.setOlder(int(c-s), val, !this.hasFlags(_WINDOW_MIN_MAX))
 		}
 		return val, nil
 	}
