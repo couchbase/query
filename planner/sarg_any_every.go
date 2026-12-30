@@ -81,8 +81,12 @@ func (this *sarg) VisitAnyEvery(pred *expression.AnyEvery) (interface{}, error) 
 	}
 
 	// Array Index key can have only single binding
-	return anySargFor(satisfies, array.ValueMapping(), array.When(), this.index, this.isJoin,
+	sp, err = anySargFor(satisfies, array.ValueMapping(), array.When(), this.index, this.isJoin,
 		this.doSelec, this.baseKeyspace, this.keyspaceNames, array.Bindings()[0].Variable(),
 		selec, false, this.advisorValidate, all.IsDerivedFromFlatten(), this.isMissing,
 		this.isVector, this.isInclude, this.keyPos, this.aliases, arrayId, this.context)
+	if err == nil && sp != nil && sp.Exact() && !pred.Bindings().SameElements(array.Bindings()) {
+		sp.SetExact(false)
+	}
+	return sp, err
 }

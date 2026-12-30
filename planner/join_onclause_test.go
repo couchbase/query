@@ -102,3 +102,44 @@ func TestLookupJoinOnFilter(t *testing.T) {
 		}
 	}
 }
+
+// A non-pushable filter of an outer keyspace (from the ON-clause of a later inner join) is not
+// part of its ON-clause, otherwise an index on d.budget is selected, but gets no spans (MB-76857)
+func TestNonPushableNotInOnclause(t *testing.T) {
+	names := map[string]string{"e": "e", "d": "d", "l": "l"}
+	parse := func(s string) expression.Expression {
+		expr, err := n1ql.ParseExpression(s)
+		if err != nil {
+			t.Fatalf("%s: %v", s, err)
+		}
+		return expr
+	}
+	e, _ := base.NewBaseKeyspace("e", nil, nil, 1)
+	d, _ := base.NewBaseKeyspace("d", nil, nil, 2)
+	l, _ := base.NewBaseKeyspace("l", nil, nil, 4)
+	e.SetPlanDone()
+	d.SetOuterlevel(1)
+	keyspaces := map[string]*base.BaseKeyspace{"e": e, "d": d, "l": l}
+	for _, on := range [][2]string{
+		{"d", "d.`no` = e.dept"},
+		{"l", "l.id = e.loc AND d.budget IS NULL"},
+	} {
+		_, err := ClassifyExprKeyspace(parse(on[1]), keyspaces, names, on[0], true, false, false, &PrepareContext{})
+		if err != nil {
+			t.Fatalf("%s: %v", on[1], err)
+		}
+	}
+	if len(d.Filters()) != 2 {
+		t.Fatalf("expected 2 filters, got %v", d.Filters())
+	}
+	if err := CombineFilters(d, true); err != nil {
+		t.Fatal(err)
+	}
+	budget := parse("d.budget")
+	if d.Onclause() == nil || d.Onclause().DependsOn(budget) {
+		t.Errorf("unexpected ON-clause %v", d.Onclause())
+	}
+	if d.DnfPred() == nil || d.DnfPred().DependsOn(budget) {
+		t.Errorf("unexpected predicate %v", d.DnfPred())
+	}
+}
