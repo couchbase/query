@@ -2123,13 +2123,17 @@ func (this *vbStringPool) Put(s map[uint16][]string) {
 
 var _VB_STRING_POOL = newVBStringPool(16, _STRING_POOL)
 
-func processSubdocMultiError(ops []memcached.SubDocOp, err interface{}) error {
+func processSubdocMultiError(ops []memcached.SubDocOp, err error) error {
 	if err == nil {
 		return nil
 	}
 	res, ok := err.(*gomemcached.MCResponse)
-	if !ok || res.Status != gomemcached.SUBDOC_BAD_MULTI {
-		return error(res)
+	if !ok {
+		// not a response from KV, e.g. a connection error: keep it, the retry handling needs it
+		return err
+	}
+	if res.Status != gomemcached.SUBDOC_BAD_MULTI {
+		return res
 	}
 	// we need to examine the body for the error details
 	m := make(map[string]interface{}, 7)

@@ -1390,5 +1390,491 @@
                 "same": true
             }
         ]
+    },
+    {
+        "testcase": "MB-76825, part 1: inner join ON-clause with a parameter (FALSE)",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "namedArgs": {
+            "confirm": false
+        },
+        "ordered": true,
+        "statements": "SELECT (SELECT e.id AS emp, d.id AS dept FROM [{\"id\": \"e1\", \"dept\": 1}, {\"id\": \"e2\", \"dept\": 2}] AS e JOIN [{\"id\": \"d1\", \"no\": 1}] AS d ON d.`no` = e.dept AND $confirm ORDER BY e.id) AS no_hint, (SELECT e.id AS emp, d.id AS dept FROM [{\"id\": \"e1\", \"dept\": 1}, {\"id\": \"e2\", \"dept\": 2}] AS e JOIN [{\"id\": \"d1\", \"no\": 1}] AS d USE NL ON d.`no` = e.dept AND $confirm ORDER BY e.id) AS use_nl, (SELECT e.id AS emp, d.id AS dept FROM [{\"id\": \"e1\", \"dept\": 1}, {\"id\": \"e2\", \"dept\": 2}] AS e JOIN [{\"id\": \"d1\", \"no\": 1}] AS d USE HASH(BUILD) ON d.`no` = e.dept AND $confirm ORDER BY e.id) AS use_hash, (SELECT e.id AS emp, d.id AS dept FROM [{\"id\": \"e1\", \"dept\": 1}, {\"id\": \"e2\", \"dept\": 2}] AS e JOIN [{\"id\": \"d1\", \"no\": 1}] AS d ON d.`no` = e.dept AND $confirm JOIN [{\"z\": 1}] AS z ON z.z = d.`no`) AS multi, (SELECT e.id AS emp, d.id AS dept FROM [{\"id\": \"e1\", \"dept\": 1}, {\"id\": \"e2\", \"dept\": 2}] AS e JOIN [{\"id\": \"d1\", \"no\": 1}] AS d ON NOT (d.`no` != e.dept OR NOT $confirm) ORDER BY e.id) AS not_or, (SELECT e.id AS emp, d.id AS dept FROM [{\"id\": \"e1\", \"dept\": 1}, {\"id\": \"e2\", \"dept\": 2}] AS e JOIN [{\"id\": \"d1\", \"no\": 1}] AS d ON NOT NOT (d.`no` = e.dept AND $confirm) ORDER BY e.id) AS not_not, (SELECT e.id AS emp, d.id AS dept FROM [{\"id\": \"e1\", \"dept\": 1}, {\"id\": \"e2\", \"dept\": 2}] AS e JOIN [{\"id\": \"d1\", \"no\": 1}] AS d ON d.`no` = e.dept AND (d.x = NULL OR $confirm) ORDER BY e.id) AS null_or, (SELECT e.id AS emp, d.id AS dept FROM [{\"id\": \"e1\", \"dept\": 1}, {\"id\": \"e2\", \"dept\": 2}] AS e LEFT JOIN [{\"id\": \"d1\", \"no\": 1}] AS d ON d.`no` = e.dept AND $confirm ORDER BY e.id) AS left_join",
+        "results": [
+            {
+                "no_hint": [],
+                "use_nl": [],
+                "use_hash": [],
+                "multi": [],
+                "not_or": [],
+                "not_not": [],
+                "null_or": [],
+                "left_join": [
+                    {
+                        "emp": "e1"
+                    },
+                    {
+                        "emp": "e2"
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76825, part 2: inner join ON-clause with a parameter (TRUE)",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "namedArgs": {
+            "confirm": true
+        },
+        "ordered": true,
+        "statements": "SELECT (SELECT e.id AS emp, d.id AS dept FROM [{\"id\": \"e1\", \"dept\": 1}, {\"id\": \"e2\", \"dept\": 2}] AS e JOIN [{\"id\": \"d1\", \"no\": 1}] AS d ON d.`no` = e.dept AND $confirm ORDER BY e.id) AS no_hint, (SELECT e.id AS emp, d.id AS dept FROM [{\"id\": \"e1\", \"dept\": 1}, {\"id\": \"e2\", \"dept\": 2}] AS e JOIN [{\"id\": \"d1\", \"no\": 1}] AS d ON NOT (d.`no` != e.dept OR NOT $confirm) ORDER BY e.id) AS not_or",
+        "results": [
+            {
+                "no_hint": [
+                    {
+                        "emp": "e1",
+                        "dept": "d1"
+                    }
+                ],
+                "not_or": [
+                    {
+                        "emp": "e1",
+                        "dept": "d1"
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76825, part 3: COUNT(*) over inner join with a parameter in ON-clause",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "namedArgs": {
+            "confirm": false
+        },
+        "ordered": true,
+        "statements": "SELECT COUNT(*) AS c FROM [{\"id\": \"e1\", \"dept\": 1}, {\"id\": \"e2\", \"dept\": 2}] AS e JOIN [{\"id\": \"d1\", \"no\": 1}] AS d ON d.`no` = e.dept AND $confirm",
+        "results": [
+            {
+                "c": 0
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76825, part 4: inner join ON-clause with a reference to an outer query, NOW_MILLIS() or an uncorrelated EXISTS",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT o.k, (SELECT e.id AS emp, d.id AS dept FROM [{\"id\": \"e1\", \"dept\": 1}, {\"id\": \"e2\", \"dept\": 2}] AS e JOIN [{\"id\": \"d1\", \"no\": 1}] AS d ON d.`no` = e.dept AND o.k = 0) AS outer_ref, (SELECT e.id AS emp, d.id AS dept FROM [{\"id\": \"e1\", \"dept\": 1}, {\"id\": \"e2\", \"dept\": 2}] AS e JOIN [{\"id\": \"d1\", \"no\": 1}] AS d ON NOT (d.`no` != e.dept OR o.k != 0)) AS not_or_outer_ref, (SELECT e.id AS emp, d.id AS dept FROM [{\"id\": \"e1\", \"dept\": 1}, {\"id\": \"e2\", \"dept\": 2}] AS e JOIN [{\"id\": \"d1\", \"no\": 1}] AS d ON d.`no` = e.dept AND NOW_MILLIS() < 0 ORDER BY e.id) AS now_millis, (SELECT e.id AS emp, d.id AS dept FROM [{\"id\": \"e1\", \"dept\": 1}, {\"id\": \"e2\", \"dept\": 2}] AS e JOIN [{\"id\": \"d1\", \"no\": 1}] AS d ON d.`no` = e.dept AND EXISTS (SELECT 1 FROM [] AS x) ORDER BY e.id) AS uncorr_exists FROM [{\"k\": 1}] AS o",
+        "results": [
+            {
+                "k": 1,
+                "outer_ref": [],
+                "not_or_outer_ref": [],
+                "now_millis": [],
+                "uncorr_exists": []
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76825, part 5: outer join with FALSE in ON-clause transformed to inner join",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT e.id AS emp, d.id AS dept FROM [{\"id\": \"e1\", \"dept\": 1}, {\"id\": \"e2\", \"dept\": 2}] AS e LEFT JOIN [{\"id\": \"d1\", \"no\": 1}] AS d ON d.`no` = e.dept AND FALSE WHERE d.`no` > 0",
+        "results": []
+    },
+    {
+        "testcase": "MB-76825, part 6: RIGHT JOIN with FALSE in ON-clause transformed to inner join",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT e.id AS emp, d.id AS dept FROM [{\"id\": \"d1\", \"no\": 1}] AS d RIGHT JOIN [{\"id\": \"e1\", \"dept\": 1}, {\"id\": \"e2\", \"dept\": 2}] AS e ON d.`no` = e.dept AND FALSE WHERE d.`no` > 0",
+        "results": []
+    },
+    {
+        "testcase": "MB-76825, part 7: inner join ON-clause with a subquery or RANDOM() on a single keyspace",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT (SELECT e.id AS emp, d.id AS dept FROM [{\"id\": \"e1\", \"dept\": 1, \"arr\": []}, {\"id\": \"e2\", \"dept\": 2, \"arr\": [1]}] AS e JOIN [{\"id\": \"d1\", \"no\": 1}, {\"id\": \"d2\", \"no\": 2}] AS d ON d.`no` = e.dept AND EXISTS (SELECT 1 FROM e.arr AS x) ORDER BY e.id) AS left_exists, (SELECT e.id AS emp, d.id AS dept FROM [{\"id\": \"d1\", \"no\": 1}, {\"id\": \"d2\", \"no\": 2}] AS d JOIN [{\"id\": \"e1\", \"dept\": 1, \"arr\": []}, {\"id\": \"e2\", \"dept\": 2, \"arr\": [1]}] AS e USE HASH(BUILD) ON d.`no` = e.dept AND EXISTS (SELECT 1 FROM e.arr AS x) ORDER BY e.id) AS right_exists_hash, (SELECT e.id AS emp, d.id AS dept FROM [{\"id\": \"e1\", \"dept\": 1, \"arr\": []}, {\"id\": \"e2\", \"dept\": 2, \"arr\": [1]}] AS e JOIN [{\"id\": \"d1\", \"no\": 1}, {\"id\": \"d2\", \"no\": 2}] AS d ON d.`no` = e.dept AND e.dept * RANDOM() > 99 ORDER BY e.id) AS left_random, (SELECT e.id AS emp, d.id AS dept, c.c FROM [{\"id\": \"e1\", \"dept\": 1, \"arr\": []}, {\"id\": \"e2\", \"dept\": 2, \"arr\": [1]}] AS e JOIN [{\"id\": \"d1\", \"no\": 1}, {\"id\": \"d2\", \"no\": 2}] AS d ON d.`no` = e.dept JOIN [{\"c\": 1}, {\"c\": 2}] AS c ON c.c = d.`no` AND EXISTS (SELECT 1 FROM e.arr AS x) ORDER BY e.id) AS later_onclause, (SELECT l.a, t.a AS ta, r.a AS ra FROM [{\"a\": 1, \"arr\": []}, {\"a\": 2, \"arr\": [1]}, {\"a\": 3, \"arr\": [1]}] AS l LEFT JOIN [{\"a\": 1}, {\"a\": 2}] AS t ON t.a = l.a JOIN [{\"a\": 1}, {\"a\": 2}, {\"a\": 3}] AS r ON l.a = r.a AND EXISTS (SELECT 1 FROM l.arr AS x) ORDER BY l.a) AS left_join_first, (SELECT u.dept, d.id FROM [{\"id\": \"p1\", \"us\": [{\"dept\": 1, \"arr\": []}, {\"dept\": 2, \"arr\": [1]}]}] AS p UNNEST p.us AS u JOIN [{\"id\": \"d1\", \"no\": 1, \"ar\": []}, {\"id\": \"d2\", \"no\": 2, \"ar\": [1]}, {\"id\": \"d3\", \"no\": 3, \"ar\": [2]}] AS d ON d.`no` = u.dept AND EXISTS (SELECT 1 FROM u.arr AS x) ORDER BY u.dept) AS unnest_alias, (SELECT e.id, d.id AS did, z.z FROM [{\"id\": \"e1\", \"dept\": 1, \"arr\": []}, {\"id\": \"e2\", \"dept\": 2, \"arr\": [1]}, {\"id\": \"e3\", \"dept\": 3, \"arr\": [1]}] AS e LEFT JOIN [{\"id\": \"d1\", \"no\": 1, \"ar\": []}, {\"id\": \"d2\", \"no\": 2, \"ar\": [1]}, {\"id\": \"d3\", \"no\": 3, \"ar\": [2]}] AS d ON d.`no` = e.dept JOIN [{\"z\": 1}, {\"z\": 2}, {\"z\": 3}] AS z ON z.z = e.dept AND EXISTS (SELECT 1 FROM d.ar AS x) ORDER BY e.id) AS earlier_left_join, (SELECT e.id, d.id AS did FROM [{\"id\": \"e1\", \"dept\": 1, \"arr\": []}, {\"id\": \"e2\", \"dept\": 2, \"arr\": [1]}, {\"id\": \"e3\", \"dept\": 3, \"arr\": [1]}] AS e JOIN [{\"id\": \"d1\", \"no\": 1, \"ar\": []}, {\"id\": \"d2\", \"no\": 2, \"ar\": [1]}, {\"id\": \"d3\", \"no\": 3, \"ar\": [2]}] AS d ON EXISTS (SELECT 1 FROM e.arr AS x WHERE x = d.`no`) ORDER BY e.id, d.id) AS only_correlated",
+        "results": [
+            {
+                "left_exists": [
+                    {
+                        "emp": "e2",
+                        "dept": "d2"
+                    }
+                ],
+                "right_exists_hash": [
+                    {
+                        "emp": "e2",
+                        "dept": "d2"
+                    }
+                ],
+                "left_random": [],
+                "later_onclause": [
+                    {
+                        "emp": "e2",
+                        "dept": "d2",
+                        "c": 2
+                    }
+                ],
+                "left_join_first": [
+                    {
+                        "a": 2,
+                        "ta": 2,
+                        "ra": 2
+                    },
+                    {
+                        "a": 3,
+                        "ra": 3
+                    }
+                ],
+                "unnest_alias": [
+                    {
+                        "dept": 2,
+                        "id": "d2"
+                    }
+                ],
+                "earlier_left_join": [
+                    {
+                        "id": "e2",
+                        "did": "d2",
+                        "z": 2
+                    },
+                    {
+                        "id": "e3",
+                        "did": "d3",
+                        "z": 3
+                    }
+                ],
+                "only_correlated": [
+                    {
+                        "id": "e2",
+                        "did": "d1"
+                    },
+                    {
+                        "id": "e3",
+                        "did": "d1"
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76825, part 8: NEST ON-clause with EXISTS",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT (SELECT e.id, d FROM [{\"id\": \"e1\", \"dept\": 1, \"arr\": []}, {\"id\": \"e2\", \"dept\": 2, \"arr\": [1]}, {\"id\": \"e3\", \"dept\": 3, \"arr\": [1]}] AS e NEST [{\"id\": \"d1\", \"no\": 1, \"ar\": []}, {\"id\": \"d2\", \"no\": 2, \"ar\": [1]}, {\"id\": \"d3\", \"no\": 3, \"ar\": [2]}] AS d ON d.`no` = e.dept AND EXISTS (SELECT 1 FROM d.ar AS x) ORDER BY e.id) AS nested_ks, (SELECT e.id, d FROM [{\"id\": \"e1\", \"dept\": 1, \"arr\": []}, {\"id\": \"e2\", \"dept\": 2, \"arr\": [1]}, {\"id\": \"e3\", \"dept\": 3, \"arr\": [1]}] AS e NEST [{\"id\": \"d1\", \"no\": 1, \"ar\": []}, {\"id\": \"d2\", \"no\": 2, \"ar\": [1]}, {\"id\": \"d3\", \"no\": 3, \"ar\": [2]}] AS d ON d.`no` = e.dept AND EXISTS (SELECT 1 FROM e.arr AS x) ORDER BY e.id) AS left_ks",
+        "results": [
+            {
+                "nested_ks": [
+                    {
+                        "id": "e2",
+                        "d": [
+                            {
+                                "id": "d2",
+                                "no": 2,
+                                "ar": [
+                                    1
+                                ]
+                            }
+                        ]
+                    },
+                    {
+                        "id": "e3",
+                        "d": [
+                            {
+                                "id": "d3",
+                                "no": 3,
+                                "ar": [
+                                    2
+                                ]
+                            }
+                        ]
+                    }
+                ],
+                "left_ks": [
+                    {
+                        "id": "e2",
+                        "d": [
+                            {
+                                "id": "d2",
+                                "no": 2,
+                                "ar": [
+                                    1
+                                ]
+                            }
+                        ]
+                    },
+                    {
+                        "id": "e3",
+                        "d": [
+                            {
+                                "id": "d3",
+                                "no": 3,
+                                "ar": [
+                                    2
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76825, part 9: inner join ON-clause with RANDOM() is evaluated once",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT (SELECT RAW COUNT(1) BETWEEN 1600 AND 2400 FROM ARRAY_RANGE(0, 4000) AS e JOIN ARRAY_RANGE(0, 4000) AS d ON d = e AND (e - d + 1) * RANDOM() < 0.5)[0] AS both_keyspaces, (SELECT RAW COUNT(1) BETWEEN 880 AND 1120 FROM ARRAY_RANGE(0, 2000) AS e JOIN ARRAY_RANGE(0, 2000) AS d ON (e = d AND (e + 1) / (e + 1) * RANDOM() < 0.5) OR (e = d + 2000 AND (e + 1) / (e + 1) * RANDOM() < 0.5))[0] AS or_onclause",
+        "results": [
+            {
+                "both_keyspaces": true,
+                "or_onclause": true
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76844, part 1: outer join with an OR in the ON-clause, transformed into an inner join by a later inner join, ON-clause is kept",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT (SELECT c.k AS c, o.k AS o, s.k AS s FROM [{\"k\": \"c1\", \"id\": 1, \"region\": \"EU\", \"vip\": false}, {\"k\": \"c2\", \"id\": 2, \"region\": \"EU\", \"vip\": false}, {\"k\": \"c3\", \"id\": 3, \"region\": \"EU\", \"vip\": false}] AS c LEFT JOIN [{\"k\": \"o1\", \"no\": 10, \"cust\": 1}, {\"k\": \"o2\", \"no\": 20, \"cust\": 2}, {\"k\": \"o3\", \"no\": 30, \"cust\": 3}] AS o ON o.cust = c.id OR c.vip = TRUE JOIN [{\"k\": \"s1\", \"ord\": 10, \"region\": \"EU\"}] AS s ON s.ord = o.`no` AND s.region = c.region ORDER BY c) AS no_hint, (SELECT c.k AS c, o.k AS o, s.k AS s FROM [{\"k\": \"c1\", \"id\": 1, \"region\": \"EU\", \"vip\": false}, {\"k\": \"c2\", \"id\": 2, \"region\": \"EU\", \"vip\": false}, {\"k\": \"c3\", \"id\": 3, \"region\": \"EU\", \"vip\": false}] AS c LEFT JOIN [{\"k\": \"o1\", \"no\": 10, \"cust\": 1}, {\"k\": \"o2\", \"no\": 20, \"cust\": 2}, {\"k\": \"o3\", \"no\": 30, \"cust\": 3}] AS o ON o.cust = c.id OR c.id < 0 JOIN [{\"k\": \"s1\", \"ord\": 10, \"region\": \"EU\"}] AS s ON s.ord = o.`no` AND s.region = c.region ORDER BY c) AS or_false, (SELECT c.k AS c, o.k AS o, s.k AS s FROM [{\"k\": \"c1\", \"id\": 1, \"region\": \"EU\", \"vip\": false}, {\"k\": \"c2\", \"id\": 2, \"region\": \"EU\", \"vip\": false}, {\"k\": \"c3\", \"id\": 3, \"region\": \"EU\", \"vip\": false}] AS c LEFT JOIN [{\"k\": \"o1\", \"no\": 10, \"cust\": 1}, {\"k\": \"o2\", \"no\": 20, \"cust\": 2}, {\"k\": \"o3\", \"no\": 30, \"cust\": 3}] AS o USE HASH(BUILD) ON o.cust = c.id OR c.vip = TRUE JOIN [{\"k\": \"s1\", \"ord\": 10, \"region\": \"EU\"}] AS s ON s.ord = o.`no` AND s.region = c.region ORDER BY c) AS use_hash, (SELECT c.k AS c, o.k AS o, s.k AS s FROM [{\"k\": \"c1\", \"id\": 1, \"region\": \"EU\", \"vip\": false}, {\"k\": \"c2\", \"id\": 2, \"region\": \"EU\", \"vip\": false}, {\"k\": \"c3\", \"id\": 3, \"region\": \"EU\", \"vip\": false}] AS c LEFT JOIN [{\"k\": \"o1\", \"no\": 10, \"cust\": 1}, {\"k\": \"o2\", \"no\": 20, \"cust\": 2}, {\"k\": \"o3\", \"no\": 30, \"cust\": 3}] AS o USE NL ON o.cust = c.id OR c.vip = TRUE JOIN [{\"k\": \"s1\", \"ord\": 10, \"region\": \"EU\"}] AS s USE HASH(PROBE) ON s.ord = o.`no` AND s.region = c.region ORDER BY c) AS use_nl, (SELECT c.k AS c, o.k AS o, s.k AS s FROM [{\"k\": \"c1\", \"id\": 1, \"region\": \"EU\", \"vip\": false}, {\"k\": \"c2\", \"id\": 2, \"region\": \"EU\", \"vip\": true}, {\"k\": \"c3\", \"id\": 3, \"region\": \"EU\", \"vip\": false}] AS c LEFT JOIN [{\"k\": \"o1\", \"no\": 10, \"cust\": 1}, {\"k\": \"o2\", \"no\": 20, \"cust\": 2}, {\"k\": \"o3\", \"no\": 30, \"cust\": 3}] AS o ON o.cust = c.id OR c.vip = TRUE JOIN [{\"k\": \"s1\", \"ord\": 10, \"region\": \"EU\"}] AS s ON s.ord = o.`no` AND s.region = c.region ORDER BY c) AS vip",
+        "results": [
+            {
+                "no_hint": [
+                    {
+                        "c": "c1",
+                        "o": "o1",
+                        "s": "s1"
+                    }
+                ],
+                "or_false": [
+                    {
+                        "c": "c1",
+                        "o": "o1",
+                        "s": "s1"
+                    }
+                ],
+                "use_hash": [
+                    {
+                        "c": "c1",
+                        "o": "o1",
+                        "s": "s1"
+                    }
+                ],
+                "use_nl": [
+                    {
+                        "c": "c1",
+                        "o": "o1",
+                        "s": "s1"
+                    }
+                ],
+                "vip": [
+                    {
+                        "c": "c1",
+                        "o": "o1",
+                        "s": "s1"
+                    },
+                    {
+                        "c": "c2",
+                        "o": "o1",
+                        "s": "s1"
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76844, part 2: ON-clause term on the subservient side of an outer join transformed into an inner join is kept",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT (SELECT a.k AS a, b.k AS b, c.k AS c FROM [{\"k\": 1, \"x\": 1, \"y\": 1}, {\"k\": 2, \"x\": 0, \"y\": 2}, {\"k\": 3, \"x\": 0, \"y\": 1}] AS a LEFT JOIN [{\"k\": 1, \"x\": 5}, {\"k\": 2}, {\"k\": 3, \"x\": 7}] AS b ON b.k = a.k JOIN [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}, {\"k\": 5}] AS c ON c.k = a.k AND b.x IS MISSING WHERE b.k >= 1 ORDER BY a) AS is_missing, (SELECT a.k AS a, b.k AS b, c.k AS c FROM [{\"k\": 1, \"x\": 1, \"y\": 1}, {\"k\": 2, \"x\": 0, \"y\": 2}, {\"k\": 3, \"x\": 0, \"y\": 1}] AS a LEFT JOIN [{\"k\": 1, \"x\": 5}, {\"k\": 2}, {\"k\": 3, \"x\": 7}] AS b ON b.k = a.k JOIN [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}, {\"k\": 5}] AS c ON c.k = a.k AND b.x IS NOT VALUED WHERE b.k >= 1 ORDER BY a) AS not_valued, (SELECT a.k AS a, b.k AS b, c.k AS c FROM [{\"k\": 1, \"x\": 1, \"y\": 1}, {\"k\": 2, \"x\": 0, \"y\": 2}, {\"k\": 3, \"x\": 0, \"y\": 1}] AS a LEFT JOIN [{\"k\": 1, \"x\": 5}, {\"k\": 2}, {\"k\": 3, \"x\": 7}] AS b ON b.k = a.k JOIN [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}, {\"k\": 5}] AS c ON c.k = a.k AND IFMISSING(b.x, 0) = 0 WHERE b.k >= 1 ORDER BY a) AS ifmissing, (SELECT a.k AS a, b.k AS b, c.k AS c FROM [{\"k\": 1, \"x\": 1, \"y\": 1}, {\"k\": 2, \"x\": 0, \"y\": 2}, {\"k\": 3, \"x\": 0, \"y\": 1}] AS a LEFT JOIN [{\"k\": 1, \"x\": 5}, {\"k\": 2}, {\"k\": 3, \"x\": 7}] AS b ON b.k = a.k JOIN [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}, {\"k\": 5}] AS c USE HASH(BUILD) ON c.k = a.k AND b.x IS MISSING WHERE b.k >= 1 ORDER BY a) AS use_hash, (SELECT a.k AS a, b.k AS b, c.k AS c FROM [{\"k\": 1, \"x\": 1, \"y\": 1}, {\"k\": 2, \"x\": 0, \"y\": 2}, {\"k\": 3, \"x\": 0, \"y\": 1}] AS a LEFT JOIN [{\"k\": 1, \"x\": 5}, {\"k\": 2}, {\"k\": 3, \"x\": 7}] AS b ON b.k = a.k JOIN [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}, {\"k\": 5}] AS c USE NL ON c.k = a.k AND b.x IS MISSING WHERE b.k >= 1 ORDER BY a) AS use_nl, (SELECT a.k AS a, b.k AS b, c.k AS c FROM [{\"k\": 1, \"x\": 1, \"y\": 1}, {\"k\": 2, \"x\": 0, \"y\": 2}, {\"k\": 3, \"x\": 0, \"y\": 1}] AS a LEFT JOIN [{\"k\": 1, \"x\": 5}, {\"k\": 2}, {\"k\": 3, \"x\": 7}] AS b ON b.k = a.k JOIN [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}, {\"k\": 5}] AS c ON c.k = a.k AND (b.x IS MISSING OR a.y = 2) WHERE b.k >= 1 ORDER BY a) AS or_term, (SELECT a.k AS a, b.k AS b, c.k AS c FROM [{\"k\": 1, \"x\": 1, \"y\": 1}, {\"k\": 2, \"x\": 0, \"y\": 2}, {\"k\": 3, \"x\": 0, \"y\": 1}] AS a LEFT JOIN [{\"k\": 1, \"x\": 5}, {\"k\": 2}, {\"k\": 3, \"x\": 7}] AS b ON b.k = a.k JOIN [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}, {\"k\": 5}] AS c ON c.k = a.k AND EXISTS (SELECT 1 FROM [2] AS z WHERE z = b.k) WHERE b.k >= 1 ORDER BY a) AS exists_subq, (SELECT a.k AS a, b.k AS b, c.k AS c FROM [{\"k\": 1, \"x\": 1, \"y\": 1}, {\"k\": 2, \"x\": 0, \"y\": 2}, {\"k\": 3, \"x\": 0, \"y\": 1}] AS a LEFT JOIN [{\"k\": 1, \"x\": 5}, {\"k\": 2}, {\"k\": 3, \"x\": 7}] AS b ON b.k = a.k JOIN [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}, {\"k\": 5}] AS c ON c.k = a.k AND a.y = 2 AND (b.x IS MISSING OR b.x = 7) ORDER BY a) AS still_outer, (SELECT a.k AS a, b.k AS b, c FROM [{\"k\": 1, \"x\": 1, \"y\": 1}, {\"k\": 2, \"x\": 0, \"y\": 2}, {\"k\": 3, \"x\": 0, \"y\": 1}] AS a LEFT JOIN [{\"k\": 1, \"x\": 5}, {\"k\": 2}, {\"k\": 3, \"x\": 7}] AS b ON b.k = a.k NEST [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}, {\"k\": 5}] AS c ON c.k = a.k AND b.x IS MISSING WHERE b.k >= 1 ORDER BY a) AS nest_term",
+        "results": [
+            {
+                "is_missing": [
+                    {
+                        "a": 2,
+                        "b": 2,
+                        "c": 2
+                    }
+                ],
+                "not_valued": [
+                    {
+                        "a": 2,
+                        "b": 2,
+                        "c": 2
+                    }
+                ],
+                "ifmissing": [
+                    {
+                        "a": 2,
+                        "b": 2,
+                        "c": 2
+                    }
+                ],
+                "use_hash": [
+                    {
+                        "a": 2,
+                        "b": 2,
+                        "c": 2
+                    }
+                ],
+                "use_nl": [
+                    {
+                        "a": 2,
+                        "b": 2,
+                        "c": 2
+                    }
+                ],
+                "or_term": [
+                    {
+                        "a": 2,
+                        "b": 2,
+                        "c": 2
+                    }
+                ],
+                "exists_subq": [
+                    {
+                        "a": 2,
+                        "b": 2,
+                        "c": 2
+                    }
+                ],
+                "still_outer": [
+                    {
+                        "a": 2,
+                        "b": 2,
+                        "c": 2
+                    }
+                ],
+                "nest_term": [
+                    {
+                        "a": 2,
+                        "b": 2,
+                        "c": [
+                            {
+                                "k": 2
+                            }
+                        ]
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76844, part 3: inner nest ON-clause terms after an outer join are evaluated correctly, and once",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT (SELECT a.k AS a, b.k AS b, c FROM [{\"k\": 1, \"x\": 1, \"y\": 1}, {\"k\": 2, \"x\": 0, \"y\": 2}, {\"k\": 3, \"x\": 0, \"y\": 1}] AS a LEFT JOIN [{\"k\": 1, \"x\": 2}, {\"k\": 2}, {\"k\": 3, \"x\": 3}] AS b ON b.k = a.k NEST [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}, {\"k\": 5}] AS c ON c.k = b.x OR a.x = 1 ORDER BY a) AS left_join_or, (SELECT RAW SUM(ARRAY_LENGTH(q.e)) BETWEEN 880 AND 1120 FROM (SELECT e FROM (ARRAY {\"k\": v} FOR v IN ARRAY_RANGE(0, 2000) END) AS d NEST (ARRAY {\"k\": v} FOR v IN ARRAY_RANGE(0, 2000) END) AS e ON e.k = d.k AND (e.k + 1) / (e.k + 1) * RANDOM() < 0.5) AS q)[0] AS random_nest, (SELECT RAW SUM(ARRAY_LENGTH(q.e)) BETWEEN 880 AND 1120 FROM (SELECT e FROM [1] AS z LEFT JOIN [2] AS y ON y = z JOIN (ARRAY {\"k\": v} FOR v IN ARRAY_RANGE(0, 2000) END) AS d ON d.k >= z NEST (ARRAY {\"k\": v} FOR v IN ARRAY_RANGE(0, 2000) END) AS e ON e.k = d.k AND (e.k + 1) / (e.k + 1) * RANDOM() < 0.5) AS q)[0] AS random_nest_outer, (SELECT a.k AS a, b.k AS b, c FROM [{\"k\": 1, \"x\": 1, \"y\": 1}, {\"k\": 2, \"x\": 0, \"y\": 2}, {\"k\": 3, \"x\": 0, \"y\": 1}] AS a LEFT JOIN [{\"k\": 1, \"x\": 5}, {\"k\": 2}, {\"k\": 3, \"x\": 7}] AS b ON b.k = a.k NEST [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}, {\"k\": 5}] AS c ON c.k = a.k AND b.x IS MISSING ORDER BY a) AS outer_missing, (SELECT a.k AS a, b.k AS b, c FROM [{\"k\": 1, \"x\": 1, \"y\": 1}, {\"k\": 2, \"x\": 0, \"y\": 2}, {\"k\": 3, \"x\": 0, \"y\": 1}] AS a LEFT JOIN [{\"k\": 1, \"x\": 5}, {\"k\": 2}, {\"k\": 3, \"x\": 7}] AS b ON b.k = a.k NEST [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}, {\"k\": 5}] AS c ON c.k = a.k AND b.x IS NOT VALUED ORDER BY a) AS outer_not_valued, (SELECT a.k AS a, b.k AS b, c FROM [{\"k\": 1, \"x\": 1, \"y\": 1}, {\"k\": 2, \"x\": 0, \"y\": 2}, {\"k\": 3, \"x\": 0, \"y\": 1}] AS a LEFT JOIN [{\"k\": 1, \"x\": 5}, {\"k\": 2}, {\"k\": 3, \"x\": 7}] AS b ON b.k = a.k NEST [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}, {\"k\": 5}] AS c ON c.k = a.k AND IFMISSING(b.x, 0) = 0 ORDER BY a) AS outer_ifmissing, (SELECT a.k AS a, b.k AS b, c FROM [{\"k\": 1, \"x\": 1, \"y\": 1}, {\"k\": 2, \"x\": 0, \"y\": 2}, {\"k\": 3, \"x\": 0, \"y\": 1}] AS a LEFT JOIN [{\"k\": 1, \"x\": 5}, {\"k\": 2}, {\"k\": 3, \"x\": 7}] AS b ON b.k = a.k NEST [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}, {\"k\": 5}] AS c USE HASH(BUILD) ON c.k = a.k AND b.x IS MISSING ORDER BY a) AS outer_use_hash, (SELECT a.k AS a, b.k AS b, c FROM [{\"k\": 1, \"x\": 1, \"y\": 1}, {\"k\": 2, \"x\": 0, \"y\": 2}, {\"k\": 3, \"x\": 0, \"y\": 1}] AS a LEFT JOIN [{\"k\": 1, \"x\": 5}, {\"k\": 2}, {\"k\": 3, \"x\": 7}] AS b ON b.k = a.k NEST [{\"k\": 1}, {\"k\": 2}, {\"k\": 3}, {\"k\": 5}] AS c USE NL ON c.k = a.k AND b.x IS MISSING ORDER BY a) AS outer_use_nl",
+        "results": [
+            {
+                "left_join_or": [
+                    {
+                        "a": 1,
+                        "b": 1,
+                        "c": [
+                            {
+                                "k": 1
+                            },
+                            {
+                                "k": 2
+                            },
+                            {
+                                "k": 3
+                            },
+                            {
+                                "k": 5
+                            }
+                        ]
+                    },
+                    {
+                        "a": 3,
+                        "b": 3,
+                        "c": [
+                            {
+                                "k": 3
+                            }
+                        ]
+                    }
+                ],
+                "random_nest": true,
+                "random_nest_outer": true,
+                "outer_missing": [
+                    {
+                        "a": 2,
+                        "b": 2,
+                        "c": [
+                            {
+                                "k": 2
+                            }
+                        ]
+                    }
+                ],
+                "outer_not_valued": [
+                    {
+                        "a": 2,
+                        "b": 2,
+                        "c": [
+                            {
+                                "k": 2
+                            }
+                        ]
+                    }
+                ],
+                "outer_ifmissing": [
+                    {
+                        "a": 2,
+                        "b": 2,
+                        "c": [
+                            {
+                                "k": 2
+                            }
+                        ]
+                    }
+                ],
+                "outer_use_hash": [
+                    {
+                        "a": 2,
+                        "b": 2,
+                        "c": [
+                            {
+                                "k": 2
+                            }
+                        ]
+                    }
+                ],
+                "outer_use_nl": [
+                    {
+                        "a": 2,
+                        "b": 2,
+                        "c": [
+                            {
+                                "k": 2
+                            }
+                        ]
+                    }
+                ]
+            }
+        ]
     }
 ]

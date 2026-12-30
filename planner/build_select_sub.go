@@ -417,8 +417,9 @@ func (this *builder) VisitSubselect(node *algebra.Subselect) (interface{}, error
 			}
 		}
 		// The original is only for a subsequent ORDER BY: there is none if the index provides the order of all of the terms,
-		// or if all of them are fixed
-		discardOriginal := !this.delayProjection || orderFixed || (this.order != nil && this.partialSortTermCount == 0)
+		// or if all of them are fixed. With vector rerank there is always one, and it needs the vector of the document.
+		discardOriginal := !this.delayProjection || orderFixed || (this.order != nil && this.partialSortTermCount == 0 &&
+			!this.hasBuilderFlag(BUILDER_HAS_VECTOR_RERANK))
 		this.addSubChildren(plan.NewInitialProject(projection, cost, cardinality, size, frCost, !this.subquery, bindings,
 			discardOriginal))
 

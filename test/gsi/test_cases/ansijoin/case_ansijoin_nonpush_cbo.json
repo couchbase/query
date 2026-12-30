@@ -1,0 +1,44 @@
+[
+    {
+        "testcase": "MB-76857, part 1: index on a field of the subservient side of an outer join, filtered only in the ON-clause of a later inner join",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT (SELECT META(e).id AS emp, META(d).id AS dept FROM orders AS e LEFT JOIN orders AS d ON d.`no` = e.dept AND d.test_id = \"nonpush\" JOIN orders AS l ON l.id = e.loc AND l.type = \"loc\" AND l.test_id = \"nonpush\" AND d.budget IS NULL WHERE e.type = \"emp\" AND e.test_id = \"nonpush\" ORDER BY emp) AS inner_join, (SELECT META(e).id AS emp, META(d).id AS dept FROM orders AS e LEFT JOIN orders AS d ON d.`no` = e.dept AND d.test_id = \"nonpush\" JOIN orders AS l ON l.id = e.loc AND l.type = \"loc\" AND l.test_id = \"nonpush\" AND d.budget IS NULL WHERE e.type = \"emp\" AND e.test_id = \"nonpush\" AND l.id = 1 ORDER BY emp) AS inner_join_where, (SELECT META(e).id AS emp, META(d).id AS dept FROM orders AS e LEFT JOIN orders AS d ON d.`no` = e.dept AND d.test_id = \"nonpush\" LEFT JOIN orders AS l ON l.id = e.loc AND l.type = \"loc\" AND l.test_id = \"nonpush\" AND d.budget IS NULL WHERE e.type = \"emp\" AND e.test_id = \"nonpush\" AND l.id = 1 ORDER BY emp) AS left_join_where, (SELECT META(e).id AS emp, META(d).id AS dept FROM orders AS e LEFT JOIN orders AS d ON d.`no` = e.dept AND d.test_id = \"nonpush\" JOIN orders AS l USE HASH(BUILD) ON l.id = e.loc AND l.type = \"loc\" AND l.test_id = \"nonpush\" AND d.budget IS NULL WHERE e.type = \"emp\" AND e.test_id = \"nonpush\" ORDER BY emp) AS use_hash, (SELECT META(e).id AS emp, META(d).id AS dept FROM orders AS e LEFT JOIN orders AS d ON d.`no` = e.dept AND d.test_id = \"nonpush\" JOIN orders AS l USE NL ON l.id = e.loc AND l.type = \"loc\" AND l.test_id = \"nonpush\" AND d.budget IS NULL WHERE e.type = \"emp\" AND e.test_id = \"nonpush\" ORDER BY emp) AS use_nl",
+        "results": [
+            {
+                "inner_join": [
+                    {
+                        "emp": "nonpush_e3",
+                        "dept": "nonpush_d3"
+                    }
+                ],
+                "inner_join_where": [
+                    {
+                        "emp": "nonpush_e3",
+                        "dept": "nonpush_d3"
+                    }
+                ],
+                "left_join_where": [
+                    {
+                        "emp": "nonpush_e3",
+                        "dept": "nonpush_d3"
+                    }
+                ],
+                "use_hash": [
+                    {
+                        "emp": "nonpush_e3",
+                        "dept": "nonpush_d3"
+                    }
+                ],
+                "use_nl": [
+                    {
+                        "emp": "nonpush_e3",
+                        "dept": "nonpush_d3"
+                    }
+                ]
+            }
+        ]
+    }
+]
