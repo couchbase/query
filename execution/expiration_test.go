@@ -25,7 +25,7 @@ func TestAdjustExpirationCopy(t *testing.T) {
 		"scope":     scope,
 	} {
 		before := options.String()
-		for i := 0; i < 2; i++ {
+		for i := range 2 {
 			now := uint32(time.Now().UTC().Unix())
 			adjusted := adjustExpiration(options, true)
 			exp, ok := getExpiration(adjusted)

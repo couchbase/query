@@ -10,6 +10,7 @@ package execution
 
 import (
 	"fmt"
+	"maps"
 
 	"github.com/couchbase/query/algebra"
 	"github.com/couchbase/query/errors"
@@ -83,9 +84,7 @@ func (this *builder) setAliasMap(keyspaceTerm *algebra.KeyspaceTerm) {
 func (this *builder) setAlias(alias, path string) {
 	if prev, ok := this.aliasMap[alias]; ok && prev != path {
 		aliasMap := make(map[string]string, len(this.aliasMap))
-		for k, v := range this.aliasMap {
-			aliasMap[k] = v
-		}
+		maps.Copy(aliasMap, this.aliasMap)
 		this.aliasMap = aliasMap
 	}
 	this.aliasMap[alias] = path

@@ -48,7 +48,7 @@ func TestSearchPreparedConcurrent(t *testing.T) {
 			go func(name, word string) {
 				defer wg.Done()
 				bad := 0
-				for i := 0; i < 100; i++ {
+				for range 100 {
 					r := runStmt(qc, fmt.Sprintf(`EXECUTE %s USING {"q": "txt:%s"}`, name, word))
 					if r.Err != nil {
 						t.Errorf("%s %s: %v", name, word, r.Err)
@@ -152,7 +152,7 @@ func TestSearchSharedPlans(t *testing.T) {
 			go func(stmt string, word any) {
 				defer wg.Done()
 				bad := 0
-				for i := 0; i < 100; i++ {
+				for range 100 {
 					r := runStmt(qc, stmt)
 					ok := r.Err == nil && len(r.Results) == test.rows
 					for _, v := range r.Results {

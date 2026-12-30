@@ -36,7 +36,7 @@ func TestRedactConcurrent(t *testing.T) {
 	const streams = 8
 	errs := make([]string, streams)
 	var wg sync.WaitGroup
-	for s := 0; s < streams; s++ {
+	for s := range streams {
 		wg.Add(1)
 		go func(s int) {
 			defer wg.Done()
@@ -46,7 +46,7 @@ func TestRedactConcurrent(t *testing.T) {
 				}
 			}()
 			n := s % len(items)
-			for i := 0; i < 2000; i++ {
+			for range 2000 {
 				rv, err := expr.Evaluate(items[n], nil)
 				if err != nil {
 					errs[s] = err.Error()
