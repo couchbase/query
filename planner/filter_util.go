@@ -29,6 +29,14 @@ func CombineFilters(baseKeyspace *base.BaseKeyspace, includeOnclause bool) error
 		origExpr := fl.OrigExpr()
 
 		if fl.IsOnclause() {
+			// MB-76857: a non-pushable filter on an outer keyspace, from the ON-clause of
+			// a later inner join, is evaluated after the join, and is not part of the
+			// ON-clause of the outer keyspace either (which is used for index selection,
+			// while index spans are generated without such filters)
+			if baseKeyspace.IsOuter() && fl.NotPushable() {
+				continue
+			}
+
 			if onclause == nil {
 				onclause = fltrExpr
 			} else {
@@ -40,10 +48,6 @@ func CombineFilters(baseKeyspace *base.BaseKeyspace, includeOnclause bool) error
 			}
 
 			if !includeOnclause {
-				continue
-			}
-
-			if baseKeyspace.IsOuter() && fl.NotPushable() {
 				continue
 			}
 		} else {

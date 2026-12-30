@@ -85,10 +85,62 @@ func (this *sarg) VisitAny(pred *expression.Any) (any, error) {
 	}
 
 	// Array Index key can have only single binding
-	return anySargFor(satisfies, array.ValueMapping(), array.When(), this.index, this.isJoin,
+	sp, err = anySargFor(satisfies, array.ValueMapping(), array.When(), this.index, this.isJoin,
 		this.doSelec, this.baseKeyspace, this.keyspaceNames, array.Bindings()[0].Variable(),
 		selec, true, this.advisorValidate, all.IsDerivedFromFlatten(), this.isMissing,
 		this.isVector, this.vectorType, this.isInclude, this.keyPos, this.aliases, arrayId, this.context)
+	if err == nil && sp != nil && sp.Exact() && !pred.Bindings().SameElements(array.Bindings()) {
+		sp.SetExact(false)
+	}
+	return sp, err
+}
+
+// whether the index key (all) holds exactly the values of an ANY or ANY AND EVERY
+// predicate (pred) it is sargable for, including nested ANY predicates
+func exactArrayKey(pred expression.Expression, all *expression.All, aliases map[string]bool) bool {
+	array, ok := all.Array().(*expression.Array)
+	if !ok {
+		return true
+	}
+
+	var bindings expression.Bindings
+	switch p := pred.(type) {
+	case *expression.Any:
+		bindings = p.Bindings()
+	case *expression.AnyEvery:
+		bindings = p.Bindings()
+	default:
+		return true
+	}
+	if !bindings.SubsetOf(array.Bindings()) {
+		// the index key is not used for this predicate
+		return true
+	} else if !bindings.SameElements(array.Bindings()) {
+		return false
+	}
+
+	nested, ok := array.ValueMapping().(*expression.All)
+	if !ok {
+		return true
+	}
+	satisfies, err := getSatisfies(pred, all, array, aliases)
+	if err != nil {
+		return false
+	}
+	return exactNestedArrayKey(satisfies, nested, aliases)
+}
+
+func exactNestedArrayKey(expr expression.Expression, all *expression.All, aliases map[string]bool) bool {
+	switch expr.(type) {
+	case *expression.Any, *expression.AnyEvery:
+		return exactArrayKey(expr, all, aliases)
+	}
+	for _, child := range expr.Children() {
+		if child != nil && !exactNestedArrayKey(child, all, aliases) {
+			return false
+		}
+	}
+	return true
 }
 
 func anySargFor(pred, key, cond expression.Expression, index datastore.Index, isJoin, doSelec bool,
