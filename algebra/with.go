@@ -115,7 +115,31 @@ Representation as a N1QL string
 func (this *With) String() string {
 	s := "`" + this.alias + "`" + " AS ( "
 	s += this.expr.String()
+	// MB-76689: the recursive part, CYCLE and OPTIONS too, e.g. for the body of an inline
+	// function, which is saved as a string. The recursive part is in parentheses, as it can
+	// have its own WITH or set operation.
+	if rsubq, ok := this.rexpr.(*Subquery); ok {
+		if this.isUnion {
+			s += " UNION "
+		} else {
+			s += " UNION ALL "
+		}
+		s += "(" + rsubq.query.String() + ")"
+	}
 	s += " ) "
+	if this.cycle != nil {
+		s += "CYCLE "
+		for i, c := range this.cycle.cycle {
+			if i > 0 {
+				s += ", "
+			}
+			s += c.String()
+		}
+		s += " RESTRICT "
+	}
+	if this.config != nil {
+		s += "OPTIONS " + this.config.String() + " "
+	}
 
 	return s
 }
