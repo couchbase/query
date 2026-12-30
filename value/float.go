@@ -420,39 +420,11 @@ func (this floatValue) Add(n NumberValue) NumberValue {
 }
 
 func (this floatValue) IDiv(n NumberValue) Value {
-	switch n := n.(type) {
-	case intValue:
-		if n == 0 {
-			return NULL_VALUE
-		} else {
-			return intValue(this) / n
-		}
-	default:
-		f := n.Actual().(float64)
-		if f == 0.0 {
-			return NULL_VALUE
-		} else {
-			return intValue(int64(this) / int64(f))
-		}
-	}
+	return integerDivide(this, n)
 }
 
 func (this floatValue) IMod(n NumberValue) Value {
-	switch n := n.(type) {
-	case intValue:
-		if n == 0 {
-			return NULL_VALUE
-		} else {
-			return intValue(this) % n
-		}
-	default:
-		f := n.Actual().(float64)
-		if f == 0.0 {
-			return NULL_VALUE
-		} else {
-			return intValue(int64(this) % int64(f))
-		}
-	}
+	return integerModulo(this, n)
 }
 
 func (this floatValue) Mult(n NumberValue) NumberValue {
