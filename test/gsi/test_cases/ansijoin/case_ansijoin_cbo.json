@@ -1247,5 +1247,148 @@
                 "x": 2
             }
         ]
+    },
+    {
+        "testcase": "Alias of the joined keyspace, subquery in FROM",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "statements": "SELECT (SELECT s.i, p.purchaseId FROM (SELECT META(p).id AS i, p.customerId FROM purchase p WHERE p.purchaseId IN [\"purchase1016\", \"purchase1017\"]) AS s JOIN purchase p ON p.customerId = s.customerId ORDER BY s.i, p.purchaseId) = (SELECT s.i, p.purchaseId FROM (SELECT META(x).id AS i, x.customerId FROM purchase x WHERE x.purchaseId IN [\"purchase1016\", \"purchase1017\"]) AS s JOIN purchase p ON p.customerId = s.customerId ORDER BY s.i, p.purchaseId) AS same, ARRAY_LENGTH((SELECT s.i, p.purchaseId FROM (SELECT META(x).id AS i, x.customerId FROM purchase x WHERE x.purchaseId IN [\"purchase1016\", \"purchase1017\"]) AS s JOIN purchase p ON p.customerId = s.customerId ORDER BY s.i, p.purchaseId)) > 0 AS found",
+        "results": [
+            {
+                "found": true,
+                "same": true
+            }
+        ]
+    },
+    {
+        "testcase": "Alias of the joined keyspace, subquery in FROM, left join",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "statements": "SELECT (SELECT s.i, p.purchaseId FROM (SELECT META(p).id AS i, p.customerId FROM purchase p WHERE p.purchaseId IN [\"purchase1016\", \"purchase1017\"]) AS s LEFT JOIN purchase p ON p.customerId = s.customerId AND p.purchaseId > \"purchase2\" ORDER BY s.i, p.purchaseId) = (SELECT s.i, p.purchaseId FROM (SELECT META(x).id AS i, x.customerId FROM purchase x WHERE x.purchaseId IN [\"purchase1016\", \"purchase1017\"]) AS s LEFT JOIN purchase p ON p.customerId = s.customerId AND p.purchaseId > \"purchase2\" ORDER BY s.i, p.purchaseId) AS same, ARRAY_LENGTH((SELECT s.i, p.purchaseId FROM (SELECT META(x).id AS i, x.customerId FROM purchase x WHERE x.purchaseId IN [\"purchase1016\", \"purchase1017\"]) AS s LEFT JOIN purchase p ON p.customerId = s.customerId AND p.purchaseId > \"purchase2\" ORDER BY s.i, p.purchaseId)) > 0 AS found",
+        "results": [
+            {
+                "found": true,
+                "same": true
+            }
+        ]
+    },
+    {
+        "testcase": "Alias of the joined keyspace, subquery in FROM, hash join",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "statements": "SELECT (SELECT s.i, p.purchaseId FROM (SELECT META(p).id AS i, p.customerId FROM purchase p WHERE p.purchaseId IN [\"purchase1016\", \"purchase1017\"]) AS s JOIN purchase p USE HASH(BUILD) ON p.customerId = s.customerId ORDER BY s.i, p.purchaseId) = (SELECT s.i, p.purchaseId FROM (SELECT META(x).id AS i, x.customerId FROM purchase x WHERE x.purchaseId IN [\"purchase1016\", \"purchase1017\"]) AS s JOIN purchase p USE HASH(BUILD) ON p.customerId = s.customerId ORDER BY s.i, p.purchaseId) AS same, ARRAY_LENGTH((SELECT s.i, p.purchaseId FROM (SELECT META(x).id AS i, x.customerId FROM purchase x WHERE x.purchaseId IN [\"purchase1016\", \"purchase1017\"]) AS s JOIN purchase p USE HASH(BUILD) ON p.customerId = s.customerId ORDER BY s.i, p.purchaseId)) > 0 AS found",
+        "results": [
+            {
+                "found": true,
+                "same": true
+            }
+        ]
+    },
+    {
+        "testcase": "Alias of the joined keyspace, subquery in FROM, hash join with the other side",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "statements": "SELECT (SELECT s.i, p.purchaseId FROM (SELECT META(p).id AS i, p.customerId FROM purchase p WHERE p.purchaseId IN [\"purchase1016\", \"purchase1017\"]) AS s JOIN purchase p USE HASH(PROBE) ON p.customerId = s.customerId ORDER BY s.i, p.purchaseId) = (SELECT s.i, p.purchaseId FROM (SELECT META(x).id AS i, x.customerId FROM purchase x WHERE x.purchaseId IN [\"purchase1016\", \"purchase1017\"]) AS s JOIN purchase p USE HASH(PROBE) ON p.customerId = s.customerId ORDER BY s.i, p.purchaseId) AS same, ARRAY_LENGTH((SELECT s.i, p.purchaseId FROM (SELECT META(x).id AS i, x.customerId FROM purchase x WHERE x.purchaseId IN [\"purchase1016\", \"purchase1017\"]) AS s JOIN purchase p USE HASH(PROBE) ON p.customerId = s.customerId ORDER BY s.i, p.purchaseId)) > 0 AS found",
+        "results": [
+            {
+                "found": true,
+                "same": true
+            }
+        ]
+    },
+    {
+        "testcase": "Alias of the joined keyspace, subquery in FROM, nested-loop join",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "statements": "SELECT (SELECT s.i, p.purchaseId FROM (SELECT META(p).id AS i, p.customerId FROM purchase p WHERE p.purchaseId IN [\"purchase1016\", \"purchase1017\"]) AS s JOIN purchase p USE NL ON p.customerId = s.customerId ORDER BY s.i, p.purchaseId) = (SELECT s.i, p.purchaseId FROM (SELECT META(x).id AS i, x.customerId FROM purchase x WHERE x.purchaseId IN [\"purchase1016\", \"purchase1017\"]) AS s JOIN purchase p USE NL ON p.customerId = s.customerId ORDER BY s.i, p.purchaseId) AS same, ARRAY_LENGTH((SELECT s.i, p.purchaseId FROM (SELECT META(x).id AS i, x.customerId FROM purchase x WHERE x.purchaseId IN [\"purchase1016\", \"purchase1017\"]) AS s JOIN purchase p USE NL ON p.customerId = s.customerId ORDER BY s.i, p.purchaseId)) > 0 AS found",
+        "results": [
+            {
+                "found": true,
+                "same": true
+            }
+        ]
+    },
+    {
+        "testcase": "Alias of the joined keyspace, subquery in FROM with GROUP BY",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "statements": "SELECT (SELECT s.i, p.purchaseId FROM (SELECT p.customerId, COUNT(1) AS i FROM purchase p WHERE p.purchaseId IN [\"purchase1016\", \"purchase1017\"] GROUP BY p.customerId) AS s JOIN purchase p ON p.customerId = s.customerId ORDER BY s.i, p.purchaseId) = (SELECT s.i, p.purchaseId FROM (SELECT x.customerId, COUNT(1) AS i FROM purchase x WHERE x.purchaseId IN [\"purchase1016\", \"purchase1017\"] GROUP BY x.customerId) AS s JOIN purchase p ON p.customerId = s.customerId ORDER BY s.i, p.purchaseId) AS same, ARRAY_LENGTH((SELECT s.i, p.purchaseId FROM (SELECT x.customerId, COUNT(1) AS i FROM purchase x WHERE x.purchaseId IN [\"purchase1016\", \"purchase1017\"] GROUP BY x.customerId) AS s JOIN purchase p ON p.customerId = s.customerId ORDER BY s.i, p.purchaseId)) > 0 AS found",
+        "results": [
+            {
+                "found": true,
+                "same": true
+            }
+        ]
+    },
+    {
+        "testcase": "Alias of the joined keyspace, subquery in FROM, joined",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "statements": "SELECT (SELECT s.i, p.purchaseId FROM customer c JOIN (SELECT META(p).id AS i, p.customerId FROM purchase p WHERE p.purchaseId IN [\"purchase1016\", \"purchase1017\"]) AS s ON s.customerId = c.customerId JOIN purchase p ON p.customerId = c.customerId ORDER BY s.i, p.purchaseId) = (SELECT s.i, p.purchaseId FROM customer c JOIN (SELECT META(x).id AS i, x.customerId FROM purchase x WHERE x.purchaseId IN [\"purchase1016\", \"purchase1017\"]) AS s ON s.customerId = c.customerId JOIN purchase p ON p.customerId = c.customerId ORDER BY s.i, p.purchaseId) AS same, ARRAY_LENGTH((SELECT s.i, p.purchaseId FROM customer c JOIN (SELECT META(x).id AS i, x.customerId FROM purchase x WHERE x.purchaseId IN [\"purchase1016\", \"purchase1017\"]) AS s ON s.customerId = c.customerId JOIN purchase p ON p.customerId = c.customerId ORDER BY s.i, p.purchaseId)) > 0 AS found",
+        "results": [
+            {
+                "found": true,
+                "same": true
+            }
+        ]
+    },
+    {
+        "testcase": "Alias of the joined keyspace, nested subquery in FROM",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "statements": "SELECT (SELECT s.i, p.purchaseId FROM (SELECT t.i, t.customerId FROM (SELECT META(p).id AS i, p.customerId FROM purchase p WHERE p.purchaseId IN [\"purchase1016\", \"purchase1017\"]) AS t) AS s JOIN purchase p ON p.customerId = s.customerId ORDER BY s.i, p.purchaseId) = (SELECT s.i, p.purchaseId FROM (SELECT t.i, t.customerId FROM (SELECT META(x).id AS i, x.customerId FROM purchase x WHERE x.purchaseId IN [\"purchase1016\", \"purchase1017\"]) AS t) AS s JOIN purchase p ON p.customerId = s.customerId ORDER BY s.i, p.purchaseId) AS same, ARRAY_LENGTH((SELECT s.i, p.purchaseId FROM (SELECT t.i, t.customerId FROM (SELECT META(x).id AS i, x.customerId FROM purchase x WHERE x.purchaseId IN [\"purchase1016\", \"purchase1017\"]) AS t) AS s JOIN purchase p ON p.customerId = s.customerId ORDER BY s.i, p.purchaseId)) > 0 AS found",
+        "results": [
+            {
+                "found": true,
+                "same": true
+            }
+        ]
+    },
+    {
+        "testcase": "Alias of the joined keyspace, ON KEYS subquery correlated with another keyspace",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "statements": "SELECT (SELECT c.customerId, p.purchaseId FROM customer c JOIN customer d ON KEYS (SELECT RAW p.customerId || \"_\" || p.test_id FROM purchase p WHERE p.customerId = c.customerId) JOIN purchase p ON KEY p.customerId || \"_\" || p.test_id FOR d WHERE c.customerId IN (SELECT RAW y.customerId FROM purchase y WHERE y.purchaseId IN [\"purchase1016\", \"purchase1017\"]) ORDER BY c.customerId, p.purchaseId) = (SELECT c.customerId, p.purchaseId FROM customer c JOIN customer d ON KEYS (SELECT RAW x.customerId || \"_\" || x.test_id FROM purchase x WHERE x.customerId = c.customerId) JOIN purchase p ON KEY p.customerId || \"_\" || p.test_id FOR d WHERE c.customerId IN (SELECT RAW y.customerId FROM purchase y WHERE y.purchaseId IN [\"purchase1016\", \"purchase1017\"]) ORDER BY c.customerId, p.purchaseId) AS same, ARRAY_LENGTH((SELECT c.customerId, p.purchaseId FROM customer c JOIN customer d ON KEYS (SELECT RAW x.customerId || \"_\" || x.test_id FROM purchase x WHERE x.customerId = c.customerId) JOIN purchase p ON KEY p.customerId || \"_\" || p.test_id FOR d WHERE c.customerId IN (SELECT RAW y.customerId FROM purchase y WHERE y.purchaseId IN [\"purchase1016\", \"purchase1017\"]) ORDER BY c.customerId, p.purchaseId)) > 0 AS found",
+        "results": [
+            {
+                "found": true,
+                "same": true
+            }
+        ]
+    },
+    {
+        "testcase": "Alias of the joined keyspace, USE KEYS subquery correlated with the outer query",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "statements": "SELECT (SELECT k AS k, (SELECT c.customerId, p.purchaseId FROM customer c USE KEYS (SELECT RAW p.customerId || \"_\" || p.test_id FROM purchase p WHERE p.purchaseId = k) JOIN purchase p ON p.customerId = c.customerId ORDER BY c.customerId, p.purchaseId) AS r FROM [\"purchase1016\", \"purchase1017\"] AS k ORDER BY k) = (SELECT k AS k, (SELECT c.customerId, p.purchaseId FROM customer c USE KEYS (SELECT RAW x.customerId || \"_\" || x.test_id FROM purchase x WHERE x.purchaseId = k) JOIN purchase p ON p.customerId = c.customerId ORDER BY c.customerId, p.purchaseId) AS r FROM [\"purchase1016\", \"purchase1017\"] AS k ORDER BY k) AS same, EVERY v IN (SELECT k AS k, (SELECT c.customerId, p.purchaseId FROM customer c USE KEYS (SELECT RAW x.customerId || \"_\" || x.test_id FROM purchase x WHERE x.purchaseId = k) JOIN purchase p ON p.customerId = c.customerId ORDER BY c.customerId, p.purchaseId) AS r FROM [\"purchase1016\", \"purchase1017\"] AS k ORDER BY k) SATISFIES ARRAY_LENGTH(v.r) > 0 END AS found",
+        "results": [
+            {
+                "found": true,
+                "same": true
+            }
+        ]
+    },
+    {
+        "testcase": "Alias of the joined keyspace, subquery in the ON clause correlated with another keyspace",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "statements": "SELECT (SELECT c.customerId, p.purchaseId FROM customer c JOIN customer d ON d.customerId = c.customerId AND \"purchase1016\" IN (SELECT RAW p.purchaseId FROM purchase p WHERE p.customerId = c.customerId) JOIN purchase p ON p.customerId = d.customerId WHERE c.lastName IS NOT MISSING ORDER BY c.customerId, p.purchaseId) = (SELECT c.customerId, p.purchaseId FROM customer c JOIN customer d ON d.customerId = c.customerId AND \"purchase1016\" IN (SELECT RAW x.purchaseId FROM purchase x WHERE x.customerId = c.customerId) JOIN purchase p ON p.customerId = d.customerId WHERE c.lastName IS NOT MISSING ORDER BY c.customerId, p.purchaseId) AS same, ARRAY_LENGTH((SELECT c.customerId, p.purchaseId FROM customer c JOIN customer d ON d.customerId = c.customerId AND \"purchase1016\" IN (SELECT RAW x.purchaseId FROM purchase x WHERE x.customerId = c.customerId) JOIN purchase p ON p.customerId = d.customerId WHERE c.lastName IS NOT MISSING ORDER BY c.customerId, p.purchaseId)) > 0 AS found",
+        "results": [
+            {
+                "found": true,
+                "same": true
+            }
+        ]
     }
 ]

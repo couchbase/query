@@ -462,7 +462,14 @@ func (this *builder) DoCoveringTransformation(ops []plan.Operator, covers []plan
 
 func (this *builder) opsCoveringTransformation(ops []plan.Operator, covers []plan.CoveringOperator,
 	groupCoverer *expression.Coverer, aggPartialCoverer *PartialAggCoverer, aggFullCoverer *FullAggCoverer) error {
-	for _, op := range ops {
+	for i, op := range ops {
+		if i+1 < len(ops) {
+			if _, ok := ops[i+1].(*plan.Alias); ok {
+				// plan of a subquery in FROM: it only uses its own covers, see CoverSubSelect(). It can have a keyspace with
+				// the same alias as one of this query
+				continue
+			}
+		}
 		err := this.opCoveringTransformation(op, covers, groupCoverer, aggPartialCoverer, aggFullCoverer)
 		if err != nil {
 			return err
