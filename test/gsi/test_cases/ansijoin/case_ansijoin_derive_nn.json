@@ -1,0 +1,117 @@
+[
+    {
+        "testcase": "MB-76798, part 1: no IS NOT NULL derived from an OR join filter with an IS NOT MISSING arm, with CBO (join enumeration, and the keyspace of the arm first)",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT (SELECT RAW META(r).id FROM orders AS l JOIN orders AS r ON r.k = l.k OR r.k IS NOT MISSING WHERE l.type = \"l\" AND l.test_id = \"derive_nn\" ORDER BY META(r).id) AS enum_ansi_join, (SELECT RAW META(r).id FROM orders AS l LEFT JOIN orders AS r ON r.k = l.k OR r.k IS NOT MISSING WHERE l.type = \"l\" AND l.test_id = \"derive_nn\" ORDER BY META(r).id) AS enum_left_join, (SELECT /*+ ORDERED */ RAW META(r).id FROM orders AS r JOIN orders AS l ON (r.k = l.k OR r.k IS NOT MISSING) AND l.type = \"l\" AND l.test_id = \"derive_nn\" ORDER BY META(r).id) AS ansi_join, (SELECT /*+ ORDERED */ RAW META(r).id FROM orders AS r, orders AS l WHERE (r.k = l.k OR r.k IS NOT MISSING) AND l.type = \"l\" AND l.test_id = \"derive_nn\" ORDER BY META(r).id) AS comma_join, (SELECT /*+ ORDERED */ RAW META(r).id FROM orders AS r JOIN orders AS l ON (r.k = l.k OR (r.k IS NOT MISSING AND l.b = 3)) AND l.type = \"l\" AND l.test_id = \"derive_nn\" ORDER BY META(r).id) AS and_arm, (SELECT /*+ ORDERED */ RAW META(r).id FROM orders AS r JOIN orders AS l ON (r.k < l.k OR (r.k IS NOT MISSING AND l.b = 3)) AND l.type = \"l\" AND l.test_id = \"derive_nn\" ORDER BY META(r).id) AS lt_arm, (SELECT /*+ ORDERED */ RAW META(r).id FROM orders AS r JOIN orders AS l ON (r.k IN [l.k] OR (r.k IS NOT MISSING AND l.b = 3)) AND l.type = \"l\" AND l.test_id = \"derive_nn\" ORDER BY META(r).id) AS in_arm, (SELECT /*+ ORDERED */ RAW META(r).id FROM orders AS r JOIN orders AS l USE HASH(BUILD) ON (r.k = l.k OR r.k IS NOT MISSING) AND l.type = \"l\" AND l.test_id = \"derive_nn\" ORDER BY META(r).id) AS use_hash, (SELECT /*+ ORDERED */ RAW META(r).id FROM orders AS r JOIN orders AS l ON (r.k = l.k OR r.k IS NOT NULL) AND l.type = \"l\" AND l.test_id = \"derive_nn\" ORDER BY META(r).id) AS not_null_arm",
+        "results": [
+            {
+                "enum_ansi_join": [
+                    "dn_l1",
+                    "dn_r1",
+                    "dn_r2",
+                    "dn_rn"
+                ],
+                "enum_left_join": [
+                    "dn_l1",
+                    "dn_r1",
+                    "dn_r2",
+                    "dn_rn"
+                ],
+                "ansi_join": [
+                    "dn_l1",
+                    "dn_r1",
+                    "dn_r2",
+                    "dn_rn"
+                ],
+                "comma_join": [
+                    "dn_l1",
+                    "dn_r1",
+                    "dn_r2",
+                    "dn_rn"
+                ],
+                "and_arm": [
+                    "dn_l1",
+                    "dn_r1",
+                    "dn_r2",
+                    "dn_rn"
+                ],
+                "lt_arm": [
+                    "dn_l1",
+                    "dn_r1",
+                    "dn_r2",
+                    "dn_rn"
+                ],
+                "in_arm": [
+                    "dn_l1",
+                    "dn_r1",
+                    "dn_r2",
+                    "dn_rn"
+                ],
+                "use_hash": [
+                    "dn_l1",
+                    "dn_r1",
+                    "dn_r2",
+                    "dn_rn"
+                ],
+                "not_null_arm": [
+                    "dn_l1",
+                    "dn_r1",
+                    "dn_r2"
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76798, part 2: without CBO",
+        "ordered": true,
+        "statements": "SELECT (SELECT RAW META(r).id FROM orders AS r JOIN orders AS l ON (r.k = l.k OR r.k IS NOT MISSING) AND l.type = \"l\" AND l.test_id = \"derive_nn\" ORDER BY META(r).id) AS ansi_join, (SELECT RAW META(r).id FROM orders AS r, orders AS l WHERE (r.k = l.k OR r.k IS NOT MISSING) AND l.type = \"l\" AND l.test_id = \"derive_nn\" ORDER BY META(r).id) AS comma_join, (SELECT RAW META(r).id FROM orders AS r JOIN orders AS l ON (r.k = l.k OR (r.k IS NOT MISSING AND l.b = 3)) AND l.type = \"l\" AND l.test_id = \"derive_nn\" ORDER BY META(r).id) AS and_arm, (SELECT RAW META(r).id FROM orders AS r JOIN orders AS l ON (r.k < l.k OR (r.k IS NOT MISSING AND l.b = 3)) AND l.type = \"l\" AND l.test_id = \"derive_nn\" ORDER BY META(r).id) AS lt_arm, (SELECT RAW META(r).id FROM orders AS r JOIN orders AS l ON (r.k IN [l.k] OR (r.k IS NOT MISSING AND l.b = 3)) AND l.type = \"l\" AND l.test_id = \"derive_nn\" ORDER BY META(r).id) AS in_arm, (SELECT RAW META(r).id FROM orders AS r JOIN orders AS l USE HASH(BUILD) ON (r.k = l.k OR r.k IS NOT MISSING) AND l.type = \"l\" AND l.test_id = \"derive_nn\" ORDER BY META(r).id) AS use_hash, (SELECT RAW META(r).id FROM orders AS r JOIN orders AS l ON (r.k = l.k OR r.k IS NOT NULL) AND l.type = \"l\" AND l.test_id = \"derive_nn\" ORDER BY META(r).id) AS not_null_arm",
+        "results": [
+            {
+                "ansi_join": [
+                    "dn_l1",
+                    "dn_r1",
+                    "dn_r2",
+                    "dn_rn"
+                ],
+                "comma_join": [
+                    "dn_l1",
+                    "dn_r1",
+                    "dn_r2",
+                    "dn_rn"
+                ],
+                "and_arm": [
+                    "dn_l1",
+                    "dn_r1",
+                    "dn_r2",
+                    "dn_rn"
+                ],
+                "lt_arm": [
+                    "dn_l1",
+                    "dn_r1",
+                    "dn_r2",
+                    "dn_rn"
+                ],
+                "in_arm": [
+                    "dn_l1",
+                    "dn_r1",
+                    "dn_r2",
+                    "dn_rn"
+                ],
+                "use_hash": [
+                    "dn_l1",
+                    "dn_r1",
+                    "dn_r2",
+                    "dn_rn"
+                ],
+                "not_null_arm": [
+                    "dn_l1",
+                    "dn_r1",
+                    "dn_r2"
+                ]
+            }
+        ]
+    }
+]

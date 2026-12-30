@@ -188,6 +188,77 @@ func TestAnsiJoin(t *testing.T) {
 	runStmt(qc, "DROP INDEX orders.ord_np_ix1")
 	runStmt(qc, "DROP INDEX orders.ord_np_ix2")
 
+	// MB-76798: IS NOT NULL derived for an index key from an OR join filter, for a keyspace scanned on
+	// its own: first, or with join enumeration (the index on k is not partial, only the documents of
+	// this test have k)
+	runStmt(qc, "CREATE INDEX ord_dn_ix1 ON orders(k)")
+	runStmt(qc, "CREATE INDEX ord_dn_ix2 ON orders(type) WHERE test_id = \"derive_nn\"")
+	// to scan the first keyspace when IS NOT NULL is not derived
+	runStmt(qc, "CREATE PRIMARY INDEX ord_dn_pix ON orders")
+	runStmt(qc, "INSERT INTO orders (KEY, VALUE) "+
+		"VALUES (\"dn_l1\", {\"test_id\": \"derive_nn\", \"type\": \"l\", \"k\": 1, \"b\": 3}), "+
+		"VALUES (\"dn_r1\", {\"test_id\": \"derive_nn\", \"type\": \"r\", \"k\": 1}), "+
+		"VALUES (\"dn_r2\", {\"test_id\": \"derive_nn\", \"type\": \"r\", \"k\": 2}), "+
+		"VALUES (\"dn_rn\", {\"test_id\": \"derive_nn\", \"type\": \"r\", \"k\": null}), "+
+		"VALUES (\"dn_rm\", {\"test_id\": \"derive_nn\", \"type\": \"r\"})")
+	runStmt(qc, "UPDATE STATISTICS FOR orders(test_id, type, k, b)")
+
+	runMatch("case_ansijoin_derive_nn.json", false, true, qc, t)
+
+	runStmt(qc, "DELETE FROM orders WHERE test_id = \"derive_nn\"")
+	runStmt(qc, "DROP INDEX orders.ord_dn_ix1")
+	runStmt(qc, "DROP INDEX orders.ord_dn_ix2")
+	runStmt(qc, "DROP INDEX orders.ord_dn_pix")
+
+	// MB-76912: x NOT IN [] in the ON-clause, which join enumeration builds from the filters of the
+	// keyspaces (the right-hand side has no other filter, its documents are selected after the join);
+	// and, without CBO, in the WHERE clause with index scans
+	runStmt(qc, "CREATE PRIMARY INDEX ord_ne_pix ON orders")
+	runStmt(qc, "CREATE INDEX ord_ne_ix1 ON orders(b, k) WHERE test_id = \"notin_empty_s\"")
+	runStmt(qc, "CREATE INDEX ord_ne_ix2 ON orders(DISTINCT ARRAY v.x FOR v IN a END) WHERE test_id = \"notin_empty_s\"")
+	runStmt(qc, "CREATE INDEX ord_ne_ix3 ON orders(b) WHERE test_id = \"notin_empty_s\" AND k NOT IN []")
+	runStmt(qc, "INSERT INTO orders (KEY, VALUE) "+
+		"VALUES (\"ne_l3\", {\"test_id\": \"notin_empty\", \"type\": \"l\", \"b\": 3}), "+
+		"VALUES (\"ne_l4\", {\"test_id\": \"notin_empty\", \"type\": \"l\", \"b\": 4}), "+
+		"VALUES (\"ne_r1\", {\"test_id\": \"notin_empty\", \"type\": \"r\", \"k\": 1}), "+
+		"VALUES (\"ne_rn\", {\"test_id\": \"notin_empty\", \"type\": \"r\", \"k\": null}), "+
+		"VALUES (\"ne_rm\", {\"test_id\": \"notin_empty\", \"type\": \"r\"})")
+	runStmt(qc, "INSERT INTO orders (KEY, VALUE) "+
+		"VALUES (\"ne_s1\", {\"test_id\": \"notin_empty_s\", \"b\": 3, \"k\": 1}), "+
+		"VALUES (\"ne_sn\", {\"test_id\": \"notin_empty_s\", \"b\": 3, \"k\": null}), "+
+		"VALUES (\"ne_sm\", {\"test_id\": \"notin_empty_s\", \"b\": 3}), "+
+		"VALUES (\"ne_s4\", {\"test_id\": \"notin_empty_s\", \"b\": 4}), "+
+		"VALUES (\"ne_a1\", {\"test_id\": \"notin_empty_s\", \"a\": [{\"x\": 1, \"y\": 1}]}), "+
+		"VALUES (\"ne_an\", {\"test_id\": \"notin_empty_s\", \"a\": [{\"x\": 1, \"y\": null}]}), "+
+		"VALUES (\"ne_am\", {\"test_id\": \"notin_empty_s\", \"a\": [{\"x\": 1}]}), "+
+		"VALUES (\"ne_a2\", {\"test_id\": \"notin_empty_s\", \"a\": [{\"x\": 2}]})")
+	runStmt(qc, "UPDATE STATISTICS FOR orders(test_id, k, b)")
+
+	runMatch("case_ansijoin_notin_empty.json", false, true, qc, t)
+
+	runStmt(qc, "DELETE FROM orders WHERE test_id IN [\"notin_empty\", \"notin_empty_s\"]")
+	runStmt(qc, "DROP INDEX orders.ord_ne_pix")
+	runStmt(qc, "DROP INDEX orders.ord_ne_ix1")
+	runStmt(qc, "DROP INDEX orders.ord_ne_ix2")
+	runStmt(qc, "DROP INDEX orders.ord_ne_ix3")
+
+	// MB-76826: an ON-clause $confirm OR a join condition, with the value of $confirm sent with
+	// the query: the filter left after the parameter is put in is still part of the ON-clause
+	runStmt(qc, "CREATE PRIMARY INDEX ord_op_pix ON orders")
+	runStmt(qc, "CREATE INDEX ord_op_ix1 ON orders(dept) WHERE test_id = \"onclause_param\"")
+	runStmt(qc, "CREATE INDEX ord_op_ix2 ON orders(`no`) WHERE test_id = \"onclause_param\"")
+	runStmt(qc, "INSERT INTO orders (KEY, VALUE) "+
+		"VALUES (\"op_e1\", {\"test_id\": \"onclause_param\", \"dept\": 1}), "+
+		"VALUES (\"op_e2\", {\"test_id\": \"onclause_param\", \"dept\": 2}), "+
+		"VALUES (\"op_d1\", {\"test_id\": \"onclause_param\", \"no\": 1})")
+
+	runMatch("case_ansijoin_onclause_param.json", false, true, qc, t)
+
+	runStmt(qc, "DELETE FROM orders WHERE test_id = \"onclause_param\"")
+	runStmt(qc, "DROP INDEX orders.ord_op_pix")
+	runStmt(qc, "DROP INDEX orders.ord_op_ix1")
+	runStmt(qc, "DROP INDEX orders.ord_op_ix2")
+
 	// DELETE optimizer statistics
 	runStmt(qc, "UPDATE STATISTICS FOR purchase DELETE ALL")
 	runStmt(qc, "UPDATE STATISTICS FOR customer DELETE ALL")
