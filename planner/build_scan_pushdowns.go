@@ -9,6 +9,8 @@
 package planner
 
 import (
+	"sort"
+
 	"github.com/couchbase/query/algebra"
 	"github.com/couchbase/query/datastore"
 	"github.com/couchbase/query/expression"
@@ -486,11 +488,50 @@ func (this *builder) exactCovered(entry *indexEntry, pred expression.Expression,
 			continue
 		}
 		if !base.SubsetOf(entry.cond, term) &&
-			(entry.origCond == nil || !base.SubsetOf(entry.origCond, term)) {
+			(entry.origCond == nil || !base.SubsetOf(entry.origCond, term)) &&
+			!trueForCondValues(term, fc) {
 			return false
 		}
 	}
 	return true
+}
+
+// whether a predicate term is a constant TRUE once the expressions of the index condition are
+// replaced with their known values, e.g. size + 1 = 8 for an index WHERE size = 7
+func trueForCondValues(term expression.Expression, fc map[expression.Expression]value.Value) bool {
+	// ReplaceExpr() modifies the expression in place, and Copy() does not copy a subquery
+	subqs, err := expression.ListSubqueries(expression.Expressions{term}, false)
+	if err != nil || len(subqs) > 0 {
+		return false
+	}
+	term = term.Copy()
+
+	// replace larger expressions first, an expression of the index condition may be part of
+	// another one, e.g. WHERE type = "o" AND type || cat = "oA"
+	covers := make([]expression.Expression, 0, len(fc))
+	for c, _ := range fc {
+		covers = append(covers, c)
+	}
+	sort.Slice(covers, func(i, j int) bool {
+		si, sj := covers[i].String(), covers[j].String()
+		if len(si) != len(sj) {
+			return len(si) > len(sj)
+		}
+		return si < sj
+	})
+	for _, c := range covers {
+		term, _, err = expression.ReplaceExpr(term, c, expression.NewConstant(fc[c]))
+		if err != nil {
+			return false
+		}
+	}
+	// Value() may be available with a non-constant operand, e.g. NULL for NULL + c1, although
+	// the result is MISSING if c1 is MISSING; make sure the entire term is constant
+	if term.StaticNoVariable() == nil {
+		return false
+	}
+	v := term.Value()
+	return v != nil && v.Truth()
 }
 
 func (this *builder) canPushDownCount(entry *indexEntry, op expression.Expression,
