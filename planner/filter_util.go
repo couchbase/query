@@ -188,7 +188,7 @@ func (this *builder) deriveNotNullFilter(keyspace datastore.Keyspace, baseKeyspa
 			pred = not.Operand()
 		}
 
-		getTerms(pred, terms, false)
+		getTerms(pred, terms, _TERMS_FILTER)
 
 		for val, _ := range terms {
 			if _, ok := keyMap[val]; ok {
@@ -218,7 +218,7 @@ func (this *builder) deriveNotNullFilter(keyspace datastore.Keyspace, baseKeyspa
 			pred = not.Operand()
 		}
 
-		getTerms(pred, terms, true)
+		getTerms(pred, terms, _TERMS_JOIN)
 
 		for val, term := range terms {
 			// check whether the expression references current keyspace
@@ -325,18 +325,29 @@ func addTerm(terms map[string]expression.Expression, preds ...expression.Express
 	}
 }
 
-func getTerms(pred expression.Expression, terms map[string]expression.Expression, join bool) {
+// What getTerms() gathers terms for
+const (
+	// a filter: any term the filter references (with IS NOT MISSING, IS NOT NULL, IS VALUED too)
+	_TERMS_FILTER = iota
+	// a join filter: terms of the comparisons, from which IS NOT NULL is derived
+	_TERMS_JOIN
+	// an arm of an OR in a join filter: also the operand of IS NOT NULL and IS VALUED, but not
+	// of IS NOT MISSING, since NULL IS NOT MISSING is TRUE (MB-76798)
+	_TERMS_JOIN_OR
+)
+
+func getTerms(pred expression.Expression, terms map[string]expression.Expression, mode int) {
 	switch pred := pred.(type) {
 	case *expression.IsNotMissing:
-		if !join {
+		if mode == _TERMS_FILTER {
 			addTerm(terms, pred.Operand())
 		}
 	case *expression.IsNotNull:
-		if !join {
+		if mode != _TERMS_JOIN {
 			addTerm(terms, pred.Operand())
 		}
 	case *expression.IsValued:
-		if !join {
+		if mode != _TERMS_JOIN {
 			addTerm(terms, pred.Operand())
 		}
 	case *expression.Eq:
@@ -354,10 +365,10 @@ func getTerms(pred expression.Expression, terms map[string]expression.Expression
 	case *expression.And:
 		// for And under Or
 		for _, child := range pred.Operands() {
-			getTerms(child, terms, join)
+			getTerms(child, terms, mode)
 		}
 	case *expression.Or:
-		orTerms := getOrclauseTerms(pred)
+		orTerms := getOrclauseTerms(pred, mode)
 		for str, term := range orTerms {
 			if _, ok := terms[str]; !ok {
 				terms[str] = term
@@ -366,7 +377,13 @@ func getTerms(pred expression.Expression, terms map[string]expression.Expression
 	}
 }
 
-func getOrclauseTerms(or *expression.Or) map[string]expression.Expression {
+func getOrclauseTerms(or *expression.Or, mode int) map[string]expression.Expression {
+	// an arm of an OR in a join filter may not be a join filter itself, it can have
+	// IS NOT NULL or IS VALUED (but not IS NOT MISSING) for a term of the other arms
+	if mode != _TERMS_FILTER {
+		mode = _TERMS_JOIN_OR
+	}
+
 	newOr, _ := expression.FlattenOrNoDedup(or)
 	allTerms := make(map[string]expression.Expression)
 	tempTerms := make(map[string]expression.Expression)
@@ -381,8 +398,7 @@ func getOrclauseTerms(or *expression.Or) map[string]expression.Expression {
 			terms = tempTerms
 		}
 
-		// use false even for join filters since an arm of or may not be join filterx
-		getTerms(child, terms, false)
+		getTerms(child, terms, mode)
 
 		if i > 0 {
 			// only keep common terms

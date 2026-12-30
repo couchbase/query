@@ -185,6 +185,28 @@ func TestAnsiJoin(t *testing.T) {
 	runStmt(qc, "DROP INDEX orders.ord_np_ix1")
 	runStmt(qc, "DROP INDEX orders.ord_np_ix2")
 
+	// MB-76798: IS NOT NULL derived for an index key from an OR join filter, for a keyspace scanned on
+	// its own: first, or with join enumeration (the index on k is not partial, only the documents of
+	// this test have k)
+	runStmt(qc, "CREATE INDEX ord_dn_ix1 ON orders(k)")
+	runStmt(qc, "CREATE INDEX ord_dn_ix2 ON orders(type) WHERE test_id = \"derive_nn\"")
+	// to scan the first keyspace when IS NOT NULL is not derived
+	runStmt(qc, "CREATE PRIMARY INDEX ord_dn_pix ON orders")
+	runStmt(qc, "INSERT INTO orders (KEY, VALUE) "+
+		"VALUES (\"dn_l1\", {\"test_id\": \"derive_nn\", \"type\": \"l\", \"k\": 1, \"b\": 3}), "+
+		"VALUES (\"dn_r1\", {\"test_id\": \"derive_nn\", \"type\": \"r\", \"k\": 1}), "+
+		"VALUES (\"dn_r2\", {\"test_id\": \"derive_nn\", \"type\": \"r\", \"k\": 2}), "+
+		"VALUES (\"dn_rn\", {\"test_id\": \"derive_nn\", \"type\": \"r\", \"k\": null}), "+
+		"VALUES (\"dn_rm\", {\"test_id\": \"derive_nn\", \"type\": \"r\"})")
+	runStmt(qc, "UPDATE STATISTICS FOR orders(test_id, type, k, b)")
+
+	runMatch("case_ansijoin_derive_nn.json", false, true, qc, t)
+
+	runStmt(qc, "DELETE FROM orders WHERE test_id = \"derive_nn\"")
+	runStmt(qc, "DROP INDEX orders.ord_dn_ix1")
+	runStmt(qc, "DROP INDEX orders.ord_dn_ix2")
+	runStmt(qc, "DROP INDEX orders.ord_dn_pix")
+
 	// DELETE optimizer statistics
 	runStmt(qc, "UPDATE STATISTICS FOR purchase DELETE ALL")
 	runStmt(qc, "UPDATE STATISTICS FOR customer DELETE ALL")
