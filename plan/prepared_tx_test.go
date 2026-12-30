@@ -16,7 +16,7 @@ import (
 // The plan for a transaction depends on the keyspaces of the statement that it has changed
 func TestGetTxPrepared(t *testing.T) {
 	keyspaces := make(map[string]bool, 6)
-	for i := 0; i < 6; i++ {
+	for i := range 6 {
 		keyspaces[fmt.Sprintf("default:b.s.c%d", i)] = false
 	}
 	newPrepared := func(typ string) *Prepared {
@@ -54,7 +54,7 @@ func TestGetTxPrepared(t *testing.T) {
 	// limited number of plans
 	for i := 1; i < 64; i++ {
 		var names []string
-		for j := 0; j < 6; j++ {
+		for j := range 6 {
 			if i&(1<<uint(j)) != 0 {
 				names = append(names, fmt.Sprintf("c%d", j))
 			}

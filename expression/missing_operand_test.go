@@ -18,13 +18,13 @@ import (
 // be MISSING.
 func TestMissingWithOperand(t *testing.T) {
 	m := NewIdentifier("m")
-	vals := []interface{}{1, "a", "day", "2020-01-01T00:00:00Z", nil, true, []interface{}{1, "a"}, map[string]interface{}{"a": 1}}
-	item := value.NewValue(map[string]interface{}{})
+	vals := []any{1, "a", "day", "2020-01-01T00:00:00Z", nil, true, []any{1, "a"}, map[string]any{"a": 1}}
+	item := value.NewValue(map[string]any{})
 	ctx := &IndexContext{}
 
 	check := func(name string, argc int, create func(args ...Expression) Expression) bool {
 		found := false
-		for pos := 0; pos < argc; pos++ {
+		for pos := range argc {
 			total := 1
 			for i := 1; i < argc; i++ {
 				total *= len(vals)

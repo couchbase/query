@@ -19,7 +19,7 @@ import (
 
 // The sort removes the covers of its rows, but not the ones of the outer row: they are used after an early order.
 func TestOrderKeepsOuterCovers(t *testing.T) {
-	outer := value.NewAnnotatedValue(map[string]interface{}{})
+	outer := value.NewAnnotatedValue(map[string]any{})
 	outer.SetCover("outer", value.NewValue(1))
 
 	terms := algebra.SortTerms{algebra.NewSortTerm(expression.NewIdentifier("x"), nil, nil)}
@@ -29,7 +29,7 @@ func TestOrderKeepsOuterCovers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("order: %v", err)
 		}
-		row := value.NewAnnotatedValue(value.NewScopeValue(map[string]interface{}{"x": 1}, parent))
+		row := value.NewAnnotatedValue(value.NewScopeValue(map[string]any{"x": 1}, parent))
 		if parent != nil {
 			row.InheritCovers(parent)
 		}

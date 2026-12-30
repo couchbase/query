@@ -247,7 +247,7 @@ func TestIndexCondValuesPlan(t *testing.T) {
 		}
 
 		// repeat, the plan must not depend on the iteration order of a map
-		for i := 0; i < 50; i++ {
+		for i := range 50 {
 			stmt, err := n1ql.ParseStatement2(c.stmt, "p0", "")
 			if err != nil {
 				t.Fatalf("%s: parse: %v", c.stmt, err)

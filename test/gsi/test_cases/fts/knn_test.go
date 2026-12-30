@@ -65,11 +65,11 @@ func TestKnn(t *testing.T) {
 	qc := start_cs()
 	gsi.SetConsistencyParam(datastore.UNBOUNDED) // a search index doesn't support scan_plus
 	defer gsi.SetConsistencyParam(datastore.AT_PLUS)
-	params := map[string]interface{}{"txgroup": float64(1), "durability_level": "none", "txtimeout": "2m"}
+	params := map[string]any{"txgroup": float64(1), "durability_level": "none", "txtimeout": "2m"}
 	named := map[string]value.Value{
-		"v": value.NewValue([]interface{}{0.0, 0.0}),
-		"q": value.NewValue(map[string]interface{}{"query": map[string]interface{}{"match_none": map[string]interface{}{}},
-			"knn": []interface{}{map[string]interface{}{"field": "vec", "vector": []interface{}{0.0, 0.0}, "k": 1.0}}}),
+		"v": value.NewValue([]any{0.0, 0.0}),
+		"q": value.NewValue(map[string]any{"query": map[string]any{"match_none": map[string]any{}},
+			"knn": []any{map[string]any{"field": "vec", "vector": []any{0.0, 0.0}, "k": 1.0}}}),
 	}
 	run := func(q string) *gsi.RunResult {
 		return gsi.Run(qc, params, q, gsi.Namespace_CBS, named, nil, nil)

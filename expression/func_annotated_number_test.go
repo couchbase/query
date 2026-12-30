@@ -17,7 +17,7 @@ import (
 // Values of UNNEST are annotated: the result must be the same as for the plain number.
 func TestAnnotatedNumberOptions(t *testing.T) {
 	evaluate := func(f func(options Expression) Expression, name string, n value.Value) value.Value {
-		item := value.NewValue(map[string]interface{}{"n": n})
+		item := value.NewValue(map[string]any{"n": n})
 		options := NewObjectConstruct(map[Expression]Expression{
 			NewConstant("algorithm"): NewConstant("crc32"),
 			NewConstant(name):        NewIdentifier("n"),
@@ -35,7 +35,7 @@ func TestAnnotatedNumberOptions(t *testing.T) {
 		return NewHashbytes(NewConstant("abc"), options)
 	}
 
-	for _, n := range []interface{}{4, 4.0, "0x82f63b78"} {
+	for _, n := range []any{4, 4.0, "0x82f63b78"} {
 		v := value.NewValue(n)
 		for name, f := range map[string]func(Expression) Expression{"anchor": mask, "polynomial": hashbytes} {
 			expected := evaluate(f, name, v)

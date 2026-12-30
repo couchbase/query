@@ -719,7 +719,7 @@ func TestTransactionInsertDelete(t *testing.T) {
 		}
 	}
 	add(MOP_INSERT, 0)
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		add(MOP_DELETE, 777)
 		check(MOP_DELETE, true)
 	}

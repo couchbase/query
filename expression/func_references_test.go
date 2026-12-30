@@ -21,7 +21,7 @@ type parseContext struct {
 	expression.Context
 }
 
-func (this *parseContext) Parse(s string) (interface{}, error) {
+func (this *parseContext) Parse(s string) (any, error) {
 	return parser.Parse(s)
 }
 
@@ -66,7 +66,7 @@ func TestReferences(t *testing.T) {
 		{"h || \"\"", "(`h` || \"\")", "(`H` || \"\")", false},
 	}
 
-	item := value.NewAnnotatedValue(map[string]interface{}{"d": map[string]interface{}{"a": 1}, "k": "a", "i": 0, "j": 1,
+	item := value.NewAnnotatedValue(map[string]any{"d": map[string]any{"a": 1}, "k": "a", "i": 0, "j": 1,
 		"h": "d.a"})
 	context := &parseContext{expression.NewIndexContext()}
 	for _, test := range tests {
@@ -126,7 +126,7 @@ func TestExpandReferences(t *testing.T) {
 // Nothing is excluded if a value in a path is MISSING. It is an error in a string that is only known at run time: the value may
 // not have been fetched.
 func TestReferencesMissingValue(t *testing.T) {
-	item := value.NewAnnotatedValue(map[string]interface{}{"d": map[string]interface{}{"a": 1}, "h": "d.[k]"})
+	item := value.NewAnnotatedValue(map[string]any{"d": map[string]any{"a": 1}, "h": "d.[k]"})
 	context := &parseContext{expression.NewIndexContext()}
 	for _, test := range []struct {
 		expr string

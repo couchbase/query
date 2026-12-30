@@ -90,7 +90,7 @@ func (this *Coverer) VisitPositionalParameter(expr PositionalParameter) (any, er
 
 // Subquery
 
-func (this *Coverer) VisitSubquery(expr Subquery) (interface{}, error) {
+func (this *Coverer) VisitSubquery(expr Subquery) (any, error) {
 	coverer := this.ForSubquery(expr.IsCorrelated(), expr.GetCorrelation())
 	if coverer == nil {
 		return expr, nil

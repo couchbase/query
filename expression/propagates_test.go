@@ -17,7 +17,7 @@ import (
 // Every built-in function with MISSING and NULL in each position: it must not have a value when it claims to propagate them, the
 // index spans and the constant folding depend on it.
 func TestFunctionsPropagate(t *testing.T) {
-	vals := []interface{}{1, "a", nil, true, []interface{}{1, "a"}, map[string]interface{}{"a": 1}}
+	vals := []any{1, "a", nil, true, []any{1, "a"}, map[string]any{"a": 1}}
 	ctx := &IndexContext{}
 	count := 0
 
@@ -28,7 +28,7 @@ func TestFunctionsPropagate(t *testing.T) {
 			}
 		}()
 		expr := f.Constructor()(args...)
-		item := map[string]interface{}{}
+		item := map[string]any{}
 		propagates := expr.PropagatesMissing()
 		if null {
 			item["m"] = nil
@@ -81,7 +81,7 @@ func TestFunctionsOfNullConstant(t *testing.T) {
 	null := NewConstant(nil)
 	for _, c := range []struct {
 		expr     Expression
-		expected interface{}
+		expected any
 	}{
 		{NewJSONEncode(null), "null"},
 		{NewBase64Encode(null), "bnVsbA=="},

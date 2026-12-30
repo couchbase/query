@@ -25,7 +25,7 @@ import (
 
 // The parts of a datastore that are used for sequences: a system collection in memory
 type testStore struct {
-	docs   map[string]map[string]interface{}
+	docs   map[string]map[string]any
 	writes int
 	sync.Mutex
 	uid      string // of the scope
@@ -104,7 +104,7 @@ func (this *testKeyspace) Fetch(keys []string, res map[string]value.AnnotatedVal
 func (this *testKeyspace) set(pairs value.Pairs) {
 	for _, pair := range pairs {
 		b, _ := pair.Value.MarshalJSON()
-		doc := map[string]interface{}{}
+		doc := map[string]any{}
 		json.Unmarshal(b, &doc)
 		this.store.docs[pair.Name] = doc
 	}
@@ -156,7 +156,7 @@ func (this *testKeyspace) SetSubDoc(key string, elems value.Pairs, context datas
 	}
 	doc, ok := this.store.docs[key]
 	if !ok {
-		doc = map[string]interface{}{}
+		doc = map[string]any{}
 		this.store.docs[key] = doc
 	}
 	this.store.writes++
@@ -187,8 +187,8 @@ type testCluster struct {
 }
 
 func newTestCluster(t *testing.T, n int) *testCluster {
-	rv := &testCluster{T: t, store: &testStore{docs: map[string]map[string]interface{}{}, uid: "00000008"}}
-	for i := 0; i < n; i++ {
+	rv := &testCluster{T: t, store: &testStore{docs: map[string]map[string]any{}, uid: "00000008"}}
+	for range n {
 		rv.nodes = append(rv.nodes, &testNode{cache: util.NewGenCache(_CACHE_LIMIT)})
 	}
 	datastore.SetDatastore(&testDatastore{store: rv.store})
@@ -232,7 +232,7 @@ func (this *testCluster) check(what, got, want string) {
 	}
 }
 
-func (this *testCluster) next(node int, want ...interface{}) {
+func (this *testCluster) next(node int, want ...any) {
 	this.Helper()
 	for i, w := range want {
 		this.on(node, func() {
@@ -242,7 +242,7 @@ func (this *testCluster) next(node int, want ...interface{}) {
 	}
 }
 
-func (this *testCluster) prev(node int, want interface{}) {
+func (this *testCluster) prev(node int, want any) {
 	this.Helper()
 	this.on(node, func() {
 		this.Helper()
@@ -254,15 +254,15 @@ func (this *testCluster) prev(node int, want interface{}) {
 	})
 }
 
-func with(options ...interface{}) value.Value {
-	m := map[string]interface{}{}
+func with(options ...any) value.Value {
+	m := map[string]any{}
 	for i := 0; i < len(options); i += 2 {
 		m[options[i].(string)] = options[i+1]
 	}
 	return value.NewValue(m)
 }
 
-func (this *testCluster) ddl(node int, f func(*algebra.Path, value.Value) errors.Error, ok bool, options ...interface{}) {
+func (this *testCluster) ddl(node int, f func(*algebra.Path, value.Value) errors.Error, ok bool, options ...any) {
 	this.Helper()
 	this.on(node, func() {
 		this.Helper()
@@ -344,7 +344,7 @@ func TestDropOtherNode(t *testing.T) {
 	}
 
 	// left by an earlier version
-	c.store.docs[getStorageKey(testPath)] = map[string]interface{}{"version": 0.0}
+	c.store.docs[getStorageKey(testPath)] = map[string]any{"version": 0.0}
 	c.on(0, func() {
 		if v, err := FetchSequence(testName, false); v != nil || err != nil {
 			t.Errorf("invalid sequence: %v %v", v, err)
@@ -367,7 +367,7 @@ func TestCreateAgain(t *testing.T) {
 		c.next(0, start)
 		c.prev(1, "none")
 		seen := map[string]bool{fmt.Sprint(start): true}
-		for i := 0; i < 30; i++ {
+		for i := range 30 {
 			c.on(i%2, func() {
 				v, err := NextSequenceValue(testName)
 				if s := result(v, err); err != nil || v < int64(start) || seen[s] {
@@ -399,7 +399,7 @@ func TestLimit(t *testing.T) {
 	tests := []struct {
 		cache, start, incr, limit, newLimit int
 		option                              string
-		want                                interface{} // after the limit is changed
+		want                                any // after the limit is changed
 	}{
 		{1, 1, 1, 3, 10, "max", 4},
 		{3, 1, 1, 3, 10, "max", 4},
@@ -417,7 +417,7 @@ func TestLimit(t *testing.T) {
 			c.next(0, v)
 			last = v
 		}
-		for i := 0; i < 5; i++ {
+		for range 5 {
 			writes := c.store.writes
 			c.next(0, "limit")
 			c.prev(0, last)
@@ -510,7 +510,7 @@ func TestCreateScopeAgain(t *testing.T) {
 	}
 	create(1)
 	c.next(1, 1, 2)
-	c.store.docs = map[string]map[string]interface{}{}
+	c.store.docs = map[string]map[string]any{}
 	c.store.uid = "00000009"
 	create(1000)
 	c.prev(1, "none")
@@ -612,11 +612,11 @@ func TestConcurrent(t *testing.T) {
 		var wg sync.WaitGroup
 		var mutex sync.Mutex
 		seen := map[int64]bool{}
-		for g := 0; g < 8; g++ {
+		for g := range 8 {
 			wg.Add(1)
 			go func(g int) {
 				defer wg.Done()
-				for i := 0; i < 200; i++ {
+				for i := range 200 {
 					if g == 0 && i%50 == 0 {
 						if err := AlterSequence(testPath, with("max", 100000+i)); err != nil {
 							t.Errorf("ALTER: %v", err)

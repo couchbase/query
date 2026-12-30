@@ -22,7 +22,7 @@ func TestAggregateAnnotatedNumbers(t *testing.T) {
 	for _, name := range []string{"median", "stddev", "stddev_pop", "stddev_samp", "variance", "var_pop", "var_samp",
 		"sum", "avg", "countn"} {
 		for _, flags := range []uint32{0, AGGREGATE_DISTINCT} {
-			for _, numbers := range [][]interface{}{{1}, {1, 2}, {5, 1, 2}, {4, 1.5, 3, 2, 9, 7}} {
+			for _, numbers := range [][]any{{1}, {1, 2}, {5, 1, 2}, {4, 1.5, 3, 2, 9, 7}} {
 				var results [2]value.Value
 				for i := range results {
 					a, _ := GetAggregate(name, flags&AGGREGATE_DISTINCT != 0, false, false)
@@ -38,7 +38,7 @@ func TestAggregateAnnotatedNumbers(t *testing.T) {
 							v = value.NewAnnotatedValue(v)
 						}
 						if err == nil {
-							item := value.NewAnnotatedValue(map[string]interface{}{"n": v})
+							item := value.NewAnnotatedValue(map[string]any{"n": v})
 							part, err = agg.CumulateInitial(item, part, nil)
 							if err == nil {
 								part.Track() // as the group operator does

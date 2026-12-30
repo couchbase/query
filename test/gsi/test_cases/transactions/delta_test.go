@@ -10,6 +10,7 @@ package ttl
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"sort"
 	"strings"
@@ -28,18 +29,16 @@ const _CHILD = "orders._default.transactions"
 type txTest struct {
 	*testing.T
 	qc     *gsi.MockServer
-	params map[string]interface{}
+	params map[string]any
 }
 
 func newTxTest(t *testing.T, qc *gsi.MockServer) *txTest {
-	return &txTest{t, qc, map[string]interface{}{"txgroup": float64(1), "durability_level": "none", "txtimeout": "2m"}}
+	return &txTest{t, qc, map[string]any{"txgroup": float64(1), "durability_level": "none", "txtimeout": "2m"}}
 }
 
 func (this *txTest) run(cbo bool, q string) *gsi.RunResult {
-	params := map[string]interface{}{"use_cbo": cbo}
-	for k, v := range this.params {
-		params[k] = v
-	}
+	params := map[string]any{"use_cbo": cbo}
+	maps.Copy(params, this.params)
 	return gsi.Run(this.qc, params, q, gsi.Namespace_CBS, nil, nil, nil)
 }
 
@@ -283,7 +282,7 @@ func txPreparedSubquery(tx *txTest) {
 		}
 		tx.must("UPDATE " + _CHILD + " USE KEYS 'c1' SET qty = 0")
 		tx.must("INSERT INTO " + _CHILD + " VALUES ('c3', {'pid': 'p3', 'qty': 9, 's': 'x'})")
-		for i := 0; i < 2; i++ {
+		for range 2 {
 			for _, s := range stmts {
 				tx.check("EXECUTE "+s.name, s.after)
 			}
@@ -301,7 +300,7 @@ func txPreparedSubquery(tx *txTest) {
 
 	// only executed in transactions that have changed the keyspace: the index of the transaction plan is dropped
 	tx.must("PREPARE tx_drop FROM " + stmts[1].text)
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		tx.must("BEGIN WORK")
 		tx.must("INSERT INTO " + _CHILD + " VALUES ('c3', {'pid': 'p3', 'qty': 9, 's': 'x'})")
 		tx.check("EXECUTE tx_drop", stmts[1].after)

@@ -637,7 +637,7 @@ func restartValue(av value.AnnotatedValue) (int64, bool) {
 
 // Does not replace an entry: it may be in use
 func addSequence(seq *sequence, name string) {
-	sequences.Add(seq, name, func(interface{}) util.Operation { return util.IGNORE })
+	sequences.Add(seq, name, func(any) util.Operation { return util.IGNORE })
 }
 
 // Whether what is cached is of no use after this error; e.g. it still is after a timeout

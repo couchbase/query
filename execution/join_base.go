@@ -334,10 +334,7 @@ func (this *joinBase) loadJoinDelta(keyspace datastore.Keyspace, alias string, j
 		if !this.isRunning() {
 			return false
 		}
-		n := len(keys)
-		if n > batchSize {
-			n = batchSize
-		}
+		n := min(len(keys), batchSize)
 		docs := make(map[string]value.AnnotatedValue, n)
 		this.switchPhase(_SERVTIME)
 		errs := keyspace.Fetch(keys[:n], docs, context, nil, nil, false)
@@ -353,7 +350,7 @@ func (this *joinBase) loadJoinDelta(keyspace datastore.Keyspace, alias string, j
 			if !ok {
 				continue
 			}
-			item := value.NewAnnotatedValue(map[string]interface{}{alias: doc})
+			item := value.NewAnnotatedValue(map[string]any{alias: doc})
 			val, err := joinKeys.Evaluate(item, &this.operatorCtx)
 			if err != nil {
 				context.Error(errors.NewEvaluationError(err, "index join key"))

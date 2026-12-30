@@ -18,7 +18,7 @@ import (
 
 func TestExactInt64(t *testing.T) {
 	for _, c := range []struct {
-		v  interface{}
+		v  any
 		n  int64
 		ok bool
 	}{
@@ -41,7 +41,7 @@ func TestExactInt64(t *testing.T) {
 
 func TestScanLimitOffset(t *testing.T) {
 	for _, c := range []struct {
-		v             interface{}
+		v             any
 		limit, offset int64
 	}{
 		{3, 3, 3},
