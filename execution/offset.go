@@ -11,7 +11,6 @@ package execution
 import (
 	"encoding/json"
 	"fmt"
-	"math"
 
 	"github.com/couchbase/query/errors"
 	"github.com/couchbase/query/plan"
@@ -65,17 +64,14 @@ func (this *Offset) beforeItems(context *Context, parent value.Value) bool {
 		return false
 	}
 
-	actual := val.Actual()
-	switch actual := actual.(type) {
-	case float64:
-		if math.Trunc(actual) == actual {
-			this.offset = int64(actual)
-			return true
-		}
+	if offset, ok := exactInt64(val); ok {
+		// negative is same as no OFFSET
+		this.offset = max(offset, 0)
+		return true
 	}
 
 	context.Error(errors.NewInvalidValueError(
-		fmt.Sprintf("Invalid OFFSET value %v.", actual)))
+		fmt.Sprintf("Invalid OFFSET value %v.", val.Actual())))
 	return false
 }
 

@@ -67,7 +67,9 @@ func Build(stmt algebra.Statement, datastore, systemstore datastore.Datastore,
 			op = plan.NewSequence(op, plan.NewStream(op.Cost(), op.Cardinality(), op.Size(), op.FrCost(), serializable))
 		}
 
-		getSeqScanPrivs(op, privs)
+		if err := getSeqScanPrivs(op, privs, context); err != nil {
+			return nil, nil, err, builder.subTimes
+		}
 
 		// Always insert an Authorize operator, even if no privileges need to
 		// be verified.
@@ -83,7 +85,9 @@ func Build(stmt algebra.Statement, datastore, systemstore datastore.Datastore,
 		qp.SetPlanOp(plan.NewAuthorize(privs, op))
 	} else {
 		privs := auth.NewPrivileges()
-		getSeqScanPrivs(op, privs)
+		if err := getSeqScanPrivs(op, privs, context); err != nil {
+			return nil, nil, err, builder.subTimes
+		}
 		if len(privs.List) > 0 {
 			qp.SetExtraPrivs(privs)
 		} else {
@@ -139,6 +143,9 @@ func (this *builder) buildSubqueries(stmt algebra.Statement, qp *plan.QueryPlan)
 
 		// be warned, this amends the AST for the subqueries
 		p, err := subq.Accept(this)
+		if err == nil {
+			err = getSeqScanPrivs(p.(*plan.QueryPlan).PlanOp(), auth.NewPrivileges(), this.context) // for the vector searches
+		}
 		if err == nil {
 			qplan := p.(*plan.QueryPlan)
 			qp.AddSubquery(subq, qplan.PlanOp())
@@ -230,6 +237,8 @@ type builder struct {
 	skipDynamic          bool
 	requirePrimaryKey    bool
 	orderScan            plan.SecondaryScan
+	knnOr                bool               // planning the terms of an OR that has a vector search
+	exactScan            plan.SecondaryScan // knnOr: last index scan that evaluates all predicates on the keyspace
 	baseKeyspaces        map[string]*base.BaseKeyspace
 	keyspaceNames        map[string]string
 	indexKeyspaceNames   map[string]bool       // keyspace names that use indexscan (excludes non from caluse subqueries)

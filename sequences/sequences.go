@@ -11,6 +11,7 @@ package sequences
 import (
 	"fmt"
 	"math"
+	"math/big"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,21 +28,28 @@ import (
 	"github.com/couchbase/query/value"
 )
 
-type sequence struct {
-	sync.Mutex
-	name      *algebra.Path
-	key       string // storage key
+// what is stored
+type definition struct {
 	base      int64  // base value
-	current   int64  // value
 	cache     uint64 // size of cache (number of multiples)
 	increment int64  // step size (+ve or -ve)
 	min       int64  // minimum
 	max       int64  // maximum
 	cycle     bool   // cycle ?
+	block     int64  // next block, as of when this was loaded
+	version   int64  // tracks alterations
+	created   int64  // the first version, tells a sequence from an earlier one with the same name; 0 if created before MB-76789
+}
+
+type sequence struct {
+	sync.Mutex
+	definition
+	name      *algebra.Path
+	key       string // storage key
+	current   int64  // last value NEXTVAL returned
 	remaining uint64 // remaining before next cache load
 	rev       int32  // cache revision when this was loaded
-	version   int64  // tracks alterations
-	accessed  bool   // if NEXT has been called for this sequence yet (since loading)
+	accessed  bool   // if NEXT has returned a value for this sequence yet (since loading)
 }
 
 const _CACHE_LIMIT = 65536
@@ -242,18 +250,23 @@ func CreateSequence(path *algebra.Path, with value.Value) errors.Error {
 		return errors.NewSequenceError(errors.E_SEQUENCE_ALREADY_EXISTS, name)
 	}
 
+	// The versions of a sequence that is dropped and created again must differ from those of the earlier one: this is how the
+	// other nodes detect that what they have cached is not valid any more
+	version := time.Now().UnixMicro()
+
 	seq = &sequence{
-		name:      path,
-		key:       getStorageKey(path),
-		current:   0,
-		base:      start,
-		cache:     cache,
-		min:       min,
-		max:       max,
-		increment: increment,
-		cycle:     cycle,
-		remaining: 0,
-		version:   0,
+		name: path,
+		key:  getStorageKey(path),
+		definition: definition{
+			base:      start,
+			cache:     cache,
+			min:       min,
+			max:       max,
+			increment: increment,
+			cycle:     cycle,
+			version:   version,
+			created:   version,
+		},
 	}
 
 	err, _ = validateScope(path)
@@ -279,7 +292,8 @@ func CreateSequence(path *algebra.Path, with value.Value) errors.Error {
 	m["increment"] = value.NewValue(fmt.Sprintf("%v", increment))
 	m["cycle"] = value.NewValue(cycle)
 	m["block"] = value.NewValue(0)
-	m["version"] = value.NewValue(0)
+	m["version"] = value.NewValue(version)
+	m["created"] = value.NewValue(version)
 	pairs[0].Value = value.NewAnnotatedValue(value.NewValue(m))
 
 	_, _, errs := b.Insert(pairs, datastore.GetDurableQueryContextFor(b), true)
@@ -288,7 +302,7 @@ func CreateSequence(path *algebra.Path, with value.Value) errors.Error {
 	}
 
 	seq.rev = nextRevision()
-	sequences.Add(seq, name, nil)
+	addSequence(seq, name)
 
 	return w
 }
@@ -300,8 +314,9 @@ func DropSequence(path *algebra.Path, force bool) errors.Error {
 	}
 	name := path.SimpleString()
 
+	// it must be possible to drop a sequence with invalid data
 	seq, err := getLockedSequence(name)
-	if err != nil && !force {
+	if err != nil && !force && err.Code() != errors.E_SEQUENCE_INVALID_DATA {
 		return err
 	}
 
@@ -322,13 +337,10 @@ func DropSequence(path *algebra.Path, force bool) errors.Error {
 		}
 		return errors.NewSequenceError(errors.E_SEQUENCE_DROP, name, errs[0])
 	}
-	if seq == nil {
-		sequences.Delete(name, nil)
-	} else {
-		sequences.Delete(name, func(s interface{}) {
-			seq := s.(*sequence)
-			seq.Unlock()
-		})
+	// what is cached now may be another entry, or nothing: unlock the one that was locked
+	sequences.Delete(name, nil)
+	if seq != nil {
+		seq.Unlock()
 	}
 	nextRevision()
 
@@ -430,6 +442,12 @@ func AlterSequence(path *algebra.Path, with value.Value) errors.Error {
 	}
 	defer seq.Unlock()
 
+	// compare with what is stored: this node may not have been notified of a change yet
+	err = seq.load()
+	if err != nil {
+		return err
+	}
+
 	if setCache && seq.cache == cache {
 		setCache = false
 	}
@@ -451,14 +469,14 @@ func AlterSequence(path *algebra.Path, with value.Value) errors.Error {
 		return nil
 	}
 
-	if setMin && min > seq.max {
-		max = seq.max
-		return errors.NewSequenceError(errors.E_SEQUENCE_ALTER, name,
-			errors.NewSequenceError(errors.E_SEQUENCE_INVALID_RANGE, fmt.Sprintf("%v to %v", min, max)))
-	}
-
-	if setMax && max < seq.min {
+	// check the resulting range: both limits may change
+	if !setMin {
 		min = seq.min
+	}
+	if !setMax {
+		max = seq.max
+	}
+	if (setMin || setMax) && min > max {
 		return errors.NewSequenceError(errors.E_SEQUENCE_ALTER, name,
 			errors.NewSequenceError(errors.E_SEQUENCE_INVALID_RANGE, fmt.Sprintf("%v to %v", min, max)))
 	}
@@ -473,6 +491,8 @@ func AlterSequence(path *algebra.Path, with value.Value) errors.Error {
 	}
 
 	for retry := 0; ; retry++ {
+		// may be set below, from the data that is read: this has to be done again when retrying
+		restart, setRestart := restart, setRestart
 		res := make(map[string]value.AnnotatedValue, 1)
 		keys := make([]string, 1)
 		keys[0] = seq.key
@@ -537,6 +557,16 @@ func AlterSequence(path *algebra.Path, with value.Value) errors.Error {
 		}
 		av.SetField("version", value.NewValue(value.AsNumberValue(v).Int64()+1))
 
+		// another node may have altered the sequence since it was loaded
+		def, err := parseDefinition(av)
+		if err != nil {
+			return err
+		}
+		if def.min > def.max {
+			return errors.NewSequenceError(errors.E_SEQUENCE_ALTER, name,
+				errors.NewSequenceError(errors.E_SEQUENCE_INVALID_RANGE, fmt.Sprintf("%v to %v", def.min, def.max)))
+		}
+
 		pairs := make([]value.Pair, 1)
 		pairs[0].Name = keys[0]
 		pairs[0].Value = av
@@ -550,30 +580,15 @@ func AlterSequence(path *algebra.Path, with value.Value) errors.Error {
 			}
 			return errors.NewSequenceError(errors.E_SEQUENCE_ALTER, name, errs[0])
 		}
+
+		seq.definition = *def
 		break
 	}
 
-	if setRestart {
-		seq.current = 0
-		seq.base = restart
-	}
-	if setCache {
-		seq.cache = cache
-	}
-	if setMin {
-		seq.min = min
-	}
-	if setMax {
-		seq.max = max
-	}
-	if setIncrement {
-		seq.increment = increment
-	}
-	if setCycle {
-		seq.cycle = cycle
-	}
+	// the last value returned, for PREVVAL, doesn't change
 	seq.remaining = 0
-	seq.rev = nextRevision()
+	// Not kept as the revision of what is cached: another node may have changed the sequence in the meantime
+	nextRevision()
 	return w
 }
 
@@ -607,30 +622,43 @@ func restartValue(av value.AnnotatedValue) (int64, bool) {
 		return 0, false
 	}
 	block := value.AsNumberValue(v).Int64()
-	rv := block*cache*incr + bv
+	def := &definition{base: bv, cache: uint64(cache), increment: incr}
+	rv, ok := def.blockValue(block)
+	if !ok {
+		// all the values were used
+		rv = math.MaxInt64
+		if incr < 0 {
+			rv = math.MinInt64
+		}
+	}
 	return rv, true
 }
 
+// Does not replace an entry: it may be in use
+func addSequence(seq *sequence, name string) {
+	sequences.Add(seq, name, func(interface{}) util.Operation { return util.IGNORE })
+}
+
+// Whether what is cached is of no use after this error; e.g. it still is after a timeout
+func isInvalid(err errors.Error) bool {
+	switch err.Code() {
+	case errors.E_SEQUENCE_NOT_FOUND, errors.E_SEQUENCE_INVALID_DATA, errors.E_CB_KEYSPACE_NOT_FOUND, errors.E_CB_SCOPE_NOT_FOUND,
+		errors.E_CB_BUCKET_NOT_FOUND:
+		return true
+	}
+	return false
+}
+
 func loadSequence(name string) errors.Error {
-	var seq *sequence
-	s := sequences.Get(name, nil)
-	if s == nil {
-		elements := algebra.ParsePath(name)
-		if len(elements) < 3 {
-			return errors.NewSequenceError(errors.E_SEQUENCE, fmt.Errorf("%v", name))
-		}
-		path := algebra.NewPathFromElements(elements)
-		seq = &sequence{name: path, key: getStorageKey(path), current: 0}
-		sequences.Add(seq, name, nil)
-	} else {
-		seq = s.(*sequence)
+	elements := algebra.ParsePath(name)
+	if len(elements) < 3 {
+		return errors.NewSequenceError(errors.E_SEQUENCE, fmt.Errorf("%v", name))
 	}
-	seq.Lock()
+	seq := &sequence{name: algebra.NewPathFromElements(elements)}
 	err := seq.load()
-	if err != nil {
-		sequences.Delete(name, nil)
+	if err == nil {
+		addSequence(seq, name)
 	}
-	seq.Unlock()
 	return err
 }
 
@@ -729,35 +757,22 @@ func NextSequenceValue(name string) (int64, errors.Error) {
 	if err != nil {
 		return 0, err
 	}
-	seq.accessed = true
-
-	if seq.remaining > 0 {
-		seq.remaining--
-		prev := seq.current
-		seq.current += seq.increment
-		return seq.checkCycle(prev)
-	}
-
-	return seq.cacheBlock()
+	defer seq.Unlock()
+	return seq.next()
 }
 
+// Returns the last value NEXTVAL returned on this node. This never changes the sequence.
 // Authority to access the sequence must be validated by the caller
 func PrevSequenceValue(name string) (int64, errors.Error) {
 	seq, err := getLockedSequence(name)
 	if err != nil {
 		return 0, err
 	}
+	defer seq.Unlock()
 	if !seq.accessed {
-		seq.Unlock()
 		return 0, errors.NewSequenceError(errors.W_SEQUENCE_NO_PREV_VALUE)
 	}
-	if seq.remaining > 0 {
-		rv := seq.current
-		seq.Unlock()
-		return rv, nil
-	}
-
-	return seq.cacheBlock()
+	return seq.current, nil
 }
 
 func getLockedSequence(name string) (*sequence, errors.Error) {
@@ -791,31 +806,92 @@ func getLockedSequence(name string) (*sequence, errors.Error) {
 
 		s = sequences.Get(name, nil)
 		if s == nil {
-			// seq doesn't exist so unlocking not necessary
-			return nil, errors.NewSequenceError(errors.E_SEQUENCE_NOT_FOUND, name)
+			// dropped or removed from the cache while waiting for the lock
+			seq.Unlock()
+			continue
+		} else if s.(*sequence) != seq {
+			// dropped and created again while waiting for the lock
+			seq.Unlock()
+			continue
 		}
 
-		if seq.rev != cacheRevision {
-			if seq.validateVersion() {
-				seq.rev = cacheRevision
-				return seq, nil
-			}
-			seq.Unlock()
-			err := loadSequence(name)
+		// A sequence changed, may be this one. Only read it: writing could create a sequence that was dropped again.
+		if seq.rev != atomic.LoadInt32(&cacheRevision) {
+			err := seq.load()
 			if err != nil {
+				if isInvalid(err) {
+					sequences.Delete(name, nil)
+				}
+				seq.Unlock()
 				if err.Code() == errors.E_CB_KEYSPACE_NOT_FOUND {
 					return nil, errors.NewSequenceError(errors.E_SEQUENCE_NOT_FOUND, name)
 				}
 				return nil, err
 			}
-			continue
 		}
 		return seq, nil
 	}
 }
 
+func parseDefinition(av value.Value) (*definition, errors.Error) {
+	var err error
+	str := func(name string) string {
+		v, ok := av.Field(name)
+		if !ok || v.Type() != value.STRING {
+			err = fmt.Errorf("%v", av)
+			return ""
+		}
+		return v.ToString()
+	}
+	integer := func(name string) int64 {
+		i, perr := strconv.ParseInt(str(name), 10, 64)
+		if perr != nil {
+			err = fmt.Errorf("%v", av)
+		}
+		return i
+	}
+	number := func(name string) int64 {
+		v, ok := av.Field(name)
+		if !ok || v.Type() != value.NUMBER {
+			err = fmt.Errorf("%v", av)
+			return 0
+		}
+		return value.AsNumberValue(v).Int64()
+	}
+
+	def := &definition{
+		base:      integer("base"),
+		increment: integer(OPT_INCR),
+		min:       integer(OPT_MIN),
+		max:       integer(OPT_MAX),
+		block:     number("block"),
+		version:   number("version"),
+	}
+	cache, perr := strconv.ParseUint(str(OPT_CACHE), 10, 64)
+	if perr != nil {
+		err = fmt.Errorf("%v", av)
+	}
+	def.cache = cache
+	v, ok := av.Field(OPT_CYCLE)
+	if !ok || v.Type() != value.BOOLEAN {
+		err = fmt.Errorf("%v", av)
+	} else {
+		def.cycle = v.Truth()
+	}
+	if _, ok = av.Field("created"); ok {
+		def.created = number("created")
+	}
+	if err != nil {
+		return nil, errors.NewSequenceError(errors.E_SEQUENCE_INVALID_DATA, err)
+	}
+	return def, nil
+}
+
 // expect locked on entry
 func (seq *sequence) load() errors.Error {
+	// before reading: a later change has to be detected
+	rev := atomic.LoadInt32(&cacheRevision)
+
 	err, _ := validateScope(seq.name)
 	if err != nil {
 		return err // bubble scope-not-found up
@@ -825,9 +901,10 @@ func (seq *sequence) load() errors.Error {
 		return err
 	}
 
+	key := getStorageKey(seq.name)
 	res := make(map[string]value.AnnotatedValue, 1)
 	keys := make([]string, 1)
-	keys[0] = seq.key
+	keys[0] = key
 	errs := b.Fetch(keys, res, datastore.NULL_QUERY_CONTEXT, nil, nil, false)
 	if errs != nil && len(errs) > 0 {
 		if !errors.IsNotFoundError("", errs[0]) && !errs[0].HasCause(errors.E_CB_BULK_GET) {
@@ -840,179 +917,147 @@ func (seq *sequence) load() errors.Error {
 	if !ok {
 		return errors.NewSequenceError(errors.E_SEQUENCE_NOT_FOUND, seq.name.SimpleString())
 	}
-
-	v, ok := av.Field("version")
-	if !ok || v.Type() != value.NUMBER {
-		return errors.NewSequenceError(errors.E_SEQUENCE_INVALID_DATA, fmt.Errorf("%v", av))
-	}
-	version := value.AsNumberValue(v).Int64()
-
-	v, ok = av.Field("cache")
-	if !ok || v.Type() != value.STRING {
-		return errors.NewSequenceError(errors.E_SEQUENCE_INVALID_DATA, fmt.Errorf("%v", av))
-	}
-	cache, perr := strconv.ParseUint(v.ToString(), 10, 64)
-	if perr != nil {
-		return errors.NewSequenceError(errors.E_SEQUENCE,
-			errors.NewSequenceError(errors.E_SEQUENCE_INVALID_DATA, fmt.Errorf("%v", av), perr))
+	def, err := parseDefinition(av)
+	if err != nil {
+		return err
 	}
 
-	v, ok = av.Field("base")
-	if !ok || v.Type() != value.STRING {
-		return errors.NewSequenceError(errors.E_SEQUENCE_INVALID_DATA, fmt.Errorf("%v", av))
+	if seq.key != key || seq.created != def.created {
+		// not the same sequence: it, or its scope (the key has the scope's id), was dropped and created again
+		seq.remaining = 0
+		seq.current = 0
+		seq.accessed = false
+	} else if seq.version != def.version {
+		seq.remaining = 0
 	}
-	base, perr := strconv.ParseInt(v.ToString(), 10, 64)
-	if perr != nil {
-		return errors.NewSequenceError(errors.E_SEQUENCE_INVALID_DATA, fmt.Errorf("%v", av))
-	}
-
-	v, ok = av.Field("min")
-	if !ok || v.Type() != value.STRING {
-		return errors.NewSequenceError(errors.E_SEQUENCE_INVALID_DATA, fmt.Errorf("%v", av))
-	}
-	min, perr := strconv.ParseInt(v.ToString(), 10, 64)
-	if perr != nil {
-		return errors.NewSequenceError(errors.E_SEQUENCE_INVALID_DATA, fmt.Errorf("%v", av))
-	}
-
-	v, ok = av.Field("max")
-	if !ok || v.Type() != value.STRING {
-		return errors.NewSequenceError(errors.E_SEQUENCE_INVALID_DATA, fmt.Errorf("%v", av))
-	}
-	max, perr := strconv.ParseInt(v.ToString(), 10, 64)
-	if perr != nil {
-		return errors.NewSequenceError(errors.E_SEQUENCE,
-			errors.NewSequenceError(errors.E_SEQUENCE_INVALID_DATA, fmt.Errorf("%v", av), perr))
-	}
-
-	v, ok = av.Field("increment")
-	if !ok || v.Type() != value.STRING {
-		return errors.NewSequenceError(errors.E_SEQUENCE_INVALID_DATA, fmt.Errorf("%v", av))
-	}
-	increment, perr := strconv.ParseInt(v.ToString(), 10, 64)
-	if perr != nil {
-		return errors.NewSequenceError(errors.E_SEQUENCE_INVALID_DATA, fmt.Errorf("%v", av))
-	}
-
-	v, ok = av.Field("cycle")
-	if !ok || v.Type() != value.BOOLEAN {
-		return errors.NewSequenceError(errors.E_SEQUENCE_INVALID_DATA, fmt.Errorf("%v", av))
-	}
-	cycle := v.Truth()
-
-	seq.base = base
-	seq.cache = cache
-	seq.min = min
-	seq.max = max
-	seq.increment = increment
-	seq.cycle = cycle
-	seq.rev = cacheRevision
-	seq.version = version
-	seq.remaining = 0
-
+	seq.key = key
+	seq.definition = *def
+	seq.rev = rev
 	return nil
 }
 
-func (seq *sequence) validateVersion() bool {
-	b, err := getSystemCollection(seq.name.Bucket())
-	if err != nil {
-		return false
-	}
-	res, err := b.SetSubDoc(seq.key, blockCmd[:2], datastore.GetDurableQueryContextFor(b))
-	if err != nil {
-		return false
-	}
-	iv := value.AsNumberValue(res[1].Value).Int64()
-	return seq.version == iv
+// Whether a value is past the end of the range
+func (def *definition) pastEnd(v int64) bool {
+	return (def.increment > 0 && v > def.max) || (def.increment < 0 && v < def.min)
 }
 
+// The value after v; false if there is none
+func (def *definition) valueAfter(v int64) (int64, bool) {
+	rv := v + def.increment
+	if (def.increment > 0 && rv < v) || (def.increment < 0 && rv > v) {
+		return 0, false // overflow
+	}
+	return rv, !def.pastEnd(rv)
+}
+
+// The first value of a block; false if this is not a valid integer
+func (def *definition) blockValue(block int64) (int64, bool) {
+	rv := new(big.Int).SetUint64(def.cache)
+	rv.Mul(rv, big.NewInt(block))
+	rv.Mul(rv, big.NewInt(def.increment))
+	rv.Add(rv, big.NewInt(def.base))
+	if !rv.IsInt64() {
+		return 0, false
+	}
+	return rv.Int64(), true
+}
+
+// The first value of a block; false if the block is past the end of the range
+func (def *definition) blockStart(block int64) (int64, bool) {
+	rv, ok := def.blockValue(block)
+	return rv, ok && !def.pastEnd(rv)
+}
+
+// The next value. If there is none this doesn't change the sequence: PREVVAL still returns the last value, and no values are
+// lost if the range is extended.
 // expected to be locked on entry
-func (seq *sequence) cacheBlock() (int64, errors.Error) {
-	v, err := seq.nextAvailableBlock(seq.cache == 0)
-	if err != nil {
-		seq.Unlock()
-		return 0, err
+func (seq *sequence) next() (int64, errors.Error) {
+	var v int64
+	var ok bool
+	var err errors.Error
+
+	remaining := seq.remaining
+	if remaining > 0 {
+		v, ok = seq.valueAfter(seq.current)
+	} else {
+		v, ok, err = seq.nextAvailableBlock()
+		if err != nil {
+			return 0, err
+		}
+		remaining = seq.cache
+	}
+	if !ok {
+		if !seq.cycle || seq.min > seq.max {
+			return 0, errors.NewSequenceError(errors.E_SEQUENCE_EXHAUSTED, seq.name.SimpleString())
+		}
+		if seq.remaining > 0 {
+			// Another node may have restarted the cycle already, or changed the sequence. The next block, that is not cached,
+			// tells: this reads the sequence first.
+			seq.remaining = 0
+			return seq.next()
+		}
+		// infinite recursion is prevented by min having to be smaller than max and cycling switching to the opposite end of
+		// the range
+		err = seq.restartCycle()
+		if err != nil {
+			return 0, err
+		}
+		return seq.next()
 	}
 	seq.current = v
-	seq.remaining = seq.cache - 1
-	// infinite recursion is prevented by min having to be smaller than max and cycling switching to the opposite end of the range
-	return seq.checkCycle(v)
+	seq.remaining = remaining - 1
+	seq.accessed = true
+	return v, nil
 }
 
 var blockCmd = value.Pairs{
 	{Name: "version", Value: value.ONE_VALUE, Options: value.TRUE_VALUE},
 	{Name: "version", Value: value.NEG_ONE_VALUE, Options: value.TRUE_VALUE},
 	{Name: "block", Value: value.ONE_VALUE, Options: value.TRUE_VALUE},
-	{Name: "block", Value: value.NEG_ONE_VALUE, Options: value.TRUE_VALUE},
 }
 
-func (seq *sequence) nextAvailableBlock(getOnly bool) (int64, errors.Error) {
+// Returns the first value of the next block; false if the block is past the end of the range.
+func (seq *sequence) nextAvailableBlock() (int64, bool, errors.Error) {
 	b, err := getSystemCollection(seq.name.Bucket())
 	if err != nil {
-		return 0, err
+		return 0, false, err
+	}
+
+	// Check that there is a next block before taking it. Also, the sequence may have been dropped.
+	err = seq.load()
+	if err != nil {
+		return 0, false, err
+	}
+	if v, ok := seq.blockStart(seq.block); !ok {
+		return v, false, nil
 	}
 
 	var res value.Pairs
-	n := 3
-	if getOnly {
-		n++
-	}
 	for {
-		res, err = b.SetSubDoc(seq.key, blockCmd[:n], datastore.GetDurableQueryContextFor(b))
+		res, err = b.SetSubDoc(seq.key, blockCmd, datastore.GetDurableQueryContextFor(b))
 		if err != nil {
 			if err.Code() == errors.E_KEY_NOT_FOUND {
-				return 0, errors.NewSequenceError(errors.E_SEQUENCE_NOT_FOUND, seq.name.SimpleString())
+				return 0, false, errors.NewSequenceError(errors.E_SEQUENCE_NOT_FOUND, seq.name.SimpleString())
 			}
-			return 0, err
+			return 0, false, err
 		}
+		n := len(blockCmd)
 		if len(res) != n || res[1].Name != blockCmd[1].Name || res[n-1].Name != blockCmd[n-1].Name {
-			return 0, errors.NewSequenceError(errors.E_SEQUENCE_INVALID_DATA, fmt.Errorf("%v", seq.name.SimpleString()))
+			return 0, false, errors.NewSequenceError(errors.E_SEQUENCE_INVALID_DATA, fmt.Errorf("%v", seq.name.SimpleString()))
 		}
 		iv := value.AsNumberValue(res[1].Value).Int64()
 		if seq.version != iv {
 			err = seq.load()
 			if err != nil {
-				return 0, err
+				return 0, false, err
 			}
 			if iv != seq.version {
 				continue
 			}
 		}
-		break
+		v, ok := seq.blockStart(value.AsNumberValue(res[n-1].Value).Int64() - 1)
+		return v, ok, nil
 	}
-	block := value.AsNumberValue(res[n-1].Value).Int64()
-	if !getOnly {
-		block--
-	}
-	rv := (block * int64(seq.cache) * seq.increment) + seq.base
-	if !getOnly && !seq.cycle {
-		prev := ((block - 1) * int64(seq.cache) * seq.increment) + seq.base
-		if (seq.increment < 0 && prev < rv) || (seq.increment > 0 && prev > rv) {
-			return 0, errors.NewSequenceError(errors.E_SEQUENCE_EXHAUSTED, seq.name.SimpleString())
-		}
-	}
-	return rv, nil
-}
-
-func (seq *sequence) checkCycle(prev int64) (int64, errors.Error) {
-	if seq.cycle {
-		if seq.increment < 0 && seq.current < seq.min {
-			return seq.cycleAndCache(seq.max)
-		} else if seq.increment > 0 && seq.current > seq.max {
-			return seq.cycleAndCache(seq.min)
-		}
-	} else {
-		if (seq.increment < 0 && (seq.current < seq.min || prev < seq.current)) ||
-			(seq.increment > 0 && (seq.current > seq.max || prev > seq.current)) {
-
-			seq.current = prev // undo the change that failed
-			seq.Unlock()
-			return 0, errors.NewSequenceError(errors.E_SEQUENCE_EXHAUSTED, seq.name.SimpleString())
-		}
-	}
-	rv := seq.current
-	seq.Unlock()
-	return rv, nil
 }
 
 var cycleCmd = value.Pairs{
@@ -1021,37 +1066,35 @@ var cycleCmd = value.Pairs{
 	{Name: "base", Value: nil},
 }
 
-func (seq *sequence) cycleAndCache(newValue int64) (int64, errors.Error) {
-	seq.current = 0
+// Continue from the other end of the range
+func (seq *sequence) restartCycle() errors.Error {
+	base := seq.min
+	if seq.increment < 0 {
+		base = seq.max
+	}
 	seq.remaining = 0
-	seq.base = newValue
 
 	b, err := getSystemCollection(seq.name.Bucket())
 	if err != nil {
-		seq.Unlock()
-		return 0, err
+		return err
 	}
 
 	var res value.Pairs
 	vals := make(value.Pairs, 3)
 	copy(vals, cycleCmd)
-	vals[2].Value = value.NewValue(fmt.Sprintf("%v", seq.base))
+	vals[2].Value = value.NewValue(fmt.Sprintf("%v", base))
 	res, err = b.SetSubDoc(seq.key, vals, datastore.GetDurableQueryContextFor(b))
 	if err != nil {
-		seq.Unlock()
 		if err.Code() == errors.E_KEY_NOT_FOUND {
-			return 0, errors.NewSequenceError(errors.E_SEQUENCE_NOT_FOUND, seq.name.SimpleString())
+			return errors.NewSequenceError(errors.E_SEQUENCE_NOT_FOUND, seq.name.SimpleString())
 		}
-		return 0, err
+		return err
 	}
 	if len(res) < 1 || res[0].Name != vals[0].Name {
-		seq.Unlock()
-		return 0, errors.NewSequenceError(errors.E_SEQUENCE_INVALID_DATA, fmt.Errorf("%v", seq.name.SimpleString()))
+		return errors.NewSequenceError(errors.E_SEQUENCE_INVALID_DATA, fmt.Errorf("%v", seq.name.SimpleString()))
 	}
-	seq.version = value.AsNumberValue(res[0].Value).Int64()
-
-	seq.rev = nextRevision()
-	return seq.cacheBlock()
+	nextRevision()
+	return nil
 }
 
 func sequenceChangeMonitor(kve metakv.KVEntry) error {
@@ -1204,17 +1247,19 @@ func FetchSequence(name string, cacheOnly bool) (value.AnnotatedValue, errors.Er
 	s := sequences.Get(name, nil)
 	if s != nil {
 		seq := s.(*sequence)
+		seq.Lock()
 		base = seq.base
 		cache = int64(seq.cache)
 		min = seq.min
 		max = seq.max
 		increment = seq.increment
 		cycle = seq.cycle
-		if seq.remaining > 0 || (cache == 1 && seq.current > base) {
+		if seq.accessed {
 			val[distributed.RemoteAccess().NodeUUID(distributed.RemoteAccess().WhoAmI())] = seq.current
 		} else {
 			val[distributed.RemoteAccess().NodeUUID(distributed.RemoteAccess().WhoAmI())] = nil
 		}
+		seq.Unlock()
 	} else if cacheOnly {
 		return nil, nil
 	}
@@ -1246,22 +1291,22 @@ func FetchSequence(name string, cacheOnly bool) (value.AnnotatedValue, errors.Er
 
 		av, ok := res[keys[0]]
 		if !ok {
-			return nil, errors.NewSequenceError(errors.E_SEQUENCE_NOT_FOUND, name)
+			// dropped, what is cached is not valid
+			return nil, nil
 		}
-		v, _ := av.Field("cache")
-		cache, _ = strconv.ParseInt(v.ToString(), 10, 64)
-		v, _ = av.Field("base")
-		base, _ = strconv.ParseInt(v.ToString(), 10, 64)
-		v, _ = av.Field("min")
-		min, _ = strconv.ParseInt(v.ToString(), 10, 64)
-		v, _ = av.Field("max")
-		max, _ = strconv.ParseInt(v.ToString(), 10, 64)
-		v, _ = av.Field("increment")
-		increment, _ = strconv.ParseInt(v.ToString(), 10, 64)
-		v, _ = av.Field("cycle")
-		cycle = v.Truth()
-		v, _ = av.Field("block")
-		val["~next_block"] = value.AsNumberValue(v).Int64()*cache*increment + base
+		def, err := parseDefinition(av)
+		if err != nil {
+			// don't fail for all of the sequences
+			logging.Warnf("Sequence %v ignored: %v", name, err)
+			return nil, nil
+		}
+		cache = int64(def.cache)
+		base = def.base
+		min = def.min
+		max = def.max
+		increment = def.increment
+		cycle = def.cycle
+		val["~next_block"] = def.block*cache*increment + base
 	}
 
 	m["value"] = val

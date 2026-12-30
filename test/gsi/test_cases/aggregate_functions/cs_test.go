@@ -37,6 +37,10 @@ func TestAggregateFunctions(t *testing.T) {
 	runStmt(qc, "CREATE INDEX index_custId on orders(custId) WHERE test_id = \"agg_func\"")
 	runMatch("case_group_by_group_as.json", false, true, qc, t)
 
+	runStmt(qc, "CREATE INDEX ix_agg_null ON orders(a) WHERE test_id = \"agg_func\" AND type = \"agg_null\"")
+	runMatch("case_array_agg_null.json", false, true, qc, t)
+	runStmt(qc, "DROP INDEX orders.ix_agg_null")
+
 	runStmt(qc, "delete from product where test_id IN [\"agg_func\"]")
 	runStmt(qc, "delete from orders where test_id IN [\"agg_func\",\"median_agg_func\",\"cntn_agg_func\"]")
 	runStmt(qc, "delete from customer where test_id IN [\"agg_func\"]")

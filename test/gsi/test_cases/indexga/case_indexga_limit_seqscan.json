@@ -1,0 +1,30 @@
+[
+    {
+        "testcase": "LIMIT, sequential scan",
+        "statements": "SELECT COUNT(*) AS cnt FROM orders WHERE META().id >= 'indexga_limit' AND META().id < 'indexga_limiu' LIMIT 1",
+        "results": [
+            {
+                "cnt": 6
+            }
+        ]
+    },
+    {
+        "testcase": "LIMIT, sequential scan, MAX",
+        "statements": "SELECT MAX(META().id) AS m FROM orders WHERE META().id >= 'indexga_limit' AND META().id < 'indexga_limiu' LIMIT 1",
+        "results": [
+            {
+                "m": "indexga_limit6"
+            }
+        ]
+    },
+    {
+        "testcase": "LIMIT, sequential scan, GROUP BY",
+        "statements": "SELECT META().id, COUNT(*) AS cnt FROM orders WHERE META().id >= 'indexga_limit' AND META().id < 'indexga_limiu' GROUP BY META().id ORDER BY META().id LIMIT 1",
+        "results": [
+            {
+                "id": "indexga_limit1",
+                "cnt": 1
+            }
+        ]
+    }
+]

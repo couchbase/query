@@ -39,6 +39,9 @@ with capacity _OBJECT_CAP and add the item. Return the
 set value.
 */
 func setAdd(item, cumulative value.Value, numeric bool) value.AnnotatedValue {
+	if numeric {
+		item = plainNumber(item)
+	}
 	av, ok := cumulative.(value.AnnotatedValue)
 	if !ok {
 		av = value.NewAnnotatedValue(cumulative)
@@ -110,13 +113,25 @@ func getSet(item value.Value) (*value.Set, error) {
 }
 
 /*
-Add input item to the cumulative list. Get the list. If
+The number can be the row itself (ex: from UNNEST or RAW subquery), which is
+recycled before the aggregate is computed. Return only the number, to keep it.
+*/
+func plainNumber(item value.Value) value.Value {
+	if av, ok := item.(value.AnnotatedValue); ok && av.Type() == value.NUMBER {
+		return value.AsNumberValue(av)
+	}
+	return item
+}
+
+/*
+Add input numeric item to the cumulative list. Get the list. If
 no errors encountered, add the item to the list and return
 it. If list has not been initialized yet, create a new list
 with capacity _INITIAL_LIST_SIZE and add the item. Return the
 list value.
 */
 func listAdd(item, comulative value.Value) value.AnnotatedValue {
+	item = plainNumber(item)
 	av, ok := comulative.(value.AnnotatedValue)
 
 	if !ok {
@@ -189,7 +204,8 @@ func medianOfMedian(data []value.Value, k int, even bool) value.Value {
 		switch array := array.(type) {
 		case []interface{}:
 			if even {
-				f := (array[k].(value.NumberValue).Float64() + array[k-1].(value.NumberValue).Float64()) / 2.0
+				f := (value.AsNumberValue(value.NewValue(array[k])).Float64() +
+					value.AsNumberValue(value.NewValue(array[k-1])).Float64()) / 2.0
 				return value.NewValue(f)
 			}
 			return value.NewValue(array[k-1])
@@ -224,9 +240,9 @@ func medianOfMedian(data []value.Value, k int, even bool) value.Value {
 	right = make([]value.Value, 0, n/2)
 
 	for i := range data {
-		if pivot.(value.NumberValue).Float64() < data[i].(value.NumberValue).Float64() {
+		if value.AsNumberValue(pivot).Float64() < value.AsNumberValue(data[i]).Float64() {
 			right = append(right, data[i])
-		} else if pivot.(value.NumberValue).Float64() > data[i].(value.NumberValue).Float64() {
+		} else if value.AsNumberValue(pivot).Float64() > value.AsNumberValue(data[i]).Float64() {
 			left = append(left, data[i])
 		}
 	}
@@ -238,7 +254,7 @@ func medianOfMedian(data []value.Value, k int, even bool) value.Value {
 			return pivot
 		} else {
 			second := medianOfMedian(right, 1, false)
-			avg := (pivot.(value.NumberValue).Float64() + second.(value.NumberValue).Float64()) / 2.0
+			avg := (value.AsNumberValue(pivot).Float64() + value.AsNumberValue(second).Float64()) / 2.0
 			return value.NewValue(avg)
 		}
 
@@ -262,6 +278,7 @@ Flag distinct help to specify stddev(...) and stddev(DISTINCT...)
 */
 func addStddevVariance(item, cumulative value.Value, distinct bool) (value.Value, error) {
 	var cSum float64
+	item = plainNumber(item)
 	cv, ok := cumulative.(value.AnnotatedValue)
 
 	if !ok {
@@ -287,7 +304,7 @@ func addStddevVariance(item, cumulative value.Value, distinct bool) (value.Value
 		}
 	}
 
-	cSum += item.(value.NumberValue).Float64()
+	cSum += value.AsNumberValue(item).Float64()
 	cv.SetAttachment(value.ATT_SUM, value.NewValue(cSum))
 	return cv, nil
 }
@@ -319,7 +336,7 @@ func cumulateStddevVariance(part, cumulative value.Value, distinct bool) (value.
 		for _, v := range pSet.Values() {
 			if !cSet.Has(v) {
 				cSet.Add(v)
-				cSum += v.(value.NumberValue).Float64()
+				cSum += value.AsNumberValue(v).Float64()
 			}
 		}
 	} else {
@@ -380,7 +397,7 @@ func computeVariance(cumulative value.Value, distinct, samp bool, delta float64)
 	var variance float64
 
 	for _, v := range values {
-		f := v.(value.NumberValue).Float64() - mean
+		f := value.AsNumberValue(v).Float64() - mean
 		variance += f * f
 	}
 

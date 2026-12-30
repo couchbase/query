@@ -160,22 +160,42 @@ func (this *Search) Options() expression.Expression {
 	return nil
 }
 
+// Is it a vector search? Not known if the query is a parameter without a value, or comes from a document
 func (this *Search) HasKnn() bool {
-	if q := this.Operands()[1]; q != nil {
-		if oc, ok := q.(*expression.ObjectConstruct); ok {
-			for name, _ := range oc.Mapping() {
+	return HasKnn(this.Query())
+}
+
+func HasKnn(query expression.Expression) bool {
+	if q := query; q != nil {
+		if v := q.Value(); v != nil {
+			if v.Type() != value.OBJECT {
+				return false
+			}
+			return isKnn(v.Field("knn"))
+		} else if oc, ok := q.(*expression.ObjectConstruct); ok {
+			for name, val := range oc.Mapping() {
 				n := name.Value()
 				if n == nil || n.Type() != value.STRING {
 					continue
 				}
 
 				if n.ToString() == "knn" {
-					return true
+					v := val.Value()
+					return v == nil || isKnn(v, true)
 				}
 			}
 		}
 	}
 	return false
+}
+
+// Without an element there is no vector search
+func isKnn(knn value.Value, found bool) bool {
+	if !found || knn.Type() != value.ARRAY {
+		return false
+	}
+	_, ok := knn.Index(0)
+	return ok
 }
 
 func (this *Search) IndexName() (name string) {

@@ -1280,6 +1280,9 @@ func (this *builder) fastCount(node *algebra.Subselect) (bool, error) {
 	if this.context.HasDeltaKeyspace(baseKeyspace.Keyspace()) {
 		return false, nil
 	}
+	// the plan can't be used once a transaction has changed the keyspace
+	this.collectIndexKeyspaceNames(baseKeyspace.Keyspace())
+
 	cost := OPT_COST_NOT_AVAIL
 	cardinality := OPT_CARD_NOT_AVAIL
 	size := OPT_SIZE_NOT_AVAIL

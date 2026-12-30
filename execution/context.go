@@ -1771,7 +1771,12 @@ func (this *opContext) EvaluateSubquery(query *algebra.Select, parent value.Valu
 			// check again, just in case somebody has done it while we were waiting
 			_, subplan, subplanIsks, planFound = psubplans.Get(query, false)
 			if !planFound {
-				subplan, subplanIsks, err = this.SubqueryPlan(query, mutex, nil, nil, nil, false)
+				// a transaction plan is only used while its keyspaces have changes
+				var deltaKeyspaces map[string]bool
+				if this.prepared.IsTxPlan() {
+					deltaKeyspaces = this.deltaKeyspaces
+				}
+				subplan, subplanIsks, err = this.SubqueryPlan(query, mutex, deltaKeyspaces, nil, nil, false)
 				if err != nil {
 					mutex.Unlock()
 					return nil, err
@@ -1798,8 +1803,8 @@ func (this *opContext) EvaluateSubquery(query *algebra.Select, parent value.Valu
 			}
 		}
 		if subplanIsks != nil {
-			for ks, _ := range subplanIsks.(map[string]bool) {
-				if _, ok := this.deltaKeyspaces[ks]; ok {
+			for ks, delta := range subplanIsks.(map[string]bool) {
+				if _, ok := this.deltaKeyspaces[ks]; ok && !delta {
 					planFound = false
 					break
 				}
@@ -2776,7 +2781,7 @@ func (this *Context) FormatDuration(d time.Duration) string {
 
 func (this *Context) NextSequenceValue(name string) (int64, errors.Error) {
 	v, e := sequences.NextSequenceValue(name)
-	if this.txContext != nil && this.txContext.TxValid() == nil {
+	if e == nil && this.txContext != nil && this.txContext.TxValid() == nil {
 		this.txContext.SetSequence(name, v)
 	}
 	return v, e

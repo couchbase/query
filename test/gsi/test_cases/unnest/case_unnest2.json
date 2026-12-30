@@ -491,5 +491,322 @@
             "type": "purchase"
         }
      ]
-   }
+   },
+    {
+        "testcase": "MB-76704 LIMIT, OFFSET from UNNEST",
+        "statements": "SELECT n, (SELECT RAW META(p).id FROM purchase AS p WHERE META(p).id >= \"purchase1\" ORDER BY META(p).id LIMIT n OFFSET n) AS r FROM [{\"a\":[1,2]}] AS t UNNEST t.a AS n ORDER BY n",
+        "results": [
+            {
+                "n": 1,
+                "r": [
+                    "purchase1001_unnest"
+                ]
+            },
+            {
+                "n": 2,
+                "r": [
+                    "purchase1002_unnest",
+                    "purchase1003_unnest"
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76704 MASK, NTH_VALUE",
+        "statements": "SELECT n, MASK(\"4111111111111111\", {\"anchor\": n}) AS m, (SELECT RAW NTH_VALUE(x, n) OVER () FROM [10,20,30] AS x)[0] AS nth FROM [{\"a\":[1,2]}] AS t UNNEST t.a AS n ORDER BY n",
+        "results": [
+            {
+                "m": "4********",
+                "n": 1,
+                "nth": 10
+            },
+            {
+                "m": "41********",
+                "n": 2,
+                "nth": 20
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76705 HASHBYTES",
+        "statements": "SELECT HASHBYTES(\"abc\", {\"algorithm\": a}) AS h FROM [\"md5\"] AS a",
+        "results": [
+            {
+                "h": "900150983cd24fb0d6963f7d28e17f72"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76739 MEDIAN, STDDEV, VARIANCE of UNNEST",
+        "statements": "SELECT MEDIAN(n) AS m, STDDEV(n) AS s, VARIANCE(n) AS v, VAR_POP(DISTINCT n) AS vp FROM [{\"a\":[1,2,3,6]}] AS t UNNEST t.a AS n",
+        "results": [
+            {
+                "m": 2.5,
+                "s": 2.160246899469287,
+                "v": 4.666666666666667,
+                "vp": 3.5
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76739 MB-76740 aggregates of RAW subquery",
+        "statements": "SELECT MEDIAN(n) AS m, MEDIAN(DISTINCT n) AS md, VARIANCE(n) AS v, SUM(DISTINCT n) AS s, AVG(DISTINCT n) AS a FROM (SELECT RAW x FROM [1,2,3,4] AS x) AS n",
+        "results": [
+            {
+                "a": 2.5,
+                "m": 2.5,
+                "md": 2.5,
+                "s": 10,
+                "v": 1.6666666666666667
+            }
+        ]
+    },
+    {
+        "testcase": "AVG, SUM of RAW subquery with NULL first",
+        "statements": "SELECT AVG(n) AS a, SUM(n) AS s, MIN(n) AS mn, MAX(n) AS mx FROM (SELECT RAW x FROM [null,5,6] AS x) AS n",
+        "results": [
+            {
+                "a": 5.5,
+                "mn": 5,
+                "mx": 6,
+                "s": 11
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76740 aggregates of RAW subquery on collection",
+        "statements": "SELECT MEDIAN(n) AS m, SUM(DISTINCT n) AS s, AVG(DISTINCT n) AS a FROM (SELECT RAW p.lineItems[0].`count` FROM purchase AS p WHERE p.test_id = \"unnest\") AS n",
+        "results": [
+            {
+                "a": 3,
+                "m": 3,
+                "s": 15
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76768 window value functions of RAW subquery",
+        "statements": "SELECT x, FIRST_VALUE(x) OVER (ORDER BY x) AS f, LAG(x) OVER (ORDER BY x) AS l, MIN(x) OVER (ORDER BY x ROWS 2 PRECEDING) AS m FROM (SELECT RAW p.purchaseId FROM purchase AS p WHERE p.test_id = \"unnest\") AS x ORDER BY x LIMIT 5",
+        "results": [
+            {
+                "f": "purchase0",
+                "l": null,
+                "m": "purchase0",
+                "x": "purchase0"
+            },
+            {
+                "f": "purchase0",
+                "l": "purchase0",
+                "m": "purchase0",
+                "x": "purchase1"
+            },
+            {
+                "f": "purchase0",
+                "l": "purchase1",
+                "m": "purchase0",
+                "x": "purchase10"
+            },
+            {
+                "f": "purchase0",
+                "l": "purchase10",
+                "m": "purchase1",
+                "x": "purchase100"
+            },
+            {
+                "f": "purchase0",
+                "l": "purchase100",
+                "m": "purchase10",
+                "x": "purchase1000"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76768 RAW window value of RAW subquery",
+        "statements": "SELECT DISTINCT RAW FIRST_VALUE(x) OVER (ORDER BY x) FROM (SELECT RAW TOSTRING(y) FROM ARRAY_RANGE(0,1500) AS y) AS x",
+        "results": [
+            "0"
+        ]
+    },
+    {
+        "testcase": "MB-76773 documents with object field",
+        "statements": "INSERT INTO purchase (KEY k, VALUE v) SELECT \"mb76773_\"||TOSTRING(i) AS k, {\"name\":\"n\"||TOSTRING(i), \"o\":{\"id\":i}, \"test_id\":\"mb76773\"} AS v FROM ARRAY_RANGE(10,40) AS i",
+        "results": []
+    },
+    {
+        "testcase": "MB-76773 RAW window value of object",
+        "statements": "SELECT x.id, COUNT(1) AS c FROM (SELECT RAW MIN(t.o) OVER (ORDER BY t.name) FROM purchase AS t WHERE t.test_id = \"mb76773\") AS x GROUP BY x.id",
+        "results": [
+            {
+                "c": 30,
+                "id": 10
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76773 RAW FIRST_VALUE of object",
+        "statements": "SELECT DISTINCT RAW FIRST_VALUE(t.o) OVER (ORDER BY t.name) FROM purchase AS t WHERE t.test_id = \"mb76773\"",
+        "results": [
+            {
+                "id": 10
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76773 delete documents",
+        "statements": "DELETE FROM purchase WHERE test_id = \"mb76773\"",
+        "results": []
+    },
+    {
+        "testcase": "MB-76773 RAW FIRST_VALUE of array",
+        "statements": "SELECT DISTINCT RAW FIRST_VALUE(p.lineItems) OVER (ORDER BY p.purchaseId) FROM purchase AS p WHERE p.test_id = \"unnest\"",
+        "results": [
+            [
+                {
+                    "count": 3,
+                    "product": "product701"
+                },
+                {
+                    "count": 4,
+                    "product": "product85"
+                }
+            ]
+        ]
+    },
+    {
+        "testcase": "ranking of RAW subquery",
+        "statements": "SELECT MAX(r) AS r, COUNT(1) AS c FROM (SELECT RANK() OVER (ORDER BY x) AS r FROM (SELECT RAW p.customerId FROM purchase AS p WHERE p.test_id = \"unnest\") AS x) AS d",
+        "results": [
+            {
+                "c": 10000,
+                "r": 9990
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76769 LEN",
+        "statements": "SELECT v, LEN(v) AS n FROM [{\"tags\":[\"ab\",\"abcdef\"]}] AS t UNNEST t.tags AS v WHERE LEN(v) < 7 ORDER BY v",
+        "results": [
+            {
+                "n": 2,
+                "v": "ab"
+            },
+            {
+                "n": 6,
+                "v": "abcdef"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76773 window over a new object that has the row",
+        "statements": "SELECT DISTINCT MIN({\"a\":x}) OVER () AS mn, MAX({\"a\":x}) OVER () AS mx FROM (SELECT RAW {\"n\":u} FROM ARRAY_RANGE(1,31) AS u) AS x",
+        "results": [
+            {
+                "mn": {
+                    "a": {
+                        "n": 1
+                    }
+                },
+                "mx": {
+                    "a": {
+                        "n": 30
+                    }
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76773 LAG of a new object that has the row",
+        "statements": "SELECT x.n, LAG({\"a\":x}) OVER (ORDER BY x.n) AS m FROM (SELECT RAW {\"n\":u} FROM ARRAY_RANGE(1,31) AS u) AS x ORDER BY x.n LIMIT 3",
+        "results": [
+            {
+                "m": null,
+                "n": 1
+            },
+            {
+                "m": {
+                    "a": {
+                        "n": 1
+                    }
+                },
+                "n": 2
+            },
+            {
+                "m": {
+                    "a": {
+                        "n": 2
+                    }
+                },
+                "n": 3
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76773 ARRAY_AGG(DISTINCT) of a new object that has the row",
+        "statements": "SELECT ARRAY_LENGTH(v) AS c, v[0] AS f, v[29] AS l FROM (SELECT ARRAY_AGG(DISTINCT {\"a\":x}) AS v FROM (SELECT RAW {\"n\":u} FROM ARRAY_RANGE(1,31) AS u) AS x) AS d",
+        "results": [
+            {
+                "c": 30,
+                "f": {
+                    "a": {
+                        "n": 1
+                    }
+                },
+                "l": {
+                    "a": {
+                        "n": 30
+                    }
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76773 RAW object that has the row twice",
+        "statements": "SELECT RAW {\"a\":x,\"b\":x} FROM (SELECT RAW {\"n\":u} FROM ARRAY_RANGE(1,4) AS u) AS x ORDER BY x.n",
+        "results": [
+            {
+                "a": {
+                    "n": 1
+                },
+                "b": {
+                    "n": 1
+                }
+            },
+            {
+                "a": {
+                    "n": 2
+                },
+                "b": {
+                    "n": 2
+                }
+            },
+            {
+                "a": {
+                    "n": 3
+                },
+                "b": {
+                    "n": 3
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76773 UNNEST must not change a window value that is in all the rows",
+        "statements": "SELECT s.m, COUNT(1) AS c FROM (SELECT i, MIN({\"id\":i}) OVER () AS m FROM ARRAY_RANGE(10,50) AS i) AS s UNNEST [s.m, 5] AS u WHERE u = 5 GROUP BY s.m",
+        "results": [{"c": 40, "m": {"id": 10}}]
+    },
+    {
+        "testcase": "MB-76773 UNNEST_POS() of a window value that is in the array twice",
+        "statements": "SELECT UNNEST_POS(u) AS p, COUNT(1) AS c FROM (SELECT i, MIN({\"id\":i}) OVER () AS m FROM ARRAY_RANGE(10,50) AS i) AS s UNNEST [s.m, 5, s.m] AS u GROUP BY UNNEST_POS(u) ORDER BY p",
+        "results": [{"c": 40, "p": 0}, {"c": 40, "p": 1}, {"c": 40, "p": 2}]
+    },
+    {
+        "testcase": "MB-76773 UNNEST must not change a row of a RAW subquery",
+        "statements": "SELECT s.m, COUNT(1) AS c FROM (SELECT x.id, FIRST_VALUE(x) OVER () AS m FROM (SELECT RAW {\"id\":i} FROM ARRAY_RANGE(10,50) AS i) AS x) AS s UNNEST [s.m, 5] AS u WHERE u = 5 GROUP BY s.m",
+        "results": [{"c": 40, "m": {"id": 10}}]
+    },
+    {
+        "testcase": "MB-76773 the same row twice in the array, the filter rejects it (was an endless loop)",
+        "statements": "SELECT RAW u.id FROM (SELECT RAW {\"id\":i} FROM ARRAY_RANGE(0,4) i) x UNNEST [x, x, 1] AS u WHERE u.id != 2 ORDER BY u.id",
+        "results": [0, 0, 1, 1, 3, 3]
+    }
 ]

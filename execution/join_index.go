@@ -76,6 +76,7 @@ func (this *IndexJoin) processItem(item value.AnnotatedValue, context *Context) 
 	entries := _INDEX_ENTRY_POOL.Get()
 	defer _INDEX_ENTRY_POOL.Put(entries)
 
+	var id string
 	if idv.Type() == value.STRING {
 
 		encryptionKey, err := datastore.BackfillEncryptionKey(this.plan.Index(), context)
@@ -86,7 +87,7 @@ func (this *IndexJoin) processItem(item value.AnnotatedValue, context *Context) 
 		var wg sync.WaitGroup
 		defer wg.Wait()
 
-		id := idv.Actual().(string)
+		id = idv.Actual().(string)
 		this.Lock()
 		this.conn = datastore.NewIndexConnection(context)
 		this.conn.SetIndexScanReport(this.scanReport)
@@ -126,11 +127,8 @@ func (this *IndexJoin) processItem(item value.AnnotatedValue, context *Context) 
 		var doc value.AnnotatedJoinPair
 
 		doc.Value = item
-		if len(entries) != 0 {
-			doc.Keys = make([]string, 0, len(entries))
-			for _, entry := range entries {
-				doc.Keys = append(doc.Keys, entry.PrimaryKey)
-			}
+		if idv.Type() == value.STRING {
+			doc.Keys = this.joinDocKeys(id, entries)
 		}
 
 		return this.joinEnbatch(doc, this, context)
@@ -216,10 +214,12 @@ func (this *IndexJoin) joinCoveredEntries(item value.AnnotatedValue,
 
 func (this *IndexJoin) beforeItems(context *Context, item value.Value) bool {
 	this.mk.reset()
-	return true
+	return !this.plan.HasDeltaKeyspace() || this.loadJoinDelta(this.plan.Keyspace(), this.plan.Term().Alias(),
+		this.plan.Term().JoinKeys(), context)
 }
 
 func (this *IndexJoin) afterItems(context *Context) {
+	this.delta = nil
 	if len(this.plan.Covers()) == 0 {
 		this.flushBatch(context)
 	}

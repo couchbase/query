@@ -18,6 +18,7 @@ import (
 	"github.com/couchbase/query/datastore/couchbase/gcagent"
 	"github.com/couchbase/query/errors"
 	"github.com/couchbase/query/tenant"
+	"github.com/couchbase/query/value"
 )
 
 type MutateOp int
@@ -46,7 +47,8 @@ func (this MutateOp) String() string {
 }
 
 const (
-	MV_FLAGS_WRITE uint32 = 1 << iota
+	MV_FLAGS_WRITE    uint32 = 1 << iota
+	MV_FLAGS_INSERTED        // DELETE of a document that this transaction inserted: COMMIT only checks that the key doesn't exist
 )
 
 const (
@@ -446,7 +448,7 @@ prev  +  cur     --->  future                  SDK-Mutations
 INSERT   INSERT   ---  error                   error
          UPSERT   ---  INSERT                  UPDATE
          UPDATE   ---  INSERT                  UPDATE
-         DELETE   ---  Remove with 0 cas       DELETE
+         DELETE   ---  DELETE with 0 cas  **   DELETE
 UPSERT   INSERT   ---  error                   error
          UPSERT   ---- UPSERT                  UPDATE
          UPDATE   ---- UPSERT                  UPDATE
@@ -459,6 +461,8 @@ DELETE   INSERT   ---  UPDATE with cas  *      INSERT
          UPSERT   ---- UPDATE with cas  *      INSERT
          UPDATE   ---- N/A                     N/A
          DELETE   ---- N/A                     N/A
+
+** MV_FLAGS_INSERTED: not written, COMMIT only checks that the key doesn't exist. INSERT, UPSERT after it: INSERT
 */
 
 func (this *TransactionMutations) Add(op MutateOp, keyspace, bucketName, scopeName, collectionName, user string,
@@ -520,7 +524,7 @@ func (this *TransactionMutations) Add(op MutateOp, keyspace, bucketName, scopeNa
 		}
 
 		// Previous statement has MOP_DELETE and non zero CAS transform to MOP_UPDATE
-		if mmv != nil && mmv.Op == MOP_DELETE && cas != 0 && (mmv.Flags&MV_FLAGS_WRITE) != 0 {
+		if mmv != nil && mmv.Op == MOP_DELETE && cas != 0 && (mmv.Flags&(MV_FLAGS_WRITE|MV_FLAGS_INSERTED)) == MV_FLAGS_WRITE {
 			op = MOP_UPDATE
 		}
 
@@ -530,6 +534,8 @@ func (this *TransactionMutations) Add(op MutateOp, keyspace, bucketName, scopeNa
 				if mmv.Op == MOP_INSERT || mmv.Op == MOP_UPDATE {
 					// Previous statement has MOP_INSERT, MOP_UPDATE retain previous Operation
 					op = mmv.Op
+				} else if mmv.Op == MOP_DELETE && (mmv.Flags&MV_FLAGS_INSERTED) != 0 {
+					op = MOP_INSERT
 				} else if mmv.Op == MOP_DELETE && cas != 0 {
 					// Previous statement has MOP_DELETE and non zero CAS transform to MOP_UPDATE
 					op = MOP_UPDATE
@@ -905,18 +911,15 @@ func (this *TransactionMutations) MergeDeltaKeyspace() (err errors.Error) {
 
 	for key, mv := range dk.GetAll() {
 		mmv, ok := mdk.values[key]
-		// current is DELETE and original one is INSERT remove from delta keyspace
-		if ok && mv.Op == MOP_DELETE && mmv.Op == MOP_INSERT && (mmv.Flags&MV_FLAGS_WRITE) != 0 {
-			mdk.values[key] = nil
-			delete(mdk.values, key)
-			if mv != nil {
-				memSize -= _MUTATIONVALUE_SZ + int64(len(key)) + mv.memSize
-				*mv = MutationValue{}
-				_MUTATIONVALUE_POOL.Put(mv)
-			}
-		} else {
-			mdk.values[key] = mv
+		// Current is DELETE and original one is INSERT: there is nothing to write, but the INSERT must still fail in COMMIT
+		// if the key exists
+		if ok && mv.Op == MOP_DELETE && (mmv.Flags&MV_FLAGS_WRITE) != 0 &&
+			(mmv.Op == MOP_INSERT || (mmv.Op == MOP_DELETE && (mmv.Flags&MV_FLAGS_INSERTED) != 0)) {
+			mv.Flags |= MV_FLAGS_INSERTED
+			mv.KvCas = 0
+			mv.TxnMeta = nil
 		}
+		mdk.values[key] = mv
 
 		if mmv != nil {
 			memSize -= this.replacedSize(key, mmv)
@@ -957,6 +960,9 @@ func (this *TransactionMutations) GetDeltaKeyspaceKeys(keysapce string) (keys ma
 	defer this.mutex.Unlock()
 
 	dk := this.keyspaces[keysapce]
+	if dk == nil {
+		return
+	}
 	keys = make(map[string]bool, len(dk.values))
 	for k, mv := range dk.values {
 		if mv.Op != MOP_NONE {
@@ -980,9 +986,13 @@ func (this *DeltaKeyspace) Write(transaction *gocbcore.Transaction, txnInternal 
 		bSize = _WRITE_BATCH_SIZE
 	}
 
+	if err = this.checkInserted(transaction, keyspace, deadline); err != nil {
+		return units, err
+	}
+
 	wops := make(gcagent.WriteOps, 0, bSize)
 	for key, mv := range this.values {
-		if mv != nil && (mv.Flags&MV_FLAGS_WRITE) != 0 {
+		if mv != nil && (mv.Flags&(MV_FLAGS_WRITE|MV_FLAGS_INSERTED)) == MV_FLAGS_WRITE {
 			var data []byte
 			if mv.Op != MOP_DELETE {
 				// for non delete marshall the data
@@ -1028,6 +1038,32 @@ func (this *DeltaKeyspace) Write(transaction *gocbcore.Transaction, txnInternal 
 	}
 
 	return units, nil
+}
+
+// Documents that the transaction inserted and then deleted aren't written. The INSERT fails here if the key exists
+
+func (this *DeltaKeyspace) checkInserted(transaction *gocbcore.Transaction, keyspace string, deadline time.Time) error {
+	var keys []string
+	for key, mv := range this.values {
+		if mv != nil && (mv.Flags&MV_FLAGS_INSERTED) != 0 {
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+
+	// Not read as the user, who may be allowed to insert and delete but not to read. An INSERT tells the same
+	found := make(map[string]value.AnnotatedValue)
+	errs := this.ks.agentProvider.TxGet(transaction, keyspace, this.bucketName, this.scopeName, this.collectionName, "",
+		this.collId, keys, nil, deadline, false, false, found)
+	if len(errs) > 0 {
+		return gcagent.MapStagingError(errs[0], "", keyspace)
+	}
+	for key, _ := range found {
+		return gcagent.NewDuplicateKeyError(key, keyspace, nil)
+	}
+	return nil
 }
 
 func (this *DeltaKeyspace) Add(key string, mv *MutationValue) {

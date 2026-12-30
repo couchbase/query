@@ -693,6 +693,14 @@ func (this *IsVector) EquivalentTo(other Expression) bool {
 }
 
 func (this *IsVector) Type() value.Type { return value.BOOLEAN }
+
+/*
+The result for MISSING and NULL is FALSE.
+*/
+func (this *IsVector) PropagatesMissing() bool { return false }
+
+func (this *IsVector) PropagatesNull() bool { return false }
+
 func (this *IsVector) MinArgs() int {
 	return 3
 }

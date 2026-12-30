@@ -84,8 +84,8 @@ func (this *IndexScan) RunOnce(context *Context, parent value.Value) {
 			defer func() {
 				this.keys, this.pool = this.deltaKeyspaceDone(this.keys, this.pool)
 			}()
-			this.keys, this.pool = this.scanDeltaKeyspace(this.plan.Keyspace(), parent, this.Phase(),
-				context, this.plan.Covers(), this.scanReport)
+			this.keys, this.pool = this.scanDeltaKeyspace(this.plan.Keyspace(), parent, this.Phase(), context,
+				this.plan.Covers(), this.plan.Term().Alias(), nil, this.scanReport)
 		}
 
 		this.children = _INDEX_SCAN_POOL.Get()
@@ -304,7 +304,7 @@ func (this *spanScan) scan(context *Context, conn *datastore.IndexConnection, pa
 		return
 	}
 
-	limit := evalLimitOffset(this.plan.Limit(), parent, math.MaxInt64, this.plan.Covering(), &this.operatorCtx)
+	limit := evalScanLimit(this.plan.Limit(), parent, math.MaxInt64, this.plan.Covering(), &this.operatorCtx)
 
 	keyspaceTerm := this.plan.Term()
 	scanVector := context.ScanVectorSource().ScanVector(keyspaceTerm.Namespace(), keyspaceTerm.Path().Bucket())

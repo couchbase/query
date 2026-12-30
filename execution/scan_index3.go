@@ -103,14 +103,6 @@ func (this *IndexScan3) RunOnce(context *Context, parent value.Value) {
 			results = make([]*datastore.IndexEntry, 0, _MAX_RESULT_CACHE_SIZE)
 		}
 
-		if this.plan.HasDeltaKeyspace() {
-			defer func() {
-				this.keys, this.pool = this.deltaKeyspaceDone(this.keys, this.pool)
-			}()
-			this.keys, this.pool = this.scanDeltaKeyspace(this.plan.Keyspace(), parent,
-				this.Phase(), context, this.plan.AllCovers(), this.scanReport)
-		}
-
 		if !hasCache {
 			encryptionKey, err := datastore.BackfillEncryptionKey(this.plan.Index(), context)
 			if err != nil {
@@ -150,6 +142,42 @@ func (this *IndexScan3) RunOnce(context *Context, parent value.Value) {
 			}
 			probeBitFltr = this.hasProbeBitFilter()
 			defer this.clearProbeBitFilters(context)
+		}
+
+		if this.plan.HasDeltaKeyspace() {
+			defer func() {
+				this.keys, this.pool = this.deltaKeyspaceDone(this.keys, this.pool)
+			}()
+
+			// Without a fetch the changed documents need what is done below for the index entries. With a
+			// fetch the filter is evaluated on the document: here only the document key is known.
+			deltaOk := true
+			var process func(value.AnnotatedValue) (bool, bool)
+			if this.plan.Covering() && (filter != nil || buildBitFltr) {
+				process = func(av value.AnnotatedValue) (bool, bool) {
+					if filter != nil {
+						result, err := filter.Evaluate(av, &this.operatorCtx)
+						if err != nil {
+							context.Error(errors.NewEvaluationError(err, "filter"))
+							deltaOk = false
+							return false, false
+						}
+						if !result.Truth() {
+							return false, true
+						}
+					}
+					if buildBitFltr && !this.buildBitFilters(av, &this.operatorCtx) {
+						deltaOk = false
+						return false, false
+					}
+					return true, true
+				}
+			}
+			this.keys, this.pool = this.scanDeltaKeyspace(this.plan.Keyspace(), parent,
+				this.Phase(), context, this.plan.Covers(), alias, process, this.scanReport)
+			if !deltaOk {
+				return
+			}
 		}
 
 		var squareRoot bool
@@ -418,8 +446,8 @@ func (this *IndexScan3) scan(context *Context, conn *datastore.IndexConnection, 
 		context.Debugf("'%s':'%s' has %v Spans", qplan.Term().Alias(), index3.Name(), len(dspans))
 	}
 
-	offset := evalLimitOffset(qplan.Offset(), parent, int64(0), qplan.Covering(), &this.operatorCtx)
-	limit := evalLimitOffset(qplan.Limit(), parent, math.MaxInt64, qplan.Covering(), &this.operatorCtx)
+	offset := evalScanOffset(qplan.Offset(), parent, qplan.Covering(), &this.operatorCtx)
+	limit := evalScanLimit(qplan.Limit(), parent, math.MaxInt64, qplan.Covering(), &this.operatorCtx)
 
 	if index6, ok := index3.(datastore.Index6); ok && indexVector != nil {
 		maxHeap := int64(0)

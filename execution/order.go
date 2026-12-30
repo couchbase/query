@@ -33,6 +33,7 @@ type Order struct {
 	values  *value.AnnotatedArray
 	terms   []orderTerm
 	spilled bool
+	parent  value.Value // the outer row, of a correlated subquery
 }
 
 const _ORDER_CAP = 1024
@@ -161,6 +162,7 @@ func (this *Order) processItem(item value.AnnotatedValue, context *Context) bool
 }
 
 func (this *Order) setupTerms(item value.Value, context *Context) {
+	this.parent = item
 	if this.terms == nil {
 		this.terms = make([]orderTerm, len(this.plan.Terms()))
 		for i, term := range this.plan.Terms() {
@@ -200,6 +202,7 @@ func (this *Order) afterItems(context *Context) {
 func (this *Order) releaseValues() {
 	this.terms = nil
 	this.values.Release()
+	this.parent = nil
 }
 
 func (this *Order) resetCachedValues(av value.AnnotatedValue) {
@@ -229,7 +232,7 @@ func (this *Order) makeMinimal(item value.AnnotatedValue, context *Context) {
 		}
 	}
 	origAtt = nil
-	item.ResetCovers(nil)
+	item.ResetCovers(this.parent) // the covers of the outer row can still be needed
 	item.ResetMeta()
 	item.ResetOriginal()
 	if useQuota {

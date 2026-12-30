@@ -387,7 +387,7 @@ func (ap *AgentProvider) TxWrite(transaction *gocbcore.Transaction, txnInternal 
 				prevErr = errOut
 				break
 			} else {
-				return mapStagingError(errOut, op.Key, keyspace)
+				return MapStagingError(errOut, op.Key, keyspace)
 			}
 
 		}
@@ -401,7 +401,7 @@ func (ap *AgentProvider) TxWrite(transaction *gocbcore.Transaction, txnInternal 
 				errors.Is(err1.InternalUnwrap(), gocbcore.ErrPreviousOperationFailed) {
 				prevErr = op.Err
 			} else {
-				return mapStagingError(op.Err, op.Key, keyspace)
+				return MapStagingError(op.Err, op.Key, keyspace)
 			}
 		}
 	}
@@ -427,7 +427,14 @@ func ErrorType(err error, rollback bool) (error, interface{}) {
 	return err, nil
 }
 
-func mapStagingError(err error, key, ks string) error {
+func NewDuplicateKeyError(key, ks string, c interface{}) error {
+	ce := cerrors.NewDuplicateKeyError(key, ks, c)
+	k := ce.TranslationKey()
+	ce.SetTranslationKey(strings.Replace(k, k[0:strings.Index(k, ".")], "transaction", 1))
+	return ce
+}
+
+func MapStagingError(err error, key, ks string) error {
 	var c interface{}
 	e := err
 	if terr, ok := err.(*gocbcore.TransactionOperationFailedError); ok {
@@ -442,10 +449,7 @@ func mapStagingError(err error, key, ks string) error {
 	}
 	if errors.Is(e, gocbcore.ErrDocumentExists) ||
 		errors.Is(e, gocbcore.ErrDocAlreadyInTransaction) {
-		ce := cerrors.NewDuplicateKeyError(key, ks, c)
-		k := ce.TranslationKey()
-		ce.SetTranslationKey(strings.Replace(k, k[0:strings.Index(k, ".")], "transaction", 1))
-		return ce
+		return NewDuplicateKeyError(key, ks, c)
 	}
 	if errors.Is(e, gocbcore.ErrAttemptExpired) {
 		return cerrors.NewTransactionExpired(c)

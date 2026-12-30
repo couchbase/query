@@ -14,17 +14,27 @@ import (
 	"github.com/couchbase/query/plan"
 )
 
-func getSeqScanPrivs(plop plan.Operator, privs *auth.Privileges) error {
-	collector := &collector{privs}
+// Privileges for sequential scans. Also checks the vector searches of the plan
+func getSeqScanPrivs(plop plan.Operator, privs *auth.Privileges, context *PrepareContext) error {
+	collector := &collector{privs, &knnSearches{context: context}}
 	_, err := plop.Accept(collector)
 	if err != nil {
 		return err
 	}
-	return nil
+	return collector.knn.check()
 }
 
 type collector struct {
 	privs *auth.Privileges
+	knn   *knnSearches
+}
+
+// a query block with its own aliases
+func (this *collector) visitBlock(plop plan.Operator) error {
+	outer := this.knn.open()
+	_, err := plop.Accept(this)
+	this.knn.close(outer)
+	return err
 }
 
 func (this *collector) VisitPrimaryScan(plop *plan.PrimaryScan) (interface{}, error) {
@@ -72,6 +82,7 @@ func (this *collector) VisitIndexScan2(plop *plan.IndexScan2) (interface{}, erro
 }
 
 func (this *collector) VisitIndexScan3(plop *plan.IndexScan3) (interface{}, error) {
+	this.knn.addFilters(plop.Filter())
 	if plop.Index().Type() == datastore.SEQ_SCAN {
 		pp := auth.PrivilegePair{
 			Target: plop.Term().PathString(),
@@ -120,8 +131,9 @@ func (this *collector) VisitKeyScan(plop *plan.KeyScan) (interface{}, error) {
 }
 
 func (this *collector) VisitExpressionScan(plop *plan.ExpressionScan) (interface{}, error) {
+	this.knn.addFilters(plop.Filter())
 	if plop.SubqueryPlan() != nil {
-		_, err := plop.SubqueryPlan().Accept(this)
+		err := this.visitBlock(plop.SubqueryPlan())
 		if err != nil {
 			return nil, err
 		}
@@ -192,6 +204,7 @@ func (this *collector) VisitDummyFetch(plop *plan.DummyFetch) (interface{}, erro
 }
 
 func (this *collector) VisitJoin(plop *plan.Join) (interface{}, error) {
+	this.knn.addFilters(plop.OnFilter())
 	return nil, nil
 }
 
@@ -200,6 +213,7 @@ func (this *collector) VisitIndexJoin(plop *plan.IndexJoin) (interface{}, error)
 }
 
 func (this *collector) VisitNLJoin(plop *plan.NLJoin) (interface{}, error) {
+	this.knn.addFilters(plop.Onclause(), plop.Filter())
 	_, err := plop.Child().Accept(this)
 	if err != nil {
 		return nil, err
@@ -208,6 +222,7 @@ func (this *collector) VisitNLJoin(plop *plan.NLJoin) (interface{}, error) {
 }
 
 func (this *collector) VisitHashJoin(plop *plan.HashJoin) (interface{}, error) {
+	this.knn.addFilters(plop.Onclause(), plop.Filter())
 	_, err := plop.Child().Accept(this)
 	if err != nil {
 		return nil, err
@@ -216,6 +231,7 @@ func (this *collector) VisitHashJoin(plop *plan.HashJoin) (interface{}, error) {
 }
 
 func (this *collector) VisitNest(plop *plan.Nest) (interface{}, error) {
+	this.knn.addFilters(plop.OnFilter())
 	return nil, nil
 }
 
@@ -224,6 +240,7 @@ func (this *collector) VisitIndexNest(plop *plan.IndexNest) (interface{}, error)
 }
 
 func (this *collector) VisitNLNest(plop *plan.NLNest) (interface{}, error) {
+	this.knn.addFilters(plop.Onclause(), plop.Filter())
 	_, err := plop.Child().Accept(this)
 	if err != nil {
 		return nil, err
@@ -232,6 +249,7 @@ func (this *collector) VisitNLNest(plop *plan.NLNest) (interface{}, error) {
 }
 
 func (this *collector) VisitHashNest(plop *plan.HashNest) (interface{}, error) {
+	this.knn.addFilters(plop.Onclause(), plop.Filter())
 	_, err := plop.Child().Accept(this)
 	if err != nil {
 		return nil, err
@@ -240,6 +258,7 @@ func (this *collector) VisitHashNest(plop *plan.HashNest) (interface{}, error) {
 }
 
 func (this *collector) VisitUnnest(plop *plan.Unnest) (interface{}, error) {
+	this.knn.addFilters(plop.Filter())
 	return nil, nil
 }
 
@@ -256,6 +275,7 @@ func (this *collector) VisitWith(plop *plan.With) (interface{}, error) {
 }
 
 func (this *collector) VisitFilter(plop *plan.Filter) (interface{}, error) {
+	this.knn.addFilters(plop.Condition())
 	return nil, nil
 }
 
@@ -293,7 +313,7 @@ func (this *collector) VisitAll(plop *plan.All) (interface{}, error) {
 
 func (this *collector) VisitUnionAll(plop *plan.UnionAll) (interface{}, error) {
 	for _, child := range plop.Children() {
-		_, e := child.Accept(this)
+		e := this.visitBlock(child)
 		if e != nil {
 			return nil, e
 		}
@@ -302,11 +322,11 @@ func (this *collector) VisitUnionAll(plop *plan.UnionAll) (interface{}, error) {
 }
 
 func (this *collector) VisitIntersectAll(plop *plan.IntersectAll) (interface{}, error) {
-	_, e := plop.First().Accept(this)
+	e := this.visitBlock(plop.First())
 	if e != nil {
 		return nil, e
 	}
-	_, e = plop.Second().Accept(this)
+	e = this.visitBlock(plop.Second())
 	if e != nil {
 		return nil, e
 	}
@@ -314,11 +334,11 @@ func (this *collector) VisitIntersectAll(plop *plan.IntersectAll) (interface{}, 
 }
 
 func (this *collector) VisitExceptAll(plop *plan.ExceptAll) (interface{}, error) {
-	_, e := plop.First().Accept(this)
+	e := this.visitBlock(plop.First())
 	if e != nil {
 		return nil, e
 	}
-	_, e = plop.Second().Accept(this)
+	e = this.visitBlock(plop.Second())
 	if e != nil {
 		return nil, e
 	}
@@ -366,6 +386,7 @@ func (this *collector) VisitSendUpdate(plop *plan.SendUpdate) (interface{}, erro
 }
 
 func (this *collector) VisitMerge(plop *plan.Merge) (interface{}, error) {
+	this.knn.addFilters(plop.UpdateFilter(), plop.DeleteFilter(), plop.InsertFilter())
 	if plop.Update() != nil {
 		_, e := plop.Update().Accept(this)
 		if e != nil {
@@ -388,6 +409,8 @@ func (this *collector) VisitMerge(plop *plan.Merge) (interface{}, error) {
 }
 
 func (this *collector) VisitAlias(plop *plan.Alias) (interface{}, error) {
+	// what is before it in the sequence is the plan of a subquery in FROM
+	this.knn.close(&knnBlock{})
 	return nil, nil
 }
 
@@ -408,12 +431,14 @@ func (this *collector) VisitParallel(plop *plan.Parallel) (interface{}, error) {
 }
 
 func (this *collector) VisitSequence(plop *plan.Sequence) (interface{}, error) {
+	outer := this.knn.open()
 	for _, pchild := range plop.Children() {
 		_, err := pchild.Accept(this)
 		if err != nil {
 			return nil, err
 		}
 	}
+	this.knn.join(outer)
 	return nil, nil
 }
 
@@ -522,6 +547,7 @@ func (this *collector) VisitExecuteFunction(plop *plan.ExecuteFunction) (interfa
 }
 
 func (this *collector) VisitIndexFtsSearch(plop *plan.IndexFtsSearch) (interface{}, error) {
+	this.knn.addScan(plop)
 	return nil, nil
 }
 

@@ -1074,5 +1074,516 @@
                 "b": 3
             }
         ]
+    },
+    {
+        "testcase": "MB-76709, documents",
+        "statements": "INSERT INTO orders (KEY, VALUE) VALUES (\"excl_dyn1\", {\"test_id\": \"select_func\", \"type\": \"exclude_dyn\", \"p\": {\"n\": 1, \"s\": 2}, \"hidden\": \"p.s\", \"k\": \"s\"}), (\"excl_dyn2\", {\"test_id\": \"select_func\", \"type\": \"exclude_dyn\", \"p\": {\"n\": 1, \"s\": 2}, \"hidden\": \"p.n\", \"k\": \"n\"})"
+    },
+    {
+        "testcase": "MB-76709",
+        "statements": "DROP INDEX ix_mb76709 IF EXISTS ON orders"
+    },
+    {
+        "testcase": "MB-76709, index",
+        "statements": "CREATE INDEX ix_mb76709 ON orders(p) WHERE test_id = \"select_func\" AND type = \"exclude_dyn\""
+    },
+    {
+        "testcase": "MB-76709",
+        "statements": "DROP INDEX ix_mb76709_h IF EXISTS ON orders"
+    },
+    {
+        "testcase": "MB-76709, index with the value",
+        "statements": "CREATE INDEX ix_mb76709_h ON orders(p, hidden, k) WHERE test_id = \"select_func\" AND type = \"exclude_dyn\""
+    },
+    {
+        "testcase": "MB-76709, USE KEYS",
+        "ordered": true,
+        "statements": "SELECT o.p EXCLUDE o.hidden || \"\" FROM orders AS o USE KEYS [\"excl_dyn1\", \"excl_dyn2\"] ORDER BY META(o).id",
+        "results": [
+            {
+                "p": {
+                    "n": 1
+                }
+            },
+            {
+                "p": {
+                    "s": 2
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76709, primary index",
+        "ordered": true,
+        "statements": "SELECT o.p EXCLUDE o.hidden || \"\" FROM orders AS o USE INDEX (`#primary`) WHERE o.test_id = \"select_func\" AND o.type = \"exclude_dyn\" ORDER BY META(o).id",
+        "results": [
+            {
+                "p": {
+                    "n": 1
+                }
+            },
+            {
+                "p": {
+                    "s": 2
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76709, index doesn't have the value",
+        "ordered": true,
+        "statements": "SELECT o.p EXCLUDE o.hidden || \"\" FROM orders AS o USE INDEX (ix_mb76709) WHERE o.test_id = \"select_func\" AND o.type = \"exclude_dyn\" AND o.p IS NOT MISSING ORDER BY META(o).id",
+        "results": [
+            {
+                "p": {
+                    "n": 1
+                }
+            },
+            {
+                "p": {
+                    "s": 2
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76709, covering index",
+        "ordered": true,
+        "statements": "SELECT o.p EXCLUDE o.hidden || \"\" FROM orders AS o USE INDEX (ix_mb76709_h) WHERE o.test_id = \"select_func\" AND o.type = \"exclude_dyn\" AND o.p IS NOT MISSING ORDER BY META(o).id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "c": true
+                }
+            ],
+            "statement": "SELECT DISTINCT true AS c FROM $explan AS e WHERE ANY v WITHIN e.plan SATISFIES v.covers IS NOT MISSING END AND NOT ANY v WITHIN e.plan SATISFIES v.`#operator` = 'Fetch' END"
+        },
+        "results": [
+            {
+                "p": {
+                    "n": 1
+                }
+            },
+            {
+                "p": {
+                    "s": 2
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76709 MB-76710, field name from the document, covering index",
+        "ordered": true,
+        "statements": "SELECT o.p EXCLUDE p.[o.k] FROM orders AS o USE INDEX (ix_mb76709_h) WHERE o.test_id = \"select_func\" AND o.type = \"exclude_dyn\" AND o.p IS NOT MISSING ORDER BY META(o).id",
+        "results": [
+            {
+                "p": {
+                    "n": 1
+                }
+            },
+            {
+                "p": {
+                    "s": 2
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76709 MB-76710, field name from the document, USE KEYS",
+        "ordered": true,
+        "statements": "SELECT o.p EXCLUDE p.[o.k] FROM orders AS o USE KEYS [\"excl_dyn1\", \"excl_dyn2\"] ORDER BY META(o).id",
+        "results": [
+            {
+                "p": {
+                    "n": 1
+                }
+            },
+            {
+                "p": {
+                    "s": 2
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76709, value used in a constant string, index doesn't have the value",
+        "ordered": true,
+        "statements": "SELECT o.p EXCLUDE \"p.[o.k]\" FROM orders AS o USE INDEX (ix_mb76709) WHERE o.test_id = \"select_func\" AND o.type = \"exclude_dyn\" AND o.p IS NOT MISSING ORDER BY META(o).id",
+        "results": [
+            {
+                "p": {
+                    "n": 1
+                }
+            },
+            {
+                "p": {
+                    "s": 2
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76709, value used in a constant string, covering index",
+        "ordered": true,
+        "statements": "SELECT o.p EXCLUDE \"p.[o.k]\" FROM orders AS o USE INDEX (ix_mb76709_h) WHERE o.test_id = \"select_func\" AND o.type = \"exclude_dyn\" AND o.p IS NOT MISSING ORDER BY META(o).id",
+        "results": [
+            {
+                "p": {
+                    "n": 1
+                }
+            },
+            {
+                "p": {
+                    "s": 2
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76709, value of the outer query used in a constant string",
+        "ordered": true,
+        "statements": "SELECT t.k, (SELECT o.p EXCLUDE \"p.[t.k]\" FROM orders AS o USE KEYS \"excl_dyn1\") AS r FROM orders AS t USE INDEX (ix_mb76709_h) WHERE t.test_id = \"select_func\" AND t.type = \"exclude_dyn\" AND t.p IS NOT MISSING ORDER BY META(t).id",
+        "results": [
+            {
+                "k": "s",
+                "r": [
+                    {
+                        "p": {
+                            "n": 1
+                        }
+                    }
+                ]
+            },
+            {
+                "k": "n",
+                "r": [
+                    {
+                        "p": {
+                            "s": 2
+                        }
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76709, prepare",
+        "statements": "PREPARE FORCE mb76709 FROM SELECT o.p EXCLUDE o.hidden || \"\" FROM orders AS o USE INDEX (ix_mb76709_h) WHERE o.test_id = \"select_func\" AND o.type = \"exclude_dyn\" AND o.p IS NOT MISSING ORDER BY META(o).id"
+    },
+    {
+        "testcase": "MB-76709, execute",
+        "ordered": true,
+        "statements": "EXECUTE mb76709",
+        "results": [
+            {
+                "p": {
+                    "n": 1
+                }
+            },
+            {
+                "p": {
+                    "s": 2
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76709, drop index",
+        "statements": "DROP INDEX ix_mb76709 ON orders"
+    },
+    {
+        "testcase": "MB-76709, drop index",
+        "statements": "DROP INDEX ix_mb76709_h ON orders"
+    },
+    {
+        "testcase": "MB-76709, delete the documents",
+        "statements": "DELETE FROM orders USE KEYS [\"excl_dyn1\", \"excl_dyn2\"]"
+    },
+    {
+        "testcase": "MB-76709, value of the outer query",
+        "ordered": true,
+        "statements": "SELECT t.hide, (SELECT x.* EXCLUDE t.hide || \"\" FROM [{\"a\": 1, \"b\": 2}] AS x) AS r FROM [{\"hide\": \"a\"}, {\"hide\": \"b\"}] AS t",
+        "results": [
+            {
+                "hide": "a",
+                "r": [
+                    {
+                        "b": 2
+                    }
+                ]
+            },
+            {
+                "hide": "b",
+                "r": [
+                    {
+                        "a": 1
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76709, alias is optional",
+        "statements": "SELECT * EXCLUDE hide || \"\" FROM [{\"hide\": \"d.a\", \"a\": 1, \"b\": 2}] AS d",
+        "results": [
+            {
+                "d": {
+                    "b": 2,
+                    "hide": "d.a"
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76709, aggregate",
+        "ordered": true,
+        "statements": "SELECT d.g, {\"x\": 1, \"y\": 2} AS o EXCLUDE MAX(d.h) || \"\" FROM [{\"g\": 1, \"h\": \"o.x\"}, {\"g\": 2, \"h\": \"o.y\"}] AS d GROUP BY d.g ORDER BY d.g",
+        "results": [
+            {
+                "g": 1,
+                "o": {
+                    "y": 2
+                }
+            },
+            {
+                "g": 2,
+                "o": {
+                    "x": 1
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76709, excluded fields are not read",
+        "statements": "SELECT d.a EXCLUDE d.b, \"c\" FROM [{\"a\": 1}] AS d",
+        "results": [
+            {
+                "a": 1
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76710, field name from the row",
+        "ordered": true,
+        "statements": "SELECT * EXCLUDE d.[d.hide] FROM [{\"hide\": \"a\", \"a\": 1, \"b\": 2}, {\"hide\": \"b\", \"a\": 1, \"b\": 2}] AS d",
+        "results": [
+            {
+                "d": {
+                    "b": 2,
+                    "hide": "a"
+                }
+            },
+            {
+                "d": {
+                    "a": 1,
+                    "hide": "b"
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76710, position from the row",
+        "ordered": true,
+        "statements": "SELECT * EXCLUDE d.items[d.skip] FROM [{\"skip\": 0, \"items\": [\"x\", \"y\", \"z\"]}, {\"skip\": 2, \"items\": [\"x\", \"y\", \"z\"]}] AS d",
+        "results": [
+            {
+                "d": {
+                    "items": [
+                        "y",
+                        "z"
+                    ],
+                    "skip": 0
+                }
+            },
+            {
+                "d": {
+                    "items": [
+                        "x",
+                        "y"
+                    ],
+                    "skip": 2
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76710, slice from the row",
+        "ordered": true,
+        "statements": "SELECT * EXCLUDE d.items[d.a:d.b] FROM [{\"a\": 0, \"b\": 1, \"items\": [\"x\", \"y\", \"z\"]}, {\"a\": 1, \"b\": 2, \"items\": [\"x\", \"y\", \"z\"]}] AS d",
+        "results": [
+            {
+                "d": {
+                    "a": 0,
+                    "b": 1,
+                    "items": [
+                        "y",
+                        "z"
+                    ]
+                }
+            },
+            {
+                "d": {
+                    "a": 1,
+                    "b": 2,
+                    "items": [
+                        "x",
+                        "z"
+                    ]
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76710, field name from the row in a constant string",
+        "ordered": true,
+        "statements": "SELECT * EXCLUDE \"d.[d.hide]\" FROM [{\"hide\": \"a\", \"a\": 1, \"b\": 2}, {\"hide\": \"b\", \"a\": 1, \"b\": 2}] AS d",
+        "results": [
+            {
+                "d": {
+                    "b": 2,
+                    "hide": "a"
+                }
+            },
+            {
+                "d": {
+                    "a": 1,
+                    "hide": "b"
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76709 MB-76710, value missing in some documents",
+        "statements": "SELECT * EXCLUDE d.[d.hide] FROM [{\"hide\":\"a\",\"a\":1,\"b\":2},{\"a\":1,\"b\":2},{\"hide\":null,\"a\":1,\"b\":2},{\"hide\":\"b\",\"a\":1,\"b\":2}] AS d",
+        "results": [
+            {
+                "d": {
+                    "b": 2,
+                    "hide": "a"
+                }
+            },
+            {
+                "d": {
+                    "a": 1,
+                    "b": 2
+                }
+            },
+            {
+                "d": {
+                    "a": 1,
+                    "b": 2,
+                    "hide": null
+                }
+            },
+            {
+                "d": {
+                    "a": 1,
+                    "hide": "b"
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76709 MB-76710, value missing in some documents",
+        "statements": "SELECT * EXCLUDE d.items[d.skip] FROM [{\"skip\":0,\"items\":[1,2]},{\"items\":[1,2]},{\"skip\":1,\"items\":[1,2]}] AS d",
+        "results": [
+            {
+                "d": {
+                    "items": [
+                        2
+                    ],
+                    "skip": 0
+                }
+            },
+            {
+                "d": {
+                    "items": [
+                        1,
+                        2
+                    ]
+                }
+            },
+            {
+                "d": {
+                    "items": [
+                        1
+                    ],
+                    "skip": 1
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76709 MB-76710, value missing in some documents",
+        "statements": "SELECT * EXCLUDE d.items[d.x:d.y] FROM [{\"x\":0,\"y\":1,\"items\":[1,2]},{\"items\":[1,2]},{\"x\":1,\"y\":2,\"items\":[1,2]}] AS d",
+        "results": [
+            {
+                "d": {
+                    "items": [
+                        2
+                    ],
+                    "x": 0,
+                    "y": 1
+                }
+            },
+            {
+                "d": {
+                    "items": [
+                        1,
+                        2
+                    ]
+                }
+            },
+            {
+                "d": {
+                    "items": [
+                        1
+                    ],
+                    "x": 1,
+                    "y": 2
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76709, LET variable",
+        "statements": "SELECT * EXCLUDE h || \"\" FROM [{\"a\":1,\"b\":2}] AS d LET h = \"d.a\"",
+        "results": [
+            {
+                "d": {
+                    "b": 2
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76709, LET variable",
+        "statements": "SELECT * EXCLUDE d.[h] FROM [{\"a\":1,\"b\":2,\"hide\":\"a\"},{\"a\":3,\"b\":4,\"hide\":\"b\"}] AS d LET h = d.hide",
+        "results": [
+            {
+                "d": {
+                    "b": 2,
+                    "hide": "a"
+                }
+            },
+            {
+                "d": {
+                    "a": 3,
+                    "hide": "b"
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76709, LET variable",
+        "statements": "SELECT * EXCLUDE a FROM [{\"a\":1,\"b\":2}] AS d LET h = 1",
+        "results": [
+            {
+                "d": {
+                    "b": 2
+                }
+            }
+        ]
     }
 ]

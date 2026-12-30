@@ -78,7 +78,7 @@ func (this *IndexFtsSearch) RunOnce(context *Context, parent value.Value) {
 				this.keys, this.pool = this.deltaKeyspaceDone(this.keys, this.pool)
 			}()
 			this.keys, this.pool = this.scanDeltaKeyspace(this.plan.Keyspace(), parent,
-				this.Phase(), context, this.plan.Covers(), nil)
+				this.Phase(), context, this.plan.Covers(), this.plan.Term().Alias(), nil, nil)
 		}
 
 		this.conn = datastore.NewIndexConnection(context)
@@ -225,8 +225,8 @@ func (this *IndexFtsSearch) planToSearchMapping(context *Context,
 			fmt.Sprintf("Search() function Options parameter must be object.")))
 	}
 
-	indexSearchInfo.Offset = evalLimitOffset(psearchInfo.Offset(), parent, int64(0), false, &this.operatorCtx)
-	indexSearchInfo.Limit = evalLimitOffset(psearchInfo.Limit(), parent, math.MaxInt64, false, &this.operatorCtx)
+	indexSearchInfo.Offset = evalScanOffset(psearchInfo.Offset(), parent, false, &this.operatorCtx)
+	indexSearchInfo.Limit = evalScanLimit(psearchInfo.Limit(), parent, math.MaxInt64, false, &this.operatorCtx)
 	indexSearchInfo.Order = psearchInfo.Order()
 
 	return

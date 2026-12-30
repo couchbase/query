@@ -1,0 +1,53 @@
+[
+    {
+        "testcase": "nested correlated subquery, field of the middle keyspace",
+        "statements": "SELECT RAW (SELECT RAW (SELECT RAW m.c2 FROM [1] AS z)[0] FROM orders AS m WHERE m.test_id = 'subqcover' AND m.c1 = t.a) FROM [{'a':3}] AS t",
+        "results": [
+            [
+                5
+            ]
+        ]
+    },
+    {
+        "testcase": "nested correlated subquery, filter on the middle keyspace",
+        "statements": "SELECT RAW (SELECT RAW (SELECT RAW m.c2 + z FROM [1] AS z WHERE m.c2 > 0)[0] FROM orders AS m WHERE m.test_id = 'subqcover' AND m.c1 = t.a) FROM [{'a':3}] AS t",
+        "results": [
+            [
+                6
+            ]
+        ]
+    },
+    {
+        "testcase": "nested correlated subquery, in a collection",
+        "statements": "SELECT RAW (SELECT RAW ARRAY (SELECT RAW m.c2 + v FROM [1] AS z)[0] FOR v IN [1] END FROM orders AS m WHERE m.test_id = 'subqcover' AND m.c1 = t.a) FROM [{'a':3}] AS t",
+        "results": [
+            [
+                [
+                    6
+                ]
+            ]
+        ]
+    },
+    {
+        "testcase": "nested correlated subquery, index key only",
+        "statements": "SELECT RAW (SELECT RAW (SELECT RAW m.c1 FROM [1] AS z)[0] FROM orders AS m WHERE m.test_id = 'subqcover' AND m.c1 = t.a) FROM [{'a':3}] AS t",
+        "results": [
+            [
+                3
+            ]
+        ]
+    },
+    {
+        "testcase": "nested correlated subquery, only in a subquery in LIMIT",
+        "statements": "SELECT RAW (SELECT RAW (SELECT RAW z FROM ARRAY_RANGE(0, 9) AS z LIMIT (SELECT RAW m.c2)[0]) FROM orders AS m WHERE m.test_id = 'subqcover' AND m.c1 = t.a)[0] FROM [{'a':3}] AS t",
+        "results": [
+            [
+                0,
+                1,
+                2,
+                3,
+                4
+            ]
+        ]
+    }
+]

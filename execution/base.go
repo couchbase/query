@@ -1188,9 +1188,13 @@ func (this *base) notifyStop1(stop OpSendAction) {
 	}
 }
 
+// Send the documents that the transaction has changed, and return their keys and those of the deleted documents: the index
+// entries of these are out of date.
+// covers: only if the scan covers the keyspace. This is only possible with a primary index, i.e. only the document key is used.
+// process: evaluates what the plan has pushed to the scan, returns whether to send the document
 func (this *base) scanDeltaKeyspace(keyspace datastore.Keyspace, parent value.Value,
-	phase Phases, context *Context, covers expression.Covers,
-	isr *datastore.IndexScanReport) (keys map[string]bool, pool bool) {
+	phase Phases, context *Context, covers expression.Covers, alias string,
+	process func(value.AnnotatedValue) (send, ok bool), isr *datastore.IndexScanReport) (keys map[string]bool, pool bool) {
 
 	pipelineCap := int(context.GetPipelineCap())
 	if pipelineCap <= _STRING_BOOL_POOL.Size() {
@@ -1225,14 +1229,37 @@ func (this *base) scanDeltaKeyspace(keyspace datastore.Keyspace, parent value.Va
 					av.SetBit(this.bit)
 					if len(covers) > 0 { // only primary key
 						av.SetCover(covers[len(covers)-1].Text(), value.NewValue(entry.PrimaryKey))
+						av.SetField(alias, av)
 					}
-					ok = this.sendItem(av)
-					docs++
-					if docs > _PHASE_UPDATE_COUNT {
-						context.AddPhaseCountWithAgg(phase, docs)
-						docs = 0
+					send := true
+					if process != nil {
+						send, ok = process(av)
+						if !ok {
+							av.Recycle()
+							return
+						}
+					}
+					if send {
+						// as for the index entries; primary scans (no alias) leave it to the fetch
+						if alias != "" && context.UseRequestQuota() {
+							err := context.TrackValueSize(av.Size())
+							if err != nil {
+								context.Error(err)
+								av.Recycle()
+								return
+							}
+						}
+						ok = this.sendItem(av)
+						docs++
+						if docs > _PHASE_UPDATE_COUNT {
+							context.AddPhaseCountWithAgg(phase, docs)
+							docs = 0
+						}
+					} else {
+						av.Recycle()
 					}
 				}
+				// also if not sent: the index entry is out of date
 				keys[entry.PrimaryKey] = true
 			} else {
 				break

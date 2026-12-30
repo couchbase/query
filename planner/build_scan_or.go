@@ -156,11 +156,12 @@ func (this *builder) buildOrScanNoPushdowns(node *algebra.KeyspaceTerm, id expre
 	}()
 
 	this.cover = nil
-	this.resetIndexGroupAggs()
 
-	if this.order != nil {
+	// the arms return documents, they can't stop at LIMIT when the documents are still to be grouped
+	if this.order != nil || this.group != nil {
 		this.resetOrderOffsetLimit()
 	}
+	this.resetIndexGroupAggs()
 
 	limit := offsetPlusLimit(this.offset, this.limit)
 	this.resetOffset()
@@ -210,6 +211,10 @@ func (this *builder) buildOrScanNoPushdowns(node *algebra.KeyspaceTerm, id expre
 		onclause = true
 	}
 	hintErr := false
+	knn := newKnnOr(this, node.Alias(), orTerms.Operands())
+	knnOr := this.knnOr
+	this.knnOr = len(knn.all) > 0
+	defer func() { this.knnOr = knnOr }()
 	for i, op := range orTerms.Operands() {
 		if op != nil {
 			if val := op.Value(); val != nil && !val.Truth() {
@@ -253,9 +258,16 @@ func (this *builder) buildOrScanNoPushdowns(node *algebra.KeyspaceTerm, id expre
 				}
 			}
 
+			this.exactScan = nil
 			scan, termSargLength, err := this.buildTermScan(node, baseKeyspace,
 				id, indexes, primaryKey, formalizer)
 			if scan == nil || err != nil {
+				return nil, 0, false, err
+			}
+			// an index scan doesn't evaluate extraExpr, which has no reference to a keyspace
+			exact := scan == this.exactScan &&
+				(extraExpr == nil || (extraExpr.Value() != nil && extraExpr.Value().Truth()))
+			if err = knn.check(i, exact); err != nil {
 				return nil, 0, false, err
 			}
 

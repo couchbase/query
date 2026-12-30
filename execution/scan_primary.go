@@ -70,8 +70,8 @@ func (this *PrimaryScan) RunOnce(context *Context, parent value.Value) {
 			defer func() {
 				this.keys, this.pool = this.deltaKeyspaceDone(this.keys, this.pool)
 			}()
-			this.keys, this.pool = this.scanDeltaKeyspace(this.plan.Keyspace(), parent, this.Phase(),
-				context, nil, this.scanReport)
+			this.keys, this.pool = this.scanDeltaKeyspace(this.plan.Keyspace(), parent, this.Phase(), context, nil, "", nil,
+				this.scanReport)
 		}
 
 		this.scanPrimary(context, parent)
@@ -99,7 +99,7 @@ func (this *PrimaryScan) scanPrimary(context *Context, parent value.Value) {
 	defer this.conn.WaitScanReport(context.ScanReportWait())
 	defer this.conn.SendStop() // Notify index that I have stopped
 
-	limit := evalLimitOffset(this.plan.Limit(), parent, math.MaxInt64, false, &this.operatorCtx)
+	limit := evalScanLimit(this.plan.Limit(), parent, math.MaxInt64, false, &this.operatorCtx)
 
 	go this.scanEntries(context, this.conn, limit)
 

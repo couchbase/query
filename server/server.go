@@ -2054,7 +2054,8 @@ func (this *Server) getPrepared(request Request, context *execution.Context) (*p
 	positionalArgs := request.PositionalArgs()
 	dsContext := context
 	autoExecute := request.AutoExecute() == value.TRUE
-	if autoExecute {
+	if autoExecute || prepared != nil {
+		// only for the text of a statement, not if the request has the name of a prepared statement
 		autoPrepare = false
 	}
 
@@ -2203,7 +2204,7 @@ func (this *Server) getPrepared(request Request, context *execution.Context) (*p
 		case "EXECUTE":
 			var err errors.Error
 			exec, _ := stmt.(*algebra.Execute)
-			if prepared, err = this.getPreparedByName(exec.Prepared(), request, context, true); err != nil {
+			if prepared, err = this.getPreparedByName(exec.Prepared(), request.QueryContext(), request, context, true); err != nil {
 				return nil, err
 			}
 
@@ -2275,7 +2276,8 @@ func (this *Server) getPrepared(request Request, context *execution.Context) (*p
 			// was parsed (handlePrepared → GetPreparedWithContext with OPT_TRACK). Re-fetching
 			// with delta keyspace context is needed for correctness but must not double-count
 			// Uses, which would cause avgElapsedTime = RequestTime/(2N) < minElapsedTime.
-			if prepared, err = this.getPreparedByName(prepared.Name(), request, context, false); err != nil {
+			// With its own query context: the request may have given that as part of the name
+			if prepared, err = this.getPreparedByName(prepared.Name(), prepared.QueryContext(), request, context, false); err != nil {
 				return nil, err
 			}
 		}
@@ -2419,7 +2421,7 @@ func (this *Server) getAutoExecutePrepared(request Request, prepared *plan.Prepa
 	return prepared, nil
 }
 
-func (this *Server) getPreparedByName(prepareName string, request Request, context *execution.Context, track bool) (
+func (this *Server) getPreparedByName(prepareName, queryContext string, request Request, context *execution.Context, track bool) (
 	*plan.Prepared, errors.Error) {
 
 	var reprepTime time.Duration
@@ -2428,7 +2430,7 @@ func (this *Server) getPreparedByName(prepareName string, request Request, conte
 	if track {
 		options |= prepareds.OPT_TRACK
 	}
-	prepared, err := prepareds.GetPreparedWithContext(prepareName, request.QueryContext(),
+	prepared, err := prepareds.GetPreparedWithContext(prepareName, queryContext,
 		context.DeltaKeyspaces(), options,
 		&reprepTime, context.GetPlanStabilityMode(), context.GetPlanStabilityErrorPolicy(),
 		context.ScanConsistency(), context)

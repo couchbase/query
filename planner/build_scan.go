@@ -123,6 +123,10 @@ func (this *builder) buildScan(keyspace datastore.Keyspace, node *algebra.Keyspa
 
 	hasDeltaKeyspace := this.context.HasDeltaKeyspace(baseKeyspace.Keyspace())
 	if hasDeltaKeyspace {
+		if this.hasBuilderFlag(BUILDER_CHK_INDEX_ORDER) {
+			// documents changed by the transaction aren't in index order
+			return nil, nil, nil
+		}
 		this.resetPushDowns()
 	}
 	id := expression.NewField(
@@ -501,6 +505,9 @@ func (this *builder) buildTermScan(node *algebra.KeyspaceTerm,
 		}
 	}
 
+	// a vector search must be complete: the filter can't repeat it
+	allScan := indexAll || searchHasKNN(searchSargables) || flexHasKNN(flex)
+
 	switch len(scans) {
 	case 0:
 		this.limit = indexPushDowns.limit
@@ -528,7 +535,7 @@ func (this *builder) buildTermScan(node *algebra.KeyspaceTerm,
 				secondary = scans[1]
 			} else {
 				cost, cardinality, size, frCost := this.intersectScanCost(node, scans[1:]...)
-				secondary = plan.NewIntersectScan(limit, indexAll, cost, cardinality, size, frCost, scans[1:]...)
+				secondary = plan.NewIntersectScan(limit, allScan, cost, cardinality, size, frCost, scans[1:]...)
 			}
 		} else {
 			if ordered, ok := scans[0].(*plan.OrderedIntersectScan); ok {
@@ -536,7 +543,7 @@ func (this *builder) buildTermScan(node *algebra.KeyspaceTerm,
 			}
 
 			cost, cardinality, size, frCost := this.intersectScanCost(node, scans...)
-			secondary = plan.NewOrderedIntersectScan(nil, indexAll, cost, cardinality, size, frCost, scans...)
+			secondary = plan.NewOrderedIntersectScan(nil, allScan, cost, cardinality, size, frCost, scans...)
 		}
 	}
 
