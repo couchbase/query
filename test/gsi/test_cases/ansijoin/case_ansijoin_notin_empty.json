@@ -1,0 +1,136 @@
+[
+    {
+        "testcase": "MB-76912, part 1: x NOT IN [] in an ON-clause with join enumeration is x IS NOT MISSING, not TRUE",
+        "queryParams": {
+            "use_cbo": true
+        },
+        "ordered": true,
+        "statements": "SELECT (SELECT x.l, x.r FROM (SELECT META(l).id AS l, META(r).id AS r, r.test_id FROM orders AS l JOIN orders AS r ON r.k NOT IN [] OR l.b = 3 WHERE l.test_id = \"notin_empty\" AND l.b >= 3) AS x WHERE x.test_id = \"notin_empty\" ORDER BY x.l, x.r) AS ansi_join, (SELECT x.l, x.r FROM (SELECT META(l).id AS l, META(r).id AS r, r.test_id FROM orders AS l JOIN orders AS r ON NOT (r.k IN [] OR l.b = 3) WHERE l.test_id = \"notin_empty\" AND l.b >= 3) AS x WHERE x.test_id = \"notin_empty\" ORDER BY x.l, x.r) AS not_or, (SELECT x.l, x.r FROM (SELECT META(l).id AS l, META(r).id AS r, r.test_id FROM orders AS l JOIN orders AS r ON NOT (r.k IN [] AND l.b = 3) WHERE l.test_id = \"notin_empty\" AND l.b >= 3) AS x WHERE x.test_id = \"notin_empty\" ORDER BY x.l, x.r) AS not_and, (SELECT x.l, x.r FROM (SELECT META(l).id AS l, META(r).id AS r, r.test_id FROM orders AS l JOIN orders AS r USE HASH(BUILD) ON r.k NOT IN [] OR l.b = 3 WHERE l.test_id = \"notin_empty\" AND l.b >= 3) AS x WHERE x.test_id = \"notin_empty\" ORDER BY x.l, x.r) AS use_hash",
+        "results": [
+            {
+                "ansi_join": [
+                    {
+                        "l": "ne_l3",
+                        "r": "ne_l3"
+                    },
+                    {
+                        "l": "ne_l3",
+                        "r": "ne_l4"
+                    },
+                    {
+                        "l": "ne_l3",
+                        "r": "ne_r1"
+                    },
+                    {
+                        "l": "ne_l3",
+                        "r": "ne_rm"
+                    },
+                    {
+                        "l": "ne_l3",
+                        "r": "ne_rn"
+                    },
+                    {
+                        "l": "ne_l4",
+                        "r": "ne_r1"
+                    },
+                    {
+                        "l": "ne_l4",
+                        "r": "ne_rn"
+                    }
+                ],
+                "not_or": [
+                    {
+                        "l": "ne_l4",
+                        "r": "ne_r1"
+                    },
+                    {
+                        "l": "ne_l4",
+                        "r": "ne_rn"
+                    }
+                ],
+                "not_and": [
+                    {
+                        "l": "ne_l3",
+                        "r": "ne_r1"
+                    },
+                    {
+                        "l": "ne_l3",
+                        "r": "ne_rn"
+                    },
+                    {
+                        "l": "ne_l4",
+                        "r": "ne_l3"
+                    },
+                    {
+                        "l": "ne_l4",
+                        "r": "ne_l4"
+                    },
+                    {
+                        "l": "ne_l4",
+                        "r": "ne_r1"
+                    },
+                    {
+                        "l": "ne_l4",
+                        "r": "ne_rm"
+                    },
+                    {
+                        "l": "ne_l4",
+                        "r": "ne_rn"
+                    }
+                ],
+                "use_hash": [
+                    {
+                        "l": "ne_l3",
+                        "r": "ne_l3"
+                    },
+                    {
+                        "l": "ne_l3",
+                        "r": "ne_l4"
+                    },
+                    {
+                        "l": "ne_l3",
+                        "r": "ne_r1"
+                    },
+                    {
+                        "l": "ne_l3",
+                        "r": "ne_rm"
+                    },
+                    {
+                        "l": "ne_l3",
+                        "r": "ne_rn"
+                    },
+                    {
+                        "l": "ne_l4",
+                        "r": "ne_r1"
+                    },
+                    {
+                        "l": "ne_l4",
+                        "r": "ne_rn"
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76912, part 2: without CBO, x NOT IN [] does not make an index scan exact (count pushdown, ANY on an array index) or a partial index with it in its WHERE cover all documents",
+        "ordered": true,
+        "statements": "SELECT (SELECT RAW COUNT(1) FROM orders AS t USE INDEX (ord_ne_ix1) WHERE t.test_id = \"notin_empty_s\" AND t.k NOT IN [] AND t.b = 3) AS count_pushdown, (SELECT RAW META(t).id FROM orders AS t WHERE t.test_id = \"notin_empty_s\" AND ANY v IN t.a SATISFIES v.x = 1 AND v.y NOT IN [] END ORDER BY META(t).id) AS any_exact, (SELECT RAW META(t).id FROM orders AS t USE INDEX (ord_ne_ix3) WHERE t.test_id = \"notin_empty_s\" AND t.b >= 3 AND 1 NOT IN [] ORDER BY META(t).id) AS partial_index",
+        "results": [
+            {
+                "count_pushdown": [
+                    2
+                ],
+                "any_exact": [
+                    "ne_a1",
+                    "ne_an"
+                ],
+                "partial_index": [
+                    "ne_s1",
+                    "ne_s4",
+                    "ne_sm",
+                    "ne_sn"
+                ]
+            }
+        ]
+    }
+]

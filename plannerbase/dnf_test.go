@@ -14,6 +14,7 @@ import (
 
 	"github.com/couchbase/query/algebra"
 	"github.com/couchbase/query/expression"
+	parser "github.com/couchbase/query/parser/n1ql"
 	"github.com/couchbase/query/value"
 )
 
@@ -657,5 +658,67 @@ func TestDNFNotEqualDerived(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// MB-76912: x NOT IN [] is MISSING if x is MISSING, and TRUE otherwise (NULL IN [] is FALSE), so
+// where it is used as a condition it is x IS NOT MISSING, not TRUE (it was rewritten to an AND of
+// no terms). Where its value is used, e.g. under IS MISSING or another NOT, it is kept.
+func TestDNFNotInEmpty(t *testing.T) {
+	cases := []struct {
+		expr string
+		dnf  string
+		cond bool // compare only whether the result is TRUE, not the value
+	}{
+		{"r.k NOT IN []", "((`r`.`k`) is not missing)", true},
+		{"NOT (r.k IN [])", "((`r`.`k`) is not missing)", true},
+		{"r.k NOT IN [] OR l.b = 3", "(((`r`.`k`) is not missing) or ((`l`.`b`) = 3))", true},
+		{"NOT (r.k IN [] OR l.b = 3)", "", true},
+		{"NOT (r.k = 1 AND r.k IN [])", "", true},
+		{"(r.k NOT IN []) IS MISSING", "((not ((`r`.`k`) in [])) is missing)", false},
+		{"NOT (NOT (r.k IN []))", "((`r`.`k`) in [])", true},
+		{"r.k NOT IN [1]", "", true},
+	}
+
+	items := []value.Value{}
+	for _, r := range []string{`{}`, `{"k": null}`, `{"k": 1}`, `{"k": 2}`} {
+		for _, l := range []string{`{"b": 3}`, `{"b": 4}`} {
+			items = append(items, value.NewValue([]byte(`{"r": `+r+`, "l": `+l+`}`)))
+		}
+	}
+
+	for _, c := range cases {
+		expr, err := parser.ParseExpression(c.expr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, doDNF := range []bool{false, true} {
+			dnf := NewDNF(expr.Copy(), true, doDNF)
+			res, err := dnf.Map(expr.Copy())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if isTrue(res) {
+				t.Errorf("%s (doDNF %v): folded to TRUE", c.expr, doDNF)
+				continue
+			}
+			if c.dnf != "" && res.String() != c.dnf {
+				t.Errorf("%s (doDNF %v): got %s, want %s", c.expr, doDNF, res, c.dnf)
+			}
+			for _, item := range items {
+				v1, err1 := expr.Evaluate(item, nil)
+				v2, err2 := res.Evaluate(item, nil)
+				if err1 != nil || err2 != nil {
+					t.Fatalf("%s: evaluation errors %v, %v", c.expr, err1, err2)
+				}
+				same := v1.Truth() == v2.Truth()
+				if !c.cond {
+					same = v1.Type() == v2.Type() && v1.Equals(v2).Truth()
+				}
+				if !same {
+					t.Errorf("%s (doDNF %v) on %v: %v, but %s is %v", c.expr, doDNF, item, v1, res, v2)
+				}
+			}
+		}
 	}
 }
