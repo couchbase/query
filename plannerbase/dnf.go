@@ -323,7 +323,7 @@ func (this *DNF) VisitNot(expr *expression.Not) (any, error) {
 		second := operand.Second()
 		if acons, ok := second.(*expression.ArrayConstruct); ok &&
 			len(acons.Operands()) <= util.FullSpanFanout(false) {
-			return this.visitNotIn(operand.First(), acons)
+			return this.visitNotIn(expr, operand.First(), acons)
 		}
 
 		return expr, nil
@@ -431,8 +431,18 @@ func (this *DNF) VisitFunction(expr expression.Function) (any, error) {
 	return exp, nil
 }
 
-func (this *DNF) visitNotIn(first expression.Expression, second *expression.ArrayConstruct) (
-	any, error) {
+func (this *DNF) visitNotIn(not *expression.Not, first expression.Expression,
+	second *expression.ArrayConstruct) (any, error) {
+
+	// MB-76912: x NOT IN [] is not TRUE: it is MISSING if x is MISSING (and TRUE if x is NULL,
+	// since NULL IN [] is FALSE), so as a condition it is x IS NOT MISSING. Elsewhere its value
+	// is used, e.g. under another NOT, so it is kept.
+	if len(second.Operands()) == 0 {
+		if this.cond {
+			return expression.NewIsNotMissing(first), nil
+		}
+		return not, nil
+	}
 
 	// leave out duplicate elements (other than volatile ones): the != terms of a NOT IN are
 	// not compared with each other when added as filters (see BaseKeyspace.AddFilter())
