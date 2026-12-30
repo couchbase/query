@@ -335,6 +335,11 @@ func (this *ToNumber) Evaluate(item value.Value, context Context) (value.Value, 
 		if err == nil && ((i > math.MinInt64 && i < math.MaxInt64) || strconv.FormatInt(i, 10) == s) {
 			return value.NewValue(i), nil
 		}
+
+		// ParseFloat also accepts nan, infinity, hexadecimal numbers and underscores, which are not JSON numbers
+		if strings.Trim(s, "0123456789+-.eE") != "" {
+			return value.NULL_VALUE, nil
+		}
 		f, err := strconv.ParseFloat(s, 64)
 		if err == nil {
 			return value.NewValue(f), nil

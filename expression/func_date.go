@@ -408,7 +408,7 @@ func (this *DateAddMillis) Evaluate(item value.Value, context Context) (value.Va
 	}
 
 	pa := part.ToString()
-	t, err := dateAdd(millisToTime(da), int(na), pa)
+	t, err := dateAdd(millisToTime(da), dateAmount(na), pa)
 	if err != nil {
 		return value.NULL_VALUE, err
 	}
@@ -490,7 +490,7 @@ func (this *DateAddStr) Evaluate(item value.Value, context Context) (value.Value
 	}
 
 	pa := part.ToString()
-	t, err = dateAdd(t, int(na), pa)
+	t, err = dateAdd(t, dateAmount(na), pa)
 	if err != nil {
 		return value.NULL_VALUE, err
 	}
@@ -1186,7 +1186,7 @@ func (this *DateRangeStr) Evaluate(item value.Value, context Context) (value.Val
 	}
 
 	//  Return the start date when the step value is 0.
-	var s = int64(step)
+	var s = int64(dateAmount(step))
 	if s == 0 {
 		ts := timeToStr(t1, fmt1)
 		return value.NewValue([]interface{}{ts}), nil
@@ -1244,7 +1244,7 @@ func (this *DateRangeStr) Evaluate(item value.Value, context Context) (value.Val
 			(step < 0.0 && timeToMillis(start) > end) {
 			// Compute the new time
 			rv = append(rv, timeToStr(start, fmt1))
-			t, err := dateAdd(start, int(step), partStr)
+			t, err := dateAdd(start, dateAmount(step), partStr)
 			if err != nil {
 				return value.NULL_VALUE, err
 			}
@@ -1254,7 +1254,7 @@ func (this *DateRangeStr) Evaluate(item value.Value, context Context) (value.Val
 	} else {
 		// Always compute relative to start so as to maintain relationship (last day of month)
 		for i := 0; ; i++ {
-			t, err := dateAdd(start, int(step)*i, partStr)
+			t, err := dateAdd(start, dateAmount(step)*i, partStr)
 			if err != nil {
 				return value.NULL_VALUE, err
 			}
@@ -1386,7 +1386,7 @@ func (this *DateRangeMillis) Evaluate(item value.Value, context Context) (value.
 	}
 
 	//  Return the start date when the step value is 0.
-	var s = int64(step)
+	var s = int64(dateAmount(step))
 	if s == 0 {
 		ts := timeToMillis(t1)
 		return value.NewValue([]interface{}{ts}), nil
@@ -1444,7 +1444,7 @@ func (this *DateRangeMillis) Evaluate(item value.Value, context Context) (value.
 			(step < 0.0 && timeToMillis(start) > end) {
 			// Compute the new time
 			rv = append(rv, timeToMillis(start))
-			t, err := dateAdd(start, int(step), partStr)
+			t, err := dateAdd(start, dateAmount(step), partStr)
 			if err != nil {
 				return value.NULL_VALUE, err
 			}
@@ -1454,7 +1454,7 @@ func (this *DateRangeMillis) Evaluate(item value.Value, context Context) (value.
 	} else {
 		// Always compute relative to start so as to maintain relationship (last day of month)
 		for i := 0; ; i++ {
-			t, err := dateAdd(start, int(step)*i, partStr)
+			t, err := dateAdd(start, dateAmount(step)*i, partStr)
 			if err != nil {
 				return value.NULL_VALUE, err
 			}
@@ -3395,7 +3395,7 @@ func strToTimePercentFormat(s string, format string) (time.Time, error) {
 				return t, fmt.Errorf("Invalid format: '%s'", format)
 			}
 			st := i
-			for ; unicode.IsDigit(rune(format[i])) && i < len(format); i++ {
+			for ; i < len(format) && unicode.IsDigit(rune(format[i])); i++ {
 			}
 			if st < i {
 				if i >= len(format) {
@@ -3410,11 +3410,11 @@ func strToTimePercentFormat(s string, format string) (time.Time, error) {
 				}
 			}
 			colons := 0
-			for format[i] == ':' {
+			for i < len(format) && format[i] == ':' {
 				colons++
 				i++
 			}
-			if colons > 0 && format[i] != 'z' {
+			if i >= len(format) || (colons > 0 && format[i] != 'z') {
 				return t, fmt.Errorf("Invalid format: '%s'", format)
 			}
 			switch format[i] {
@@ -3637,7 +3637,7 @@ func strToTimePercentFormat(s string, format string) (time.Time, error) {
 				}
 				h12 = false
 				n += l
-				if s[n] == ':' {
+				if n < len(s) && s[n] == ':' {
 					n++
 				}
 				minute, l = gatherNumber(s[n:], 2, pad == padSpace)
@@ -3654,7 +3654,7 @@ func strToTimePercentFormat(s string, format string) (time.Time, error) {
 				}
 				h12 = false
 				n += l
-				if s[n] == ':' {
+				if n < len(s) && s[n] == ':' {
 					n++
 				}
 				minute, l = gatherNumber(s[n:], 2, pad == padSpace)
@@ -3662,7 +3662,7 @@ func strToTimePercentFormat(s string, format string) (time.Time, error) {
 					return t, fmt.Errorf("Invalid minute in date string")
 				}
 				n += l
-				if s[n] == ':' {
+				if n < len(s) && s[n] == ':' {
 					n++
 				}
 				second, l = gatherNumber(s[n:], 2, pad == padSpace)
@@ -3726,7 +3726,7 @@ func strToTimePercentFormat(s string, format string) (time.Time, error) {
 				}
 				h12 = false
 				n += l
-				if s[n] == ':' {
+				if n < len(s) && s[n] == ':' {
 					n++
 				}
 				minute, l = gatherNumber(s[n:], 2, pad == padSpace)
@@ -3734,7 +3734,7 @@ func strToTimePercentFormat(s string, format string) (time.Time, error) {
 					return t, fmt.Errorf("Invalid minute in date string")
 				}
 				n += l
-				if s[n] == ':' {
+				if n < len(s) && s[n] == ':' {
 					n++
 				}
 				second, l = gatherNumber(s[n:], 2, pad == padSpace)
@@ -3813,7 +3813,7 @@ func strToTimePercentFormat(s string, format string) (time.Time, error) {
 					return t, fmt.Errorf("Invalid hours in date string")
 				}
 				n += l
-				if s[n] == ':' {
+				if n < len(s) && s[n] == ':' {
 					n++
 				}
 				mm, l = gatherNumber(s[n:], 2, pad == padSpace)
@@ -3821,7 +3821,7 @@ func strToTimePercentFormat(s string, format string) (time.Time, error) {
 					return t, fmt.Errorf("Invalid minutes in date string")
 				}
 				n += l
-				if s[n] == ':' {
+				if n < len(s) && s[n] == ':' {
 					n++
 				}
 				ss, l = gatherNumber(s[n:], 2, pad == padSpace)
@@ -3830,7 +3830,7 @@ func strToTimePercentFormat(s string, format string) (time.Time, error) {
 				}
 				n += l
 				if format[i] == '@' {
-					if s[n] == '.' {
+					if n < len(s) && s[n] == '.' {
 						n++
 					}
 					ff, l = gatherNumber(s[n:], 3, pad == padSpace)
@@ -4713,7 +4713,7 @@ func timeToStrPercentFormat(t time.Time, format string) string {
 			}
 			width := 0
 			st := i
-			for ; unicode.IsDigit(rune(format[i])) && i < len(format); i++ {
+			for ; i < len(format) && unicode.IsDigit(rune(format[i])); i++ {
 			}
 			if st < i {
 				if i >= len(format) {
@@ -4728,11 +4728,11 @@ func timeToStrPercentFormat(t time.Time, format string) string {
 				}
 			}
 			colons := 0
-			for format[i] == ':' {
+			for i < len(format) && format[i] == ':' {
 				colons++
 				i++
 			}
-			if colons > 0 && format[i] != 'z' {
+			if i >= len(format) || (colons > 0 && format[i] != 'z') {
 				return fmt.Sprintf("!(Invalid format: '%s')", format)
 			}
 			switch format[i] {
@@ -5460,6 +5460,10 @@ time package. n and part are used to define the interval or duration.
 func dateAdd(t time.Time, n int, part string) (time.Time, error) {
 	p := strings.ToLower(part)
 
+	if limit, ok := _MAX_ADD_PARTS[p]; ok {
+		n = max(-limit, min(limit, n))
+	}
+
 	switch p {
 	case "millennium":
 		return t.AddDate(n*1000, 0, 0), nil
@@ -5559,16 +5563,54 @@ func dateAdd(t time.Time, n int, part string) (time.Time, error) {
 	case "day":
 		return t.AddDate(0, 0, n), nil
 	case "hour":
-		return t.Add(time.Duration(n) * time.Hour), nil
+		return addUnits(t, n, time.Hour), nil
 	case "minute":
-		return t.Add(time.Duration(n) * time.Minute), nil
+		return addUnits(t, n, time.Minute), nil
 	case "second":
-		return t.Add(time.Duration(n) * time.Second), nil
+		return addUnits(t, n, time.Second), nil
 	case "millisecond":
-		return t.Add(time.Duration(n) * time.Millisecond), nil
+		return addUnits(t, n, time.Millisecond), nil
 	default:
 		return t, fmt.Errorf("Unsupported date add part %s.", part)
 	}
+}
+
+// Seconds that can be added to any date without overflow, also when the result is converted to milliseconds (about 31 million years)
+const _MAX_ADD_SECONDS = int64(1000000000000000)
+
+// The most to add of the parts of the calendar, about 30 million years. More could overflow, and the date move in the wrong direction.
+var _MAX_ADD_PARTS = map[string]int{
+	"millennium":     30000,
+	"century":        300000,
+	"decade":         3000000,
+	"year":           30000000,
+	"quarter":        120000000,
+	"month":          360000000,
+	"calendar_month": 360000000,
+	"week":           1560000000,
+	"day":            10950000000,
+}
+
+// The amount to add to a date. The result of converting a number outside of the int64 range depends on the processor.
+func dateAmount(n float64) int {
+	return int(max(-1e18, min(1e18, n)))
+}
+
+// Add n units of an hour or less. A time.Duration can't hold more than 292 years, so add the seconds and the rest separately.
+// Amounts that are too large for any date are limited, and don't wrap around.
+func addUnits(t time.Time, n int, unit time.Duration) time.Time {
+	var secs, nanos int64
+	if unit >= time.Second {
+		perUnit := int64(unit / time.Second)
+		limit := _MAX_ADD_SECONDS / perUnit
+		secs = max(-limit, min(limit, int64(n))) * perUnit
+	} else {
+		perSecond := int64(time.Second / unit)
+		secs = int64(n) / perSecond
+		nanos = int64(n) % perSecond * int64(unit)
+		secs = max(-_MAX_ADD_SECONDS, min(_MAX_ADD_SECONDS, secs))
+	}
+	return time.Unix(t.Unix()+secs, int64(t.Nanosecond())+nanos).In(t.Location())
 }
 
 /*
@@ -5577,59 +5619,53 @@ remaining time t.
 */
 func dateTrunc(t time.Time, part string) (time.Time, error) {
 	p := strings.ToLower(part)
+	y, m, d := t.Date()
 
 	switch p {
 	case "millennium":
-		t = yearTrunc(t)
-		return t.AddDate(-(t.Year() % 1000), 0, 0), nil
+		return startOfDay(y-y%1000, time.January, 1, t.Location()), nil
 	case "century":
-		t = yearTrunc(t)
-		return t.AddDate(-(t.Year() % 100), 0, 0), nil
+		return startOfDay(y-y%100, time.January, 1, t.Location()), nil
 	case "decade":
-		t = yearTrunc(t)
-		return t.AddDate(-(t.Year() % 10), 0, 0), nil
+		return startOfDay(y-y%10, time.January, 1, t.Location()), nil
 	case "year":
-		return yearTrunc(t), nil
+		return startOfDay(y, time.January, 1, t.Location()), nil
 	case "quarter":
-		t = monthTrunc(t)
-		return t.AddDate(0, -((int(t.Month()) - 1) % 3), 0), nil
+		return startOfDay(y, m-(m-1)%3, 1, t.Location()), nil
 	case "calendar_month":
 		fallthrough
 	case "month":
-		return monthTrunc(t), nil
+		return startOfDay(y, m, 1, t.Location()), nil
 	case "week":
-		t, _ = timeTrunc(t, "day")
-		return t.AddDate(0, 0, -int(t.Weekday())), nil
+		return startOfDay(y, m, d-int(t.Weekday()), t.Location()), nil
 	case "iso_week": // ISO-8601:  Monday is the first day of the week
-		t, _ = timeTrunc(t, "day")
-		wd := int(t.Weekday()) - 1
-		if wd < 0 {
-			wd += 7
-		}
-		return t.AddDate(0, 0, -wd), nil
+		return startOfDay(y, m, d-(int(t.Weekday())+6)%7, t.Location()), nil
+	case "day":
+		return startOfDay(y, m, d, t.Location()), nil
 	default:
 		return timeTrunc(t, p)
 	}
 }
 
-/*
-This method returns time t that truncates the Day in the
-week that year and returns the Time.
-*/
-func yearTrunc(t time.Time) time.Time {
-	t, _ = timeTrunc(t, "day")
-	return t.AddDate(0, 0, 1-t.YearDay())
-}
-
-/*
-This method returns the time t with the day part truncated out. First
-get Time part as day. Subtract that from the days and then Add the
-given number of years, months and days to t using the AddDate method
-from the time package and return.
-*/
-func monthTrunc(t time.Time) time.Time {
-	t, _ = timeTrunc(t, "day")
-	return t.AddDate(0, 0, 1-t.Day())
+// The first moment of a day in the time zone. This isn't midnight if the clock is moved forward then, and there can be two midnights
+// if it is moved back.
+func startOfDay(year int, month time.Month, day int, loc *time.Location) time.Time {
+	t := time.Date(year, month, day, 0, 0, 0, 0, loc)
+	start, end := t.ZoneBounds()
+	if t.Hour() != 0 || t.Minute() != 0 {
+		if t.Hour() >= 12 { // no midnight, and this is on the day before
+			return end
+		}
+		return start
+	}
+	if !start.IsZero() {
+		_, off := t.Zone()
+		_, before := start.Add(-1).Zone()
+		if first := t.Add(time.Duration(off-before) * time.Second); first.Before(start) && first.Day() == t.Day() {
+			return first
+		}
+	}
+	return t
 }
 
 /*
@@ -5638,22 +5674,10 @@ If type day convert to hours.
 */
 func timeTrunc(t time.Time, part string) (time.Time, error) {
 	switch part {
-	case "day":
-		// add the zone offset effectively negating the zone so zone doesn't
-		// interfere with the truncation
-		_, off := t.Zone()
-		t = t.Add(time.Duration(off) * time.Second)
-
-		t = t.Truncate(time.Duration(24) * time.Hour)
-
-		// revert the zone negation
-		t = t.Add(time.Duration(off*-1) * time.Second)
-
-		return t, nil
 	case "hour":
-		return t.Truncate(time.Hour), nil
+		return truncateLocal(t, time.Hour), nil
 	case "minute":
-		return t.Truncate(time.Minute), nil
+		return truncateLocal(t, time.Minute), nil
 	case "second":
 		return t.Truncate(time.Second), nil
 	case "millisecond":
@@ -5661,6 +5685,14 @@ func timeTrunc(t time.Time, part string) (time.Time, error) {
 	default:
 		return t, fmt.Errorf("Unsupported date trunc part %s.", part)
 	}
+}
+
+// Truncate the local time. Time.Truncate works on UTC, which is wrong for an hour if the offset of the zone is not in
+// whole hours: add the offset of the zone first, and remove it afterwards.
+func truncateLocal(t time.Time, d time.Duration) time.Time {
+	_, off := t.Zone()
+	offset := time.Duration(off) * time.Second
+	return t.Add(offset).Truncate(d).Add(-offset)
 }
 
 /*

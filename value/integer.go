@@ -326,36 +326,17 @@ func (this intValue) Add(n NumberValue) NumberValue {
 }
 
 func (this intValue) IDiv(n NumberValue) Value {
-	var n1 intValue
-	switch n := n.(type) {
-	case intValue:
-		n1 = n
-	default:
-		n1 = intValue(n.Actual().(float64))
+	if n, ok := n.(intValue); ok && n != 0 && n != -1 {
+		return this / n
 	}
-
-	if n1 == 0 {
-		return NULL_VALUE
-	} else if n1 == -1 {
-		return this.Neg()
-	} else {
-		return this / n1
-	}
+	return integerDivide(this, n)
 }
 
 func (this intValue) IMod(n NumberValue) Value {
-	var n1 intValue
-	switch n := n.(type) {
-	case intValue:
-		n1 = n
-	default:
-		n1 = intValue(n.Actual().(float64))
+	if n, ok := n.(intValue); ok && n != 0 {
+		return this % n
 	}
-	if n1 == 0 {
-		return NULL_VALUE
-	} else {
-		return this % n1
-	}
+	return integerModulo(this, n)
 }
 
 /*
