@@ -1122,6 +1122,28 @@
         "$1": 2
       }
     ]
+  },
+  {
+    "description": "Array of the updated document in RETURNING, the sort must not change the document",
+    "statements": "UPDATE orders AS o USE KEYS \"1235_array_func\" SET o.orderlines[1] = 0 RETURNING ARRAY_SORT(o.orderlines) AS sorted, o.orderlines",
+    "results": [
+      {
+        "orderlines": [
+          {
+            "productId": "tea111",
+            "qty": 1
+          },
+          0
+        ],
+        "sorted": [
+          0,
+          {
+            "productId": "tea111",
+            "qty": 1
+          }
+        ]
+      }
+    ]
   }
 ]
 

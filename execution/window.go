@@ -260,6 +260,9 @@ func (this *WindowAggregate) setupTerms(parent value.Value) bool {
 			this.removeFlags(_WINDOW_RELEASE_CURRENTROW)
 		}
 
+		// The projection looks for the result under this name. The one of a copy can differ, ex: [*] is array_star()
+		id := agg.String()
+
 		// These aggregates keep state while evaluating. Plan is shared by all executions of prepared statement
 		// Reopen uses the same copy, context caches LIKE patterns by expression
 		if (flags & (_WINDOW_NTILE | _WINDOW_NTH_VALUE | _WINDOW_LAG | _WINDOW_LEAD)) != 0 {
@@ -271,7 +274,7 @@ func (this *WindowAggregate) setupTerms(parent value.Value) bool {
 		}
 
 		// setup aggregate information.
-		aInfo := &AggregateInfo{agg: agg, id: agg.String(), wTerm: wTerm, flags: flags}
+		aInfo := &AggregateInfo{agg: agg, id: id, wTerm: wTerm, flags: flags}
 		err := aInfo.setOnce(&this.operatorCtx, parent)
 		if err != nil {
 			this.operatorCtx.Fatal(errors.NewWindowEvaluationError(err, "Error inital setup"))
