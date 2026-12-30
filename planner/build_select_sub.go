@@ -246,9 +246,14 @@ func (this *builder) VisitSubselect(node *algebra.Subselect) (interface{}, error
 		letting := group.Letting()
 		// Only aggregates and group keys are allowed in LETTING caluse
 		if letting != nil {
-			for _, bind := range letting {
+			for i, bind := range letting {
 				expr := bind.Expression()
-				if expr != nil {
+				// MB-76609: the binding for a GROUP BY alias is a group key; do not check it
+				// against the group keys, which fails for an expression that is not
+				// EquivalentTo() itself (e.g. one with a correlated subquery). Except for a
+				// volatile expression: the binding is evaluated again after grouping, and
+				// could then give a different value than the group key.
+				if expr != nil && (!group.IsByAlias(i) || expr.HasVolatileExpr()) {
 					err = constrainGroupTerm(expr, groupKeys, allowed)
 					if err != nil {
 						return nil, err

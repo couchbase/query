@@ -103,6 +103,12 @@ func (this *builder) BuildScan(node algebra.SimpleFromTerm, order, joinFilter bo
 	indexPushDowns := this.storeIndexPushDowns()
 	joinProps := node.UnsetJoinProps()
 	this.setJoinEnum()
+	// MB-76782: the join properties are unset on the node above, remember ANSI NEST
+	// (no covering index scan on the right-hand side of ANSI NEST, see buildCovering())
+	if (joinProps & algebra.TERM_ANSI_NEST) != 0 {
+		this.setBuilderFlag(BUILDER_ANSI_NEST)
+		defer this.unsetBuilderFlag(BUILDER_ANSI_NEST)
+	}
 	defer func() {
 		this.children = children
 		this.subChildren = subChildren
