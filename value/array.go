@@ -580,7 +580,7 @@ func (this *listValue) Truth() bool {
 }
 
 func (this *listValue) Copy() Value {
-	return &listValue{this.slice.Copy().(sliceValue)}
+	return this.slice.Copy()
 }
 
 func (this *listValue) CopyForUpdate() Value {
