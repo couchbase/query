@@ -29,7 +29,10 @@ func (this *builder) buildCovering(indexes, unnestIndexes, flex map[datastore.In
 	scan plan.SecondaryScan, sargLength int, err error) {
 
 	// covering turrned off or ANSI NEST, or system keyspace
-	if this.cover == nil || node.IsAnsiNest() || baseKeyspace.IsSystem() {
+	// (MB-76782: during join enumeration the ANSI NEST property is unset on the node,
+	// and BUILDER_ANSI_NEST is set instead)
+	if this.cover == nil || node.IsAnsiNest() || this.hasBuilderFlag(BUILDER_ANSI_NEST) ||
+		baseKeyspace.IsSystem() {
 		return
 	}
 

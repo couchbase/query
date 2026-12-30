@@ -20,9 +20,11 @@ import (
 type ExpressionScan struct {
 	base
 	buildBitFilterBase
-	plan    *plan.ExpressionScan
-	results []any
-	context *Context
+	plan          *plan.ExpressionScan
+	results       []any
+	context       *Context
+	filterChecked bool // whether reevalFilter is set
+	reevalFilter  bool // whether the filter needs to be evaluated for cached results (MB-76686)
 }
 
 func NewExpressionScan(plan *plan.ExpressionScan, context *Context) *ExpressionScan {
@@ -86,6 +88,26 @@ func (this *ExpressionScan) RunOnce(context *Context, parent value.Value) {
 			defer this.setBuildBitFilters(alias, context)
 		}
 
+		filter := this.plan.Filter()
+		if filter != nil {
+			filter.EnableInlistHash(&this.operatorCtx)
+			SetSearchInfo(nil, parent, &this.operatorCtx, filter) // not a keyspace
+			defer filter.ResetMemory(&this.operatorCtx)
+		}
+
+		// MB-76686: if the filter can evaluate differently on another execution (e.g. a filter
+		// from the ON clause that references the outer query of a subquery), cache the values
+		// of the expression before the filter, and evaluate the filter for the cached results;
+		// otherwise cache the values that pass the filter
+		reevalFilter := false
+		if useCache && filter != nil {
+			if !this.filterChecked {
+				this.reevalFilter = filterNeedsReeval(filter, alias)
+				this.filterChecked = true
+			}
+			reevalFilter = this.reevalFilter
+		}
+
 		// use cached results if available
 		if useCache && this.results != nil {
 			for _, act := range this.results {
@@ -93,6 +115,19 @@ func (this *ExpressionScan) RunOnce(context *Context, parent value.Value) {
 				actv.SetField(alias, act)
 				av := value.NewAnnotatedValue(actv)
 				av.SetId("")
+
+				if reevalFilter {
+					result, err := filter.Evaluate(av, &this.operatorCtx)
+					if err != nil {
+						context.Error(errors.NewEvaluationError(err, "expression scan filter"))
+						av.Recycle()
+						return
+					}
+					if !result.Truth() {
+						av.Recycle()
+						continue
+					}
+				}
 
 				if buildBitFltr && !this.buildBitFilters(av, &this.operatorCtx) {
 					return
@@ -117,13 +152,6 @@ func (this *ExpressionScan) RunOnce(context *Context, parent value.Value) {
 				}
 			}
 			return
-		}
-
-		filter := this.plan.Filter()
-		if filter != nil {
-			filter.EnableInlistHash(&this.operatorCtx)
-			SetSearchInfo(nil, parent, &this.operatorCtx, filter) // not a keyspace
-			defer filter.ResetMemory(&this.operatorCtx)
 		}
 
 		ev, e := this.plan.FromExpr().Evaluate(parent, &this.operatorCtx)
@@ -174,8 +202,14 @@ func (this *ExpressionScan) RunOnce(context *Context, parent value.Value) {
 
 		var results []any
 		if useCache {
-			this.results = nil
-			results = make([]any, 0, len(acts))
+			if reevalFilter {
+				// cache all values (before the filter), see above
+				this.results = make([]any, len(acts))
+				copy(this.results, acts)
+			} else {
+				this.results = nil
+				results = make([]any, 0, len(acts))
+			}
 		}
 		for _, act := range acts {
 			actv := value.NewScopeValue(make(map[string]any), parent)
@@ -205,7 +239,7 @@ func (this *ExpressionScan) RunOnce(context *Context, parent value.Value) {
 				av.ResetCovers(nil)
 			}
 
-			if useCache {
+			if useCache && !reevalFilter {
 				results = append(results, act)
 			}
 			if context.UseRequestQuota() {
@@ -228,7 +262,9 @@ func (this *ExpressionScan) RunOnce(context *Context, parent value.Value) {
 		if !useCache && freeSize > 0 && context.UseRequestQuota() {
 			context.ReleaseValueSize(freeSize)
 		}
-		this.results, results = results, nil
+		if useCache && !reevalFilter {
+			this.results, results = results, nil
+		}
 	})
 }
 
