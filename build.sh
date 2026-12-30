@@ -274,12 +274,23 @@ function DevStandaloneSetup {
 
     repo_setup
 
+    # go.mod replaces these with ../../../../../<repo>: link $GOPATH/../<repo> to the sibling,
+    # when there is one (-s doesn't clone cbftx, which the build doesn't read). -n replaces
+    # an existing link instead of following it and creating <repo>/<repo> inside the sibling,
+    # as runs before -n did: such a link, recognised by its target, is removed.
     ( dir=`echo $cwd1 |awk -F/ '{print  $(NF-4) "/" $(NF-3) "/" $(NF-2) "/" $(NF-1)}'`;
       cd $GOPATH/..;
-      ln -s -f $dir/cbgt cbgt;
-      ln -s -f $dir/cbft cbft;
-      ln -s -f $dir/cbftx cbftx;
-      ln -s -f $dir/hebrew hebrew;
+      for r in cbgt cbft cbftx hebrew gocoverage
+      do
+        if [[ -d $dir/$r ]]
+        then
+          ln -s -f -n $dir/$r $r
+          if [[ -L $dir/$r/$r && $(readlink "$dir/$r/$r") == "$dir/$r" ]]
+          then
+            rm -f "$dir/$r/$r"
+          fi
+        fi
+      done
       cd $cwd1)
 
     # indexer generated files
