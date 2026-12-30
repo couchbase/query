@@ -1324,7 +1324,7 @@ func (this *Round) Evaluate(item value.Value, context Context) (value.Value, err
 			if pf != math.Trunc(pf) {
 				null = true
 			} else {
-				p = int(pf)
+				p = roundingPrecision(pf)
 			}
 		}
 	}
@@ -1410,7 +1410,7 @@ func (this *RoundNearest) Evaluate(item value.Value, context Context) (value.Val
 			if pf != math.Trunc(pf) {
 				null = true
 			} else {
-				p = int(pf)
+				p = roundingPrecision(pf)
 			}
 		}
 	}
@@ -1751,7 +1751,7 @@ func (this *Trunc) Evaluate(item value.Value, context Context) (value.Value, err
 			if pf != math.Trunc(pf) {
 				null = true
 			} else {
-				p = int(pf)
+				p = roundingPrecision(pf)
 			}
 		}
 	}
@@ -1792,9 +1792,20 @@ the decimal point.
 */
 func truncateFloat(x float64, prec int) float64 {
 	pow := math.Pow(10, float64(prec))
+	if pow == 0 {
+		return 0
+	}
 	intermed := x * pow
+	if math.IsNaN(intermed) || math.IsInf(intermed, 0) {
+		return x // there are no digits to remove
+	}
 	rounder := math.Trunc(intermed)
 	return rounder / pow
+}
+
+// No float64 has digits beyond these positions. The result of converting a larger number to an integer depends on the processor.
+func roundingPrecision(prec float64) int {
+	return int(max(-1000, min(1000, prec)))
 }
 
 /*
@@ -1809,19 +1820,30 @@ func roundFloat(x float64, prec int, to_even bool) float64 {
 		return x
 	}
 
+	pow := math.Pow(10, float64(prec))
+	if pow == 0 {
+		return 0
+	}
+
 	sign := 1.0
 	if x < 0 {
 		sign = -1.0
 		x = -x
 	}
 
-	pow := math.Pow(10, float64(prec))
 	intermed := (x * pow) + 0.5
+	if math.IsNaN(intermed) || math.IsInf(intermed, 0) {
+		return sign * x // there are no digits to round
+	}
 	rounder := math.Floor(intermed)
 
 	if to_even && rounder == intermed && math.Mod(rounder, 2) != 0 {
 		rounder--
 	}
 
-	return sign * rounder / pow
+	res := rounder / pow
+	if math.IsInf(res, 0) {
+		return sign * x // the rounded number is larger than any float64
+	}
+	return sign * res
 }

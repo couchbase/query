@@ -10,6 +10,8 @@ package value
 
 import (
 	"fmt"
+	"math"
+	"math/big"
 )
 
 type NumberValue interface {
@@ -34,4 +36,73 @@ func AsNumberValue(v Value) NumberValue {
 	default:
 		panic(fmt.Sprintf("Invalid NumberValue %v", v))
 	}
+}
+
+// The integer part of the number. Returns false if it does not fit: the result of such a conversion depends on the processor.
+func integerPart(n NumberValue) (int64, bool) {
+	if i, ok := n.(intValue); ok {
+		return int64(i), true
+	}
+	f := math.Trunc(n.Float64())
+	if IsInt(f) {
+		return int64(f), true
+	}
+	return 0, false
+}
+
+// The integer part of any number, nil for NaN and infinity
+func bigIntegerPart(n NumberValue) *big.Int {
+	if i, ok := integerPart(n); ok {
+		return big.NewInt(i)
+	}
+	f := n.Float64()
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return nil
+	}
+	rv, _ := big.NewFloat(f).Int(nil)
+	return rv
+}
+
+func bigIntegerValue(i *big.Int) Value {
+	if i.IsInt64() {
+		return intValue(i.Int64())
+	}
+	f, _ := new(big.Float).SetInt(i).Float64()
+	return floatValue(f)
+}
+
+// Divide the integer parts of both numbers. NULL if the integer part of the divisor is 0, e.g. for 0.5
+func integerDivide(first, second NumberValue) Value {
+	a, ok1 := integerPart(first)
+	b, ok2 := integerPart(second)
+	if ok1 && ok2 {
+		if b == 0 {
+			return NULL_VALUE
+		} else if b == -1 {
+			return intValue(a).Neg() // -2^63 / -1 is not a valid int64
+		}
+		return intValue(a / b)
+	}
+	x, y := bigIntegerPart(first), bigIntegerPart(second)
+	if x == nil || y == nil || y.Sign() == 0 {
+		return NULL_VALUE
+	}
+	return bigIntegerValue(x.Quo(x, y))
+}
+
+// The remainder of integerDivide()
+func integerModulo(first, second NumberValue) Value {
+	a, ok1 := integerPart(first)
+	b, ok2 := integerPart(second)
+	if ok1 && ok2 {
+		if b == 0 {
+			return NULL_VALUE
+		}
+		return intValue(a % b)
+	}
+	x, y := bigIntegerPart(first), bigIntegerPart(second)
+	if x == nil || y == nil || y.Sign() == 0 {
+		return NULL_VALUE
+	}
+	return bigIntegerValue(x.Rem(x, y))
 }
