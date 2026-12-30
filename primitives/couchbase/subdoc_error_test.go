@@ -56,18 +56,18 @@ func (c failingConn) Write([]byte) (int, error) {
 // the operations that set values through the sub-document API are retried on a new connection after a connection
 // error, and return an error that isn't retried as it is
 func TestSubdocConnectionError(t *testing.T) {
-	xattrs := map[string]interface{}{"x": 1}
+	xattrs := map[string]any{"x": 1}
 	for name, op := range map[string]func(b *Bucket) error{
 		"SetsSubDoc": func(b *Bucket) error {
 			_, err := b.SetsSubDoc("k", []memcached.SubDocOp{{Path: "a", Value: []byte("1"), Counter: true}})
 			return err
 		},
 		"Write": func(b *Bucket) error {
-			_, _, err := b.WriteWithCAS("k", 0, 0, map[string]interface{}{}, xattrs, 0)
+			_, _, err := b.WriteWithCAS("k", 0, 0, map[string]any{}, xattrs, 0)
 			return err
 		},
 		"CasWithMeta": func(b *Bucket) error {
-			_, _, _, err := b.CasWithMeta("k", 0, 0, 1, map[string]interface{}{}, xattrs)
+			_, _, _, err := b.CasWithMeta("k", 0, 0, 1, map[string]any{}, xattrs)
 			return err
 		},
 	} {
