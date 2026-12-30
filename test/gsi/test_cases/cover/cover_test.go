@@ -89,10 +89,33 @@ func TestCover(t *testing.T) {
 	// MB-76331
 	runStmt(qc, "UPSERT INTO shellTest (KEY, VALUE) VALUES (\"mb76331_1\", {\"c\": [3]}), "+
 		"(\"mb76331_2\", {\"c\": [0, 5]})")
+	// MB-76687
+	runStmt(qc, "CREATE INDEX ixCover25 on shellTest(DISTINCT ARRAY v FOR v WITHIN mb76687 END)")
+	runStmt(qc, "CREATE INDEX ixCover26 on shellTest(ALL ARRAY v.x FOR v WITHIN mb76687 END)")
+	runStmt(qc, "CREATE INDEX ixCover27 on shellTest(DISTINCT ARRAY v FOR n:v IN mb76687 END)")
+	runStmt(qc, "CREATE INDEX ixCover28 on shellTest(DISTINCT ARRAY FLATTEN_KEYS(v.x, v.y) FOR v WITHIN mb76687 END)")
+	runStmt(qc, "CREATE INDEX ixCover29 on shellTest(DISTINCT ARRAY FLATTEN_KEYS(v.x, v.y) FOR n:v IN mb76687 END)")
+	runStmt(qc, "CREATE INDEX ixCover30 on shellTest(DISTINCT ARRAY (DISTINCT ARRAY FLATTEN_KEYS(w, v.x) "+
+		"FOR w WITHIN v.b END) FOR v IN mb76687 END)")
+	runStmt(qc, "CREATE INDEX ixCover31 on shellTest(DISTINCT ARRAY v FOR n:v WITHIN mb76687 END)")
+	runStmt(qc, "UPSERT INTO shellTest (KEY, VALUE) VALUES (\"mb76687_1\", {\"mb76687\": [1]}), "+
+		"(\"mb76687_2\", {\"mb76687\": [[1]]}), (\"mb76687_3\", {\"mb76687\": [{\"x\": 1}]}), "+
+		"(\"mb76687_4\", {\"mb76687\": {\"x\": 1}}), (\"mb76687_5\", {\"mb76687\": [2]}), "+
+		"(\"mb76687_6\", {\"mb76687\": [[{\"x\": 1}]]}), (\"mb76687_7\", {\"mb76687\": {\"y\": {\"x\": 1}}}), "+
+		"(\"mb76687_8\", {\"mb76687\": [{\"b\": [1]}]}), (\"mb76687_9\", {\"mb76687\": [{\"b\": [[1]]}]}), "+
+		"(\"mb76687_10\", {\"mb76687\": [{\"b\": {\"z\": 1}}]})")
 
 	runMatch("case_cover_bugs.json", false, true, qc, t)
 
 	runStmt(qc, "DELETE FROM shellTest USE KEYS [\"mb76331_1\", \"mb76331_2\"]")
+	runStmt(qc, "DELETE FROM shellTest WHERE META().id LIKE \"mb76687_%\"")
+	runStmt(qc, "DROP INDEX shellTest.ixCover25")
+	runStmt(qc, "DROP INDEX shellTest.ixCover26")
+	runStmt(qc, "DROP INDEX shellTest.ixCover27")
+	runStmt(qc, "DROP INDEX shellTest.ixCover28")
+	runStmt(qc, "DROP INDEX shellTest.ixCover29")
+	runStmt(qc, "DROP INDEX shellTest.ixCover30")
+	runStmt(qc, "DROP INDEX shellTest.ixCover31")
 	runStmt(qc, "DROP INDEX shellTest.ixCover16")
 	runStmt(qc, "DROP INDEX shellTest.ixCover20")
 	runStmt(qc, "DROP INDEX shellTest.ixCover21")

@@ -113,7 +113,10 @@ func (this *covers) VisitAny(expr *expression.Any) (interface{}, error) {
 	for i, k := range this.keys {
 		if all, ok := k.(*expression.All); ok {
 			keys := datastore.IndexKeys{&datastore.IndexKey{all, datastore.IK_NONE}}
-			if min, _, _, _ := SargableFor(expr, keys, (i != 0), true, nil, this.context, nil); min > 0 {
+			// MB-76687: the ANY predicate is covered only if the index key holds
+			// exactly its values (not a superset of them)
+			if min, _, _, _ := SargableFor(expr, keys, (i != 0), true, nil, this.context, nil); min > 0 &&
+				exactArrayKey(expr, all, nil) {
 				return map[string]*expression.Cover{
 					expr.String(): expression.NewCover(expr),
 				}, nil

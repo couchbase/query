@@ -239,6 +239,27 @@ func (this Bindings) SubsetOf(other Bindings) bool {
 	return true
 }
 
+// MB-76687: SubsetOf() allows IN bindings to use the bindings of an array index key with
+// WITHIN (which also holds nested values) or with a name variable (which also holds the field
+// values of an object), since the index key holds a superset of the values. Whether these
+// bindings (a SubsetOf other) hold exactly the same values as other: a name variable makes no
+// difference for WITHIN, which descends into objects too.
+func (this Bindings) SameElements(other Bindings) bool {
+	if len(this) != len(other) {
+		return false
+	}
+
+	for i, b := range this {
+		o := other[i]
+		if b.descend != o.descend ||
+			(!b.descend && (b.nameVariable == "") != (o.nameVariable == "")) {
+			return false
+		}
+	}
+
+	return true
+}
+
 func (this Bindings) RenameVariables(other Bindings) (BindingVarOptions, map[string]bool) {
 	if !this.SubsetOf(other) {
 		return BINDING_VARS_SAME, nil
