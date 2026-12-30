@@ -1,0 +1,89 @@
+[
+    {
+        "description": "MB-76609, part 1: GROUP BY alias of an expression with a correlated subquery",
+        "statements": "SELECT g, COUNT(*) AS n FROM [1, 2] AS v GROUP BY (SELECT RAW COUNT(*) FROM [1, 2, 2] AS w WHERE w = v)[0] AS g ORDER BY g",
+        "results": [
+            {
+                "g": 1,
+                "n": 1
+            },
+            {
+                "g": 2,
+                "n": 1
+            }
+        ]
+    },
+    {
+        "description": "MB-76609, part 2: GROUP BY alias of an expression with a correlated subquery, alias not used",
+        "statements": "SELECT COUNT(*) AS n FROM [1, 2] AS v GROUP BY (SELECT RAW COUNT(*) FROM [1, 2, 2] AS w WHERE w = v)[0] AS g",
+        "results": [
+            {
+                "n": 1
+            },
+            {
+                "n": 1
+            }
+        ]
+    },
+    {
+        "description": "MB-76609, part 3: GROUP BY alias of an expression with a correlated subquery, in HAVING, LETTING and ORDER BY",
+        "statements": "SELECT g, h, COUNT(*) AS n FROM [1, 2, 3] AS v GROUP BY (SELECT RAW COUNT(*) FROM [1, 2, 2, 3] AS w WHERE w = v)[0] AS g LETTING h = g * 10 HAVING g > 0 ORDER BY g DESC",
+        "results": [
+            {
+                "g": 2,
+                "h": 20,
+                "n": 1
+            },
+            {
+                "g": 1,
+                "h": 10,
+                "n": 2
+            }
+        ]
+    },
+    {
+        "description": "MB-76609, part 4: GROUP BY alias of an expression with a correlated subquery on the second group key only",
+        "statements": "SELECT v, g, COUNT(*) AS n FROM [1, 2, 2, 3] AS v GROUP BY v, (SELECT RAW COUNT(*) FROM [1, 2, 2, 3] AS w WHERE w = v)[0] AS g ORDER BY v",
+        "results": [
+            {
+                "v": 1,
+                "g": 1,
+                "n": 1
+            },
+            {
+                "v": 2,
+                "g": 2,
+                "n": 2
+            },
+            {
+                "v": 3,
+                "g": 1,
+                "n": 1
+            }
+        ]
+    },
+    {
+        "description": "MB-76609, part 5: GROUP BY alias of an expression with a correlated subquery, with GROUP AS",
+        "statements": "SELECT g, ARRAY_SORT(ARRAY x.v FOR x IN grp END) AS vs FROM [1, 2, 3] AS v GROUP BY (SELECT RAW COUNT(*) FROM [1, 2, 2, 3] AS w WHERE w = v)[0] AS g GROUP AS grp ORDER BY g",
+        "results": [
+            {
+                "g": 1,
+                "vs": [
+                    1,
+                    3
+                ]
+            },
+            {
+                "g": 2,
+                "vs": [
+                    2
+                ]
+            }
+        ]
+    },
+    {
+        "description": "MB-76609, part 6: GROUP BY alias of a volatile expression with a correlated subquery is still checked against the group keys",
+        "statements": "SELECT g, COUNT(*) AS n FROM [1, 2] AS v GROUP BY (SELECT RAW COUNT(*) FROM [1, 2, 2] AS w WHERE w = v AND RANDOM() >= 0)[0] AS g",
+        "errorCode": 4210
+    }
+]

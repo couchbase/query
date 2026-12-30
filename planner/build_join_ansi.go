@@ -1216,6 +1216,15 @@ func (this *builder) buildHashJoinOp(right algebra.SimpleFromTerm, left algebra.
 			firstOnlyRight := firstReadsRight && len(firstRefs) == 1
 			secondOnlyRight := secondReadsRight && len(secondRefs) == 1
 
+			// MB-76783: the other side is evaluated on the left-hand side of the join,
+			// so it can only reference keyspaces already available there, e.g. not an
+			// UNNEST alias when the UNNEST is done after the join
+			if firstOnlyRight && !secondReadsRight && !this.allPlanDone(secondRefs) {
+				continue
+			} else if secondOnlyRight && !firstReadsRight && !this.allPlanDone(firstRefs) {
+				continue
+			}
+
 			found := false
 			if firstOnlyRight && !secondReadsRight {
 				rightExprs = append(rightExprs, first.Copy())
@@ -2570,4 +2579,14 @@ func checkBaseBuildBFAliases(probeAliases map[string]map[string]bool, buildAlias
 	if compact {
 		op.CompactBuildBitFilters()
 	}
+}
+
+// whether all the keyspaces in refs are already planned (available on the left-hand side of a join)
+func (this *builder) allPlanDone(refs map[string]string) bool {
+	for ks, _ := range refs {
+		if baseKeyspace, ok := this.baseKeyspaces[ks]; !ok || !baseKeyspace.PlanDone() {
+			return false
+		}
+	}
+	return true
 }
