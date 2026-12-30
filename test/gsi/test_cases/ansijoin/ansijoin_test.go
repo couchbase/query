@@ -239,6 +239,23 @@ func TestAnsiJoin(t *testing.T) {
 	runStmt(qc, "DROP INDEX orders.ord_ne_ix2")
 	runStmt(qc, "DROP INDEX orders.ord_ne_ix3")
 
+	// MB-76826: an ON-clause $confirm OR a join condition, with the value of $confirm sent with
+	// the query: the filter left after the parameter is put in is still part of the ON-clause
+	runStmt(qc, "CREATE PRIMARY INDEX ord_op_pix ON orders")
+	runStmt(qc, "CREATE INDEX ord_op_ix1 ON orders(dept) WHERE test_id = \"onclause_param\"")
+	runStmt(qc, "CREATE INDEX ord_op_ix2 ON orders(`no`) WHERE test_id = \"onclause_param\"")
+	runStmt(qc, "INSERT INTO orders (KEY, VALUE) "+
+		"VALUES (\"op_e1\", {\"test_id\": \"onclause_param\", \"dept\": 1}), "+
+		"VALUES (\"op_e2\", {\"test_id\": \"onclause_param\", \"dept\": 2}), "+
+		"VALUES (\"op_d1\", {\"test_id\": \"onclause_param\", \"no\": 1})")
+
+	runMatch("case_ansijoin_onclause_param.json", false, true, qc, t)
+
+	runStmt(qc, "DELETE FROM orders WHERE test_id = \"onclause_param\"")
+	runStmt(qc, "DROP INDEX orders.ord_op_pix")
+	runStmt(qc, "DROP INDEX orders.ord_op_ix1")
+	runStmt(qc, "DROP INDEX orders.ord_op_ix2")
+
 	// DELETE optimizer statistics
 	runStmt(qc, "UPDATE STATISTICS FOR purchase DELETE ALL")
 	runStmt(qc, "UPDATE STATISTICS FOR customer DELETE ALL")

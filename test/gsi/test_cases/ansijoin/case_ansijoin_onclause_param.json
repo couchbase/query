@@ -1,0 +1,96 @@
+[
+    {
+        "testcase": "MB-76826, part 1: an outer join keeps the rows without a match when the ON-clause is $confirm OR a join condition and $confirm is FALSE",
+        "namedArgs": {
+            "confirm": false
+        },
+        "statements": "SELECT (SELECT META(e).id AS emp, META(d).id AS dept FROM orders AS e LEFT JOIN orders AS d ON ($confirm OR d.`no` = e.dept) AND d.test_id = \"onclause_param\" WHERE e.test_id = \"onclause_param\" AND e.dept IS NOT MISSING ORDER BY emp) AS left_join, (SELECT META(e).id AS emp, META(d).id AS dept FROM orders AS e LEFT JOIN orders AS d USE HASH(BUILD) ON ($confirm OR d.`no` = e.dept) AND d.test_id = \"onclause_param\" WHERE e.test_id = \"onclause_param\" AND e.dept IS NOT MISSING ORDER BY emp) AS use_hash, (SELECT META(e).id AS emp, META(d).id AS dept FROM orders AS e LEFT JOIN orders AS d ON (d.`no` = e.dept OR $confirm) AND d.test_id = \"onclause_param\" WHERE e.test_id = \"onclause_param\" AND e.dept IS NOT MISSING ORDER BY emp) AS param_last, (SELECT META(e).id AS emp, META(d).id AS dept FROM orders AS d RIGHT JOIN orders AS e ON ($confirm OR d.`no` = e.dept) AND d.test_id = \"onclause_param\" WHERE e.test_id = \"onclause_param\" AND e.dept IS NOT MISSING ORDER BY emp) AS right_join",
+        "results": [
+            {
+                "left_join": [
+                    {
+                        "emp": "op_e1",
+                        "dept": "op_d1"
+                    },
+                    {
+                        "emp": "op_e2"
+                    }
+                ],
+                "use_hash": [
+                    {
+                        "emp": "op_e1",
+                        "dept": "op_d1"
+                    },
+                    {
+                        "emp": "op_e2"
+                    }
+                ],
+                "param_last": [
+                    {
+                        "emp": "op_e1",
+                        "dept": "op_d1"
+                    },
+                    {
+                        "emp": "op_e2"
+                    }
+                ],
+                "right_join": [
+                    {
+                        "emp": "op_e1",
+                        "dept": "op_d1"
+                    },
+                    {
+                        "emp": "op_e2"
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76826, part 2: an outer join keeps the rows without a match when the ON-clause is $confirm OR a join condition and $confirm is NULL",
+        "namedArgs": {
+            "confirm": null
+        },
+        "statements": "SELECT (SELECT META(e).id AS emp, META(d).id AS dept FROM orders AS e LEFT JOIN orders AS d ON ($confirm OR d.`no` = e.dept) AND d.test_id = \"onclause_param\" WHERE e.test_id = \"onclause_param\" AND e.dept IS NOT MISSING ORDER BY emp) AS left_join, (SELECT META(e).id AS emp, META(d).id AS dept FROM orders AS e LEFT JOIN orders AS d USE HASH(BUILD) ON ($confirm OR d.`no` = e.dept) AND d.test_id = \"onclause_param\" WHERE e.test_id = \"onclause_param\" AND e.dept IS NOT MISSING ORDER BY emp) AS use_hash, (SELECT META(e).id AS emp, META(d).id AS dept FROM orders AS e LEFT JOIN orders AS d ON (d.`no` = e.dept OR $confirm) AND d.test_id = \"onclause_param\" WHERE e.test_id = \"onclause_param\" AND e.dept IS NOT MISSING ORDER BY emp) AS param_last, (SELECT META(e).id AS emp, META(d).id AS dept FROM orders AS d RIGHT JOIN orders AS e ON ($confirm OR d.`no` = e.dept) AND d.test_id = \"onclause_param\" WHERE e.test_id = \"onclause_param\" AND e.dept IS NOT MISSING ORDER BY emp) AS right_join",
+        "results": [
+            {
+                "left_join": [
+                    {
+                        "emp": "op_e1",
+                        "dept": "op_d1"
+                    },
+                    {
+                        "emp": "op_e2"
+                    }
+                ],
+                "use_hash": [
+                    {
+                        "emp": "op_e1",
+                        "dept": "op_d1"
+                    },
+                    {
+                        "emp": "op_e2"
+                    }
+                ],
+                "param_last": [
+                    {
+                        "emp": "op_e1",
+                        "dept": "op_d1"
+                    },
+                    {
+                        "emp": "op_e2"
+                    }
+                ],
+                "right_join": [
+                    {
+                        "emp": "op_e1",
+                        "dept": "op_d1"
+                    },
+                    {
+                        "emp": "op_e2"
+                    }
+                ]
+            }
+        ]
+    }
+]
