@@ -95,7 +95,8 @@ func evaluateLength(arg value.Value, runes bool) (value.Value, error) {
 		if runes {
 			return value.NewValue(utf8.RuneCountInString(arg.ToString())), nil
 		}
-		return value.NewValue(arg.Size()), nil
+		// Size() is the memory used, when the value is annotated (ex: from UNNEST or RAW subquery)
+		return value.NewValue(len(arg.ToString())), nil
 	case value.OBJECT:
 		oa := arg.Actual().(map[string]any)
 		return value.NewValue(len(oa)), nil
@@ -103,6 +104,9 @@ func evaluateLength(arg value.Value, runes bool) (value.Value, error) {
 		aa := arg.Actual().([]any)
 		return value.NewValue(len(aa)), nil
 	case value.BINARY:
+		if b, ok := arg.Actual().([]byte); ok {
+			return value.NewValue(len(b)), nil
+		}
 		return value.NewValue(arg.Size()), nil
 	case value.BOOLEAN:
 		return value.ONE_VALUE, nil

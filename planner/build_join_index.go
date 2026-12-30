@@ -41,7 +41,8 @@ func (this *builder) buildIndexJoin(keyspace datastore.Keyspace,
 			rightKeyspace, covers != nil, index,
 			this.context.RequestId(), this.advisorValidate(), this.context)
 	}
-	scan := plan.NewIndexJoin(keyspace, node, index, subPaths, covers, filterCovers, cost, cardinality, size, frCost)
+	scan := plan.NewIndexJoin(keyspace, node, index, subPaths, covers, filterCovers, cost, cardinality, size, frCost,
+		this.joinDeltaKeyspace(node.Right()))
 	if covers != nil {
 		this.coveringScans = append(this.coveringScans, scan)
 	}
@@ -76,7 +77,15 @@ func (this *builder) buildIndexNest(keyspace datastore.Keyspace,
 
 	this.extractIndexJoin(index, keyspace, node.Right(), false, cost, cardinality)
 
-	return plan.NewIndexNest(keyspace, node, index, subPaths, cost, cardinality, size, frCost), nil
+	return plan.NewIndexNest(keyspace, node, index, subPaths, cost, cardinality, size, frCost,
+		this.joinDeltaKeyspace(node.Right())), nil
+}
+
+// Has the transaction changed the keyspace? The index doesn't have the changes
+func (this *builder) joinDeltaKeyspace(node *algebra.KeyspaceTerm) bool {
+	name := base.GetKeyspaceName(this.baseKeyspaces, node.Alias())
+	this.collectIndexKeyspaceNames(name)
+	return this.context.HasDeltaKeyspace(name)
 }
 
 func (this *builder) buildJoinScan(keyspace datastore.Keyspace, node *algebra.KeyspaceTerm, op string) (
@@ -187,7 +196,8 @@ func (this *builder) buildCoveringJoinScan(secondaries map[datastore.Index]*inde
 	node *algebra.KeyspaceTerm, op string, pred expression.Expression) (
 	datastore.Index, expression.Covers, map[*expression.Cover]value.Value, error) {
 
-	if this.cover != nil && op == "join" {
+	// the documents changed by the transaction are fetched, so the join can't be covered
+	if this.cover != nil && op == "join" && !this.joinDeltaKeyspace(node) {
 		alias := node.Alias()
 		id := expression.NewField(
 			expression.NewMeta(expression.NewIdentifier(alias)),

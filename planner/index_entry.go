@@ -51,6 +51,7 @@ const (
 	IE_HAS_REDUNDANT_SARG_KEY
 	IE_INLINE_FILTER_ALL  // inline filter (plus exact include spans) contains all filters
 	IE_INLINE_FILTER_COST // inline filter selectivity included in index scan cost (LIMIT pushdown)
+	IE_SEARCH_MAYBE_KNN   // the query is a parameter without a value (PREPARE)
 )
 
 type indexEntry struct {
@@ -94,6 +95,7 @@ type indexEntry struct {
 	exactFilters         map[*base.Filter]bool
 	exactIncludeFilters  map[*base.Filter]bool
 	indexFilters         expression.Expressions
+	allFilters           bool // builder.knnOr: indexFilters and the index condition have all of the filters
 	orderExprs           expression.Expressions
 	partialSortTermCount int
 }

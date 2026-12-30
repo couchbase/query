@@ -57,6 +57,7 @@ type exprClassifier struct {
 	recurseGroup    uint64 // origGroup of the filters split from recurseExpr
 	recursionJoin   bool
 	recurseJoinExpr expression.Expression
+	onclauseTerm    expression.Expression
 	isOnclause      bool
 	extraExpr       expression.Expression
 	doSelec         bool
@@ -107,6 +108,9 @@ func (this *exprClassifier) VisitAnd(expr *expression.And) (any, error) {
 }
 
 func (this *exprClassifier) VisitOr(expr *expression.Or) (any, error) {
+
+	// terms of expr can be removed
+	defer this.setOnclauseTerm(expr)()
 
 	or, truth := expression.FlattenOr(expr)
 	if truth {
@@ -370,7 +374,18 @@ func (this *exprClassifier) VisitAll(pred *expression.All) (any, error) {
 	return this.visitDefault(pred)
 }
 
+// Remember the term of the ON-clause for the filters made from it. Not changed for the terms that it is split into.
+func (this *exprClassifier) setOnclauseTerm(expr expression.Expression) func() {
+	if !this.isOnclause || this.onclauseTerm != nil {
+		return func() {}
+	}
+	this.onclauseTerm = expr
+	return func() { this.onclauseTerm = nil }
+}
+
 func (this *exprClassifier) visitDefault(expr expression.Expression) (any, error) {
+	defer this.setOnclauseTerm(expr)()
+
 	keyspaces, err := expression.CountKeySpaces(expr, this.keyspaceNames)
 	if err != nil {
 		return nil, err
@@ -508,6 +523,7 @@ func (this *exprClassifier) visitDefault(expr expression.Expression) (any, error
 		if hasSubq {
 			filter.SetSubq()
 		}
+		filter.SetOnclauseTerm(this.onclauseTerm)
 		if notPushable {
 			filter.SetNotPushable()
 		}
@@ -552,6 +568,7 @@ func (this *exprClassifier) visitDefault(expr expression.Expression) (any, error
 					newOrigKeyspaces[baseKspace.Name()] = baseKspace.Keyspace()
 					newFilter := base.NewFilter(newPred, newOrigPred, newKeyspaces,
 						newOrigKeyspaces, this.isOnclause, orIsJoin)
+					newFilter.SetOnclauseTerm(this.onclauseTerm)
 					if this.doSelec && !baseKspace.IsUnnest() && baseKspace.DocCount() >= 0 {
 						optFilterSelectivity(newFilter, this.advisorValidate, this.context)
 						newFilter.SetOptBits(baseKspace.OptBit())

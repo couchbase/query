@@ -80,6 +80,13 @@ func (this *MultiKeyObjects) Accept(visitor Visitor) (any, error) {
 func (this *MultiKeyObjects) Type() value.Type { return value.ARRAY }
 
 /*
+The result for MISSING is an empty array, NULL can be the value of a field.
+*/
+func (this *MultiKeyObjects) PropagatesMissing() bool { return false }
+
+func (this *MultiKeyObjects) PropagatesNull() bool { return false }
+
+/*
 Expansion only happens when the argument is written as an object
 construction expression (e.g. { "a": a.b.c, "d": d.e }): its fields are
 grouped by the common base each one's dotted path is built on (see

@@ -1,0 +1,118 @@
+[
+    {
+        "testcase": "LIMIT, OR with an index per arm",
+        "statements": "SELECT COUNT(*) AS cnt FROM orders WHERE test_id = 'indexga' AND type = 'limit' AND (c1 = 1 OR c2 = 2) LIMIT 1",
+        "results": [
+            {
+                "cnt": 5
+            }
+        ]
+    },
+    {
+        "testcase": "LIMIT, OR with an index per arm, GROUP BY",
+        "statements": "SELECT c3, COUNT(*) AS cnt FROM orders WHERE test_id = 'indexga' AND type = 'limit' AND (c1 = 1 OR c2 = 2) GROUP BY c3 LIMIT 1",
+        "results": [
+            {
+                "c3": 1,
+                "cnt": 5
+            }
+        ]
+    },
+    {
+        "testcase": "LIMIT and OFFSET, OR with an index per arm",
+        "statements": "SELECT SUM(c1) AS s FROM orders WHERE test_id = 'indexga' AND type = 'limit' AND (c1 = 1 OR c2 = 2) LIMIT 1 OFFSET 0",
+        "results": [
+            {
+                "s": 7
+            }
+        ]
+    },
+    {
+        "testcase": "LIMIT, OR with an index per arm, no GROUP BY",
+        "statements": "SELECT c3 FROM orders WHERE test_id = 'indexga' AND type = 'limit' AND (c1 = 1 OR c2 = 2) LIMIT 2",
+        "results": [
+            {
+                "c3": 1
+            },
+            {
+                "c3": 1
+            }
+        ]
+    },
+    {
+        "testcase": "LIMIT, GROUP BY constant",
+        "statements": "SELECT 'x' AS g, COUNT(*) AS cnt FROM orders WHERE test_id = 'indexga' AND type = 'limit' AND c4 > 0 GROUP BY 'x' LIMIT 1",
+        "results": [
+            {
+                "g": "x",
+                "cnt": 6
+            }
+        ]
+    },
+    {
+        "testcase": "ORDER BY and LIMIT, GROUP BY key and constant",
+        "statements": "SELECT c4, COUNT(*) AS cnt FROM orders WHERE test_id = 'indexga' AND type = 'limit' AND c4 > 0 GROUP BY c4, 'x' ORDER BY c4 LIMIT 1",
+        "results": [
+            {
+                "c4": 1,
+                "cnt": 3
+            }
+        ]
+    },
+    {
+        "testcase": "ORDER BY, GROUP BY key and constant",
+        "statements": "SELECT c4, COUNT(*) AS cnt FROM orders WHERE test_id = 'indexga' AND type = 'limit' AND c4 > 0 GROUP BY c4, 'x' ORDER BY c4",
+        "results": [
+            {
+                "c4": 1,
+                "cnt": 3
+            },
+            {
+                "c4": 2,
+                "cnt": 2
+            },
+            {
+                "c4": 3,
+                "cnt": 1
+            }
+        ]
+    },
+    {
+        "testcase": "OFFSET, GROUP BY constant",
+        "statements": "SELECT 'x' AS g, COUNT(*) AS cnt FROM orders WHERE test_id = 'indexga' AND type = 'limit' AND c4 > 0 GROUP BY 'x' OFFSET 1",
+        "results": []
+    },
+    {
+        "testcase": "ORDER BY and OFFSET, GROUP BY key and constant",
+        "statements": "SELECT c4, COUNT(*) AS cnt FROM orders WHERE test_id = 'indexga' AND type = 'limit' AND c4 > 0 GROUP BY c4, 'x' ORDER BY c4 OFFSET 1",
+        "results": [
+            {
+                "c4": 2,
+                "cnt": 2
+            },
+            {
+                "c4": 3,
+                "cnt": 1
+            }
+        ]
+    },
+    {
+        "testcase": "LIMIT, GROUP BY key is pushed",
+        "statements": "SELECT c4, COUNT(*) AS cnt FROM orders WHERE test_id = 'indexga' AND type = 'limit' AND c4 > 0 GROUP BY c4 ORDER BY c4 LIMIT 1",
+        "results": [
+            {
+                "c4": 1,
+                "cnt": 3
+            }
+        ],
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.plan.`~children` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index_group_aggs` IS NOT MISSING AND v.`limit` = '1' END"
+        }
+    }
+]

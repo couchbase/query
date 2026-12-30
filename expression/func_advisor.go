@@ -68,6 +68,11 @@ func (this *Advisor) Type() value.Type {
 	return value.OBJECT
 }
 
+/*
+The result for NULL is an empty array.
+*/
+func (this *Advisor) PropagatesNull() bool { return false }
+
 func (this *Advisor) Evaluate(item value.Value, context Context) (value.Value, error) {
 	if context == nil {
 		return nil, errors.NewNilEvaluateParamError("context")

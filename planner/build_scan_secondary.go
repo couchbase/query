@@ -120,6 +120,17 @@ func (this *builder) buildCreateSecondaryScan(indexes, flex map[datastore.Index]
 		}
 	}
 
+	if flexHasKNN(flex) {
+		// The FTS Flex index does the vector search of ORDER BY. A GSI vector index does that too, and with the predicates that
+		// are not in the FTS index: don't use both
+		for _, entry := range indexes {
+			if entry.HasFlag(IE_VECTOR_KEY_SARGABLE) {
+				flex = nil
+				break
+			}
+		}
+	}
+
 	orderEntry, limit, searchOrders := this.buildSecondaryScanPushdowns(indexes, flex, searchSargables, pred, node)
 
 	// Ordering scan, if any, will go into scans[0]
@@ -151,11 +162,15 @@ func (this *builder) buildCreateSecondaryScan(indexes, flex map[datastore.Index]
 
 	// if SEARCH() function is doing vector search, we cannot evaluate the SEARCH() function
 	// as a filter, it must be evaluated by IndexFtsSearch
-	hasSearchKNN := false
+	numKNN := 0
 	for _, entry := range searchSargables {
 		if entry.HasFlag(IE_SEARCH_KNN) {
-			hasSearchKNN = true
-			break
+			numKNN++
+		}
+	}
+	for _, entry := range flex {
+		if entry.HasFlag(IE_SEARCH_KNN) {
+			numKNN++
 		}
 	}
 
@@ -291,9 +306,17 @@ func (this *builder) buildCreateSecondaryScan(indexes, flex map[datastore.Index]
 			}
 		}
 
+		if this.knnOr && (evaluatesAllFilters(entry, scan) || this.checkExactSpans(entry, baseKeyspace.DnfPred(),
+			baseKeyspace.OrigPred(), node.Alias(), nil, nil,
+			implicitAnyFilterCover(entry, this.context.FeatureControls(), pred, baseKeyspace.OrigPred()))) {
+			this.exactScan = scan
+		}
+
 		if orderEntry != nil && index == orderEntry.index {
-			// if a vector index provides order, use it (no intersect scan)
-			if vector && !hasSearchKNN {
+			// if a vector index provides order, use it (no intersect scan), except if SEARCH() does or may do vector search, or
+			// if searchPagination() has reset the ORDER BY and LIMIT that early order needs
+			if vector && numKNN == 0 && !searchHasKNN(searchSargables) &&
+				(len(searchSargables) == 0 || !entry.HasFlag(IE_HAS_EARLY_ORDER)) {
 				return scan, len(entry.sargKeys), nil
 			}
 			scans[0] = scan
@@ -323,7 +346,7 @@ func (this *builder) buildCreateSecondaryScan(indexes, flex map[datastore.Index]
 		scan := this.CreateFTSSearch(index, node, sfn, sOrders, nil, nil, hasDeltaKeyspace, entry.HasFlag(IE_SEARCH_KNN))
 		if entry == orderEntry {
 			// if a vector index provides order, use it (no intersect scan)
-			if entry.HasFlag(IE_SEARCH_KNN) && !hasSearchKNN {
+			if entry.HasFlag(IE_SEARCH_KNN) && numKNN == 1 {
 				return scan, entry.maxKeys, nil
 			}
 			scans[0] = scan
@@ -346,9 +369,12 @@ func (this *builder) buildCreateSecondaryScan(indexes, flex map[datastore.Index]
 		this.collectIndexKeyspaceNames(baseKeyspace.Keyspace())
 		scan := this.CreateFTSSearch(entry.index, node, sfn, sOrders, nil, nil,
 			hasDeltaKeyspace, entry.HasFlag(IE_SEARCH_KNN))
+		if this.knnOr && entry.exactSpans && pred != nil && pred.EquivalentTo(sfn) {
+			this.exactScan = scan
+		}
 		if entry == orderEntry {
 			// if a vector index provides order, use it (no intersect scan)
-			if entry.HasFlag(IE_SEARCH_KNN) {
+			if entry.HasFlag(IE_SEARCH_KNN) && numKNN == 1 {
 				return scan, entry.maxKeys, nil
 			}
 			scans[0] = scan
@@ -361,7 +387,7 @@ func (this *builder) buildCreateSecondaryScan(indexes, flex map[datastore.Index]
 		}
 	}
 
-	if hasSearchKNN {
+	if searchHasKNN(searchSargables) || flexHasKNN(flex) {
 		indexAll = true
 	}
 
@@ -409,6 +435,21 @@ func (this *builder) buildCreateSecondaryScan(indexes, flex map[datastore.Index]
 	}
 }
 
+// Whether the scan only returns documents that match all predicates on the keyspace, as its filter has those that the index
+// condition doesn't imply. The spans may not be exact.
+func evaluatesAllFilters(entry *indexEntry, scan plan.SecondaryScan) bool {
+	if !entry.allFilters || entry.HasFlag(IE_VECTOR_KEY_SARGABLE) {
+		return false
+	} else if len(entry.indexFilters) == 0 {
+		return true
+	}
+	if distinct, ok := scan.(*plan.DistinctScan); ok {
+		scan = distinct.Scan()
+	}
+	iscan3, ok := scan.(*plan.IndexScan3)
+	return ok && iscan3.Filter() != nil
+}
+
 func hasPagedFlexEntry(flex map[datastore.Index]*indexEntry) bool {
 	for _, entry := range flex {
 		if entry.IsPushDownProperty(_PUSHDOWN_ORDER | _PUSHDOWN_LIMIT | _PUSHDOWN_OFFSET) {
@@ -420,7 +461,16 @@ func hasPagedFlexEntry(flex map[datastore.Index]*indexEntry) bool {
 
 func searchHasKNN(searchSargables []*indexEntry) bool {
 	for _, entry := range searchSargables {
-		if entry.HasFlag(IE_SEARCH_KNN) {
+		if entry.HasFlag(IE_SEARCH_KNN) || entry.HasFlag(IE_SEARCH_MAYBE_KNN) {
+			return true
+		}
+	}
+	return false
+}
+
+func flexHasKNN(flex map[datastore.Index]*indexEntry) bool {
+	for _, entry := range flex {
+		if entry.HasFlag(IE_SEARCH_KNN) || entry.HasFlag(IE_SEARCH_MAYBE_KNN) {
 			return true
 		}
 	}
@@ -541,6 +591,11 @@ func (this *builder) sargableIndexes(indexes []datastore.Index, pred, subset, vp
 	flexVecPred, err := this.context.ReplaceParameters(vpred, false)
 	if err != nil {
 		return
+	}
+
+	if flexVecPred != nil && this.hasKnnSearch(formalizer.Keyspace(), nil) {
+		// The FTS Flex index can do only one vector search, the one of SEARCH() is not optional
+		flexVecPred = nil
 	}
 
 	sargables = make(map[datastore.Index]*indexEntry, len(indexes))
@@ -1527,8 +1582,11 @@ func (this *builder) eqJoinFilter(fl *base.Filter, alias string) (bool, expressi
 func (this *builder) getIndexFilters(entry *indexEntry, node *algebra.KeyspaceTerm,
 	baseKeyspace *base.BaseKeyspace, id expression.Expression) (err error) {
 
+	entry.allFilters = false
+
 	// special case, if the span is an empty span, no need to proceed
 	if isSpecialSargSpan(entry.spans, plan.RANGE_EMPTY_SPAN) {
+		entry.allFilters = this.knnOr
 		return nil
 	}
 
@@ -1711,7 +1769,7 @@ func (this *builder) getIndexFilters(entry *indexEntry, node *algebra.KeyspaceTe
 					var sortCard float64
 					if entry.IsPushDownProperty(_PUSHDOWN_EXACTSPANS) {
 						if cons {
-							sortCard = float64(nlimit + noffset)
+							sortCard = float64(nlimit) + float64(max(noffset, 0))
 						} else {
 							// in case limit/offset is not constant, for
 							// costing purpose here assume half of the
@@ -1748,6 +1806,8 @@ func (this *builder) getIndexFilters(entry *indexEntry, node *algebra.KeyspaceTe
 		if index6, ok := index.(datastore.Index6); ok && index6.IsBhive() {
 			inline = true
 		}
+		allFilters := this.knnOr
+		nHandled := 0 // filters evaluated by the index condition or the filter of the scan
 	filterloop:
 		for _, fl := range filters {
 			if fl.IsOnclause() {
@@ -1781,12 +1841,12 @@ func (this *builder) getIndexFilters(entry *indexEntry, node *algebra.KeyspaceTe
 			fltrExpr := fl.FltrExpr()
 			derived := false
 			orig := false
+			_, exact := entry.exactFilters[fl]
 			if chkOr || chkUnnest {
-				fltr := this.orGetIndexFilter(fltrExpr, entry, baseKeyspace, missing, skip)
-				if fltr == nil {
-					continue
-				}
-			} else if _, ok := entry.exactFilters[fl]; ok {
+				exact = this.orGetIndexFilter(fltrExpr, entry, baseKeyspace, missing, skip) == nil
+			}
+			// with allFilters, also keep the filters used to generate exact spans: the combined spans aren't exact
+			if exact && !allFilters {
 				// Skip the filters used to generate exact spans since these are
 				// supposedly evaluated by the indexer already.
 				// It is possible that a span starts out exact but was turned to non-exact
@@ -1801,6 +1861,7 @@ func (this *builder) getIndexFilters(entry *indexEntry, node *algebra.KeyspaceTe
 				if err != nil {
 					return
 				} else if implied {
+					nHandled++
 					continue
 				}
 			}
@@ -1813,6 +1874,7 @@ func (this *builder) getIndexFilters(entry *indexEntry, node *algebra.KeyspaceTe
 				if origExcluded {
 					// use the derived term itself
 					derived = false
+					allFilters = false
 				} else if fl.OrigExpr() != nil {
 					fltrExpr = fl.OrigExpr()
 					orig = true
@@ -1848,7 +1910,8 @@ func (this *builder) getIndexFilters(entry *indexEntry, node *algebra.KeyspaceTe
 			}
 			if covered {
 				if !fl.IsJoin() {
-					if useCBO {
+					nHandled++
+					if useCBO && !exact {
 						if fl.Selec() > 0.0 {
 							// filters marked with EXPR_DEFAULT_LIKE has its
 							// selectivity already accounted for in spans
@@ -1885,6 +1948,7 @@ func (this *builder) getIndexFilters(entry *indexEntry, node *algebra.KeyspaceTe
 				}
 			}
 		}
+		entry.allFilters = allFilters && nHandled == len(filters)
 	}
 
 	if splitFilters && len(origGroups) > 0 {

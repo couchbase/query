@@ -201,7 +201,10 @@ func (this *valueExchange) move(dest *valueExchange) {
 	if cap(this.items) == 1 {
 		dest.items = dest.localValues[0:1:1]
 	} else {
-		*dest = *this
+
+		// only items needs to move: children is pooled and belongs to
+		// the source, and all other fields are still zero/nil
+		dest.items = this.items
 		this.items = this.localValues[0:1:1]
 	}
 }

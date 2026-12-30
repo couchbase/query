@@ -24,6 +24,7 @@ type Unnest struct {
 	timeSeries     bool
 	timeSeriesData *expression.TimeSeriesData
 	aliasMap       map[string]string
+	annotated      bool // the current element is an annotated value
 }
 
 func NewUnnest(plan *plan.Unnest, context *Context, aliasMap map[string]string) *Unnest {
@@ -111,11 +112,7 @@ func (this *Unnest) processItem(item value.AnnotatedValue, context *Context) boo
 	for {
 		// av and actv are reused if filter evaluation fails for an item, and reset to nil
 		// if filter evaluation passes (see below when pass == true).
-		if actv == nil {
-			actv = value.NewAnnotatedValue(act)
-		} else {
-			actv.SetValue(act)
-		}
+		actv = this.setElement(actv, act, av, unnestAlias)
 		actv.SetAttachment(value.ATT_UNNEST_POSITION, idx)
 
 		idx++
@@ -192,6 +189,32 @@ func (this *Unnest) processItem(item value.AnnotatedValue, context *Context) boo
 	}
 
 	return true
+}
+
+// The annotated value for the element act. actv, the one of the previous element, is reused if that one didn't pass the filter,
+// it is the unnestAlias of av. The attachments and the value of actv are changed: an element that is an annotated value (ex: a
+// row of a RAW subquery) can be in other rows or elements too, use a new one with the same value.
+func (this *Unnest) setElement(actv value.AnnotatedValue, act value.Value, av value.AnnotatedValue,
+	unnestAlias string) value.AnnotatedValue {
+
+	elem, ok := act.(value.AnnotatedValue)
+	if actv != nil && !ok && !this.annotated {
+		actv.SetValue(act)
+		return actv
+	}
+
+	prev := actv
+	this.annotated = ok
+	if ok {
+		actv = value.NewSharedAnnotatedValue(elem)
+	} else {
+		actv = value.NewAnnotatedValue(act)
+	}
+	if prev != nil {
+		av.SetField(unnestAlias, actv)
+		prev.Recycle()
+	}
+	return actv
 }
 
 // MB-76605: for an outer unnest, an item without array elements (the UNNEST expression is
@@ -364,11 +387,7 @@ func (this *Unnest) processTimeSeriesItem(item value.AnnotatedValue, context *Co
 
 	// iterate of over timeseries data points
 	for {
-		if actv == nil {
-			actv = value.NewAnnotatedValue(act)
-		} else {
-			actv.SetValue(act)
-		}
+		actv = this.setElement(actv, act, av, unnestAlias)
 		actv.SetAttachment(value.ATT_UNNEST_POSITION, idx-1)
 
 		nextAct, idx, isValidIndex = this.timeSeriesData.GetNextValue(idx)

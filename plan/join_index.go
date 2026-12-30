@@ -33,12 +33,14 @@ type IndexJoin struct {
 	covers       expression.Covers
 	filterCovers map[*expression.Cover]value.Value
 	subPaths     []string
+
+	hasDeltaKeyspace bool
 }
 
 func NewIndexJoin(keyspace datastore.Keyspace, join *algebra.IndexJoin,
 	index datastore.Index, subPaths []string, covers expression.Covers,
 	filterCovers map[*expression.Cover]value.Value, cost, cardinality float64,
-	size int64, frCost float64) *IndexJoin {
+	size int64, frCost float64, hasDeltaKeyspace bool) *IndexJoin {
 	rv := &IndexJoin{
 		keyspace:     keyspace,
 		term:         join.Right(),
@@ -49,6 +51,8 @@ func NewIndexJoin(keyspace datastore.Keyspace, join *algebra.IndexJoin,
 		covers:       covers,
 		filterCovers: filterCovers,
 		subPaths:     subPaths,
+
+		hasDeltaKeyspace: hasDeltaKeyspace,
 	}
 
 	rv.idExpr = expression.NewField(
@@ -118,6 +122,10 @@ func (this *IndexJoin) SetCovers(covers expression.Covers) {
 	this.covers = covers
 }
 
+func (this *IndexJoin) HasDeltaKeyspace() bool {
+	return this.hasDeltaKeyspace
+}
+
 func (this *IndexJoin) MarshalJSON() ([]byte, error) {
 	return json.Marshal(this.MarshalBase(nil))
 }
@@ -168,6 +176,10 @@ func (this *IndexJoin) MarshalBase(f func(map[string]any)) map[string]any {
 		r["optimizer_estimates"] = optEstimate
 	}
 
+	if this.hasDeltaKeyspace {
+		r["has_delta_keyspace"] = this.hasDeltaKeyspace
+	}
+
 	if this.term.ValidateKeys() {
 		r["validate_keys"] = true
 	}
@@ -200,6 +212,8 @@ func (this *IndexJoin) UnmarshalJSON(body []byte) error {
 		SubPaths     []string       `json:"subpaths"`
 		OptEstimate  map[string]any `json:"optimizer_estimates"`
 		ValidateKeys bool           `json:"validate_keys"`
+
+		HasDeltaKeyspace bool `json:"has_delta_keyspace"`
 	}
 
 	err := json.Unmarshal(body, &_unmarshalled)
@@ -216,6 +230,7 @@ func (this *IndexJoin) UnmarshalJSON(body []byte) error {
 	}
 
 	this.outer = _unmarshalled.Outer
+	this.hasDeltaKeyspace = _unmarshalled.HasDeltaKeyspace
 	this.keyFor = _unmarshalled.For
 	this.subPaths = _unmarshalled.SubPaths
 	this.idExpr = expression.NewField(

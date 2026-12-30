@@ -117,7 +117,7 @@ func (this *Avg) CumulateInitial(item, cumulative value.Value, context Context) 
 	if this.Distinct() {
 		return setAdd(item, cumulative, true), nil
 	} else {
-		part := value.NewValue(map[string]any{"sum": item, "count": value.ONE_VALUE})
+		part := value.NewValue(map[string]any{"sum": plainNumber(item), "count": value.ONE_VALUE})
 		return this.cumulatePart(part, cumulative, context)
 	}
 }

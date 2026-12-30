@@ -10,7 +10,6 @@ package planner
 
 import (
 	"slices"
-	"strings"
 
 	"github.com/couchbase/query/algebra"
 	"github.com/couchbase/query/expression"
@@ -169,7 +168,8 @@ outer:
 				flags := uint32(_SORT_POS_FXIED | _SORT_NULLS_FIXED | _SORT_COLLATION_FIXED)
 				for i, term := range wTerm.OrderBy().Terms() {
 					sg := &SortGroup{expr: term.Expression(), exprStr: term.Expression().String(),
-						descending: term.DescendingExpr(), nullsPos: term.NullsPosExpr(), flags: flags}
+						descending: this.sortOption(term.DescendingExpr()),
+						nullsPos:   this.sortOption(term.NullsPosExpr()), flags: flags}
 					sg.pos = pl + i + 1
 					sg.minPos = pl + i + 1
 					sg.maxPos = pl + i + 1
@@ -207,6 +207,16 @@ outer:
 	}
 
 	return windowOrderGroups
+}
+
+// Collation or nulls position, with the value of a parameter if it is known. The plan is then only for this request.
+func (this *builder) sortOption(expr expression.Expression) expression.Expression {
+	if expr != nil {
+		if replaced, err := this.context.ReplaceParameters(expr, false); err == nil {
+			return replaced
+		}
+	}
+	return expr
 }
 
 /*
@@ -306,45 +316,17 @@ func (this SortGroups) subSetOf(other SortGroups) bool {
 			// check positions
 			checkFlag := (ts.pos == os.pos)
 
-			// position and others Collation is fixed then this and other collation needs to be matched
-			if checkFlag && hasAnyFlag(os.flags, _SORT_COLLATION_FIXED) {
-				if ts.descending != os.descending {
+			if checkFlag && hasAnyFlag(os.flags, _SORT_COLLATION_FIXED|_SORT_NULLS_FIXED) {
+				// position, others collation and nulls are fixed: this and other collation, nulls needs to be matched
+				// single PARTITION BY term has none, any will do
+				if hasAnyFlag(ts.flags, _SORT_COLLATION_FIXED|_SORT_NULLS_FIXED) && !ts.sameSortOrder(os) {
 					return false
 				}
 			} else {
-				// transfer this collation to others and mark it fixed
+				// transfer this collation, nulls to others and mark them fixed
 				os.descending = ts.descending
-				os.flags |= _SORT_COLLATION_FIXED
-			}
-
-			// position and others nulls is fixed then this and other nulls needs to be matched
-			if checkFlag && hasAnyFlag(os.flags, _SORT_NULLS_FIXED) {
-				var ok bool
-				tstr := ""
-				if ts.nullsPos != nil {
-					t, err := ts.nullsPos.Evaluate(nil, nil)
-					if err != nil {
-						if tstr, ok = t.Actual().(string); !ok {
-							return false
-						}
-					}
-				}
-				ostr := ""
-				if os.nullsPos != nil {
-					o, err := os.nullsPos.Evaluate(nil, nil)
-					if err != nil {
-						if ostr, ok = o.Actual().(string); !ok {
-							return false
-						}
-					}
-				}
-				if strings.ToLower(tstr) != strings.ToLower(ostr) {
-					return false
-				}
-			} else {
-				// transfer this nulls to others and mark it fixed
 				os.nullsPos = ts.nullsPos
-				os.flags |= _SORT_NULLS_FIXED
+				os.flags |= _SORT_COLLATION_FIXED | _SORT_NULLS_FIXED
 			}
 
 			// if positions are not fixed, fix position of this expr in others if needed split others PBY
@@ -360,6 +342,21 @@ func (this SortGroups) subSetOf(other SortGroups) bool {
 	}
 
 	return true
+}
+
+/*
+Same collation and nulls position, also when only one of them has the default written out.
+A parameter without a value (PREPARE) never matches, and gets its own sort.
+*/
+func (this *SortGroup) sameSortOrder(other *SortGroup) bool {
+	for _, expr := range []expression.Expression{this.descending, this.nullsPos, other.descending, other.nullsPos} {
+		if expr != nil && expr.Value() == nil {
+			return false
+		}
+	}
+	t := algebra.NewSortTerm(this.expr, this.descending, this.nullsPos)
+	o := algebra.NewSortTerm(other.expr, other.descending, other.nullsPos)
+	return t.Descending(nil, nil) == o.Descending(nil, nil) && t.NullsLast(nil, nil) == o.NullsLast(nil, nil)
 }
 
 /*

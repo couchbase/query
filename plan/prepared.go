@@ -65,6 +65,7 @@ type Prepared struct {
 	indexScanKeyspaces map[string]bool
 	indexers           []idxVersion // for reprepare checking
 	keyspaceMetas      []ksVersion
+	metadataLock       sync.RWMutex // for indexers, keyspaceMetas: the first execution of a subquery adds to them
 	subqueryPlans      *algebra.SubqueryPlans
 	txPrepareds        map[string]*Prepared
 	udfSubqPlans       json.RawMessage
@@ -78,6 +79,7 @@ type Prepared struct {
 	remoteAddr string
 	reprepared bool
 	countScan  bool
+	txPlan     bool // planned with the keyspaces that the transaction has changed
 	sync.RWMutex
 }
 
@@ -562,6 +564,8 @@ func (this *Prepared) SetEncodedPlan(encoded_plan string) {
 
 // only valid once the plan has been verified; reprepare() only verifies with N1QL_IGNORE_IDXR_META bit set
 func (this *Prepared) HasSeqScan() bool {
+	this.metadataLock.RLock()
+	defer this.metadataLock.RUnlock()
 	for _, idx := range this.indexers {
 		if idx.indexer.Name() == datastore.SEQ_SCAN {
 			return true
@@ -621,11 +625,12 @@ func (this *Prepared) IndexScanKeyspaces() (rv map[string]any) {
 	return rv
 }
 
-// Locking is handled by the top level caller!
 func (this *Prepared) addIndexer(indexer datastore.Indexer) errors.Error {
 	indexer.Refresh()
 	version := indexer.MetadataVersion()
 	noChanges := util.IsFeatureEnabled(util.GetN1qlFeatureControl(), util.N1QL_IGNORE_IDXR_META)
+	this.metadataLock.Lock()
+	defer this.metadataLock.Unlock()
 	for i, idx := range this.indexers {
 		if idx.indexer.Name() == indexer.Name() &&
 			datastore.IndexerQualifiedKeyspacePath(idx.indexer) == datastore.IndexerQualifiedKeyspacePath(indexer) {
@@ -643,9 +648,10 @@ func (this *Prepared) addIndexer(indexer datastore.Indexer) errors.Error {
 	return nil
 }
 
-// Locking is handled by the top level caller!
 func (this *Prepared) addKeyspaceMetadata(ksMeta datastore.KeyspaceMetadata) {
 	version, externalVersion := ksMeta.MetadataVersion()
+	this.metadataLock.Lock()
+	defer this.metadataLock.Unlock()
 	for i, ks := range this.keyspaceMetas {
 		if ks.ksMeta.MetadataId() == ksMeta.MetadataId() {
 			this.keyspaceMetas[i].ksMeta = ksMeta
@@ -658,6 +664,8 @@ func (this *Prepared) addKeyspaceMetadata(ksMeta datastore.KeyspaceMetadata) {
 }
 
 func (this *Prepared) MetadataCheck() bool {
+	this.metadataLock.RLock()
+	defer this.metadataLock.RUnlock()
 
 	// check that metadata is the same for the indexers involved
 	for _, idx := range this.indexers {
@@ -860,48 +868,55 @@ func (this *Prepared) GetSubqueryPlans(init bool) *algebra.SubqueryPlans {
 }
 
 const (
-	_TX_KEYSPACES = 2
+	_TX_PREPAREDS = 16 // transaction plans kept: one for each set of changed keyspaces
 )
 
 func (this *Prepared) SetTxPrepared(txPrepared *Prepared, hashCode string) {
-	if hashCode == "" || len(this.indexScanKeyspaces) > _TX_KEYSPACES {
+	if hashCode == "" {
 		return
 	}
 	this.Lock()
 	defer this.Unlock()
+	if _, ok := this.txPrepareds[hashCode]; !ok && len(this.txPrepareds) >= _TX_PREPAREDS {
+		// make room, any will do
+		for h, _ := range this.txPrepareds {
+			delete(this.txPrepareds, h)
+			break
+		}
+	}
 	if this.txPrepareds == nil {
-		this.txPrepareds = make(map[string]*Prepared, (1 << _TX_KEYSPACES))
+		this.txPrepareds = make(map[string]*Prepared, 4)
 	}
 	this.txPrepareds[hashCode] = txPrepared
 }
 
-func (this *Prepared) GetTxPrepared(deltaKeyspaces map[string]bool) (*Prepared, string) {
-	good := this.Type() != "DELETE"
-	if len(deltaKeyspaces) > 0 {
-		if len(this.indexScanKeyspaces) == 0 {
-			if good {
-				return this, ""
-			} else {
-				deltaKeyspaces = nil
-			}
-		} else if len(this.indexScanKeyspaces) > _TX_KEYSPACES {
-			return nil, ""
-		}
-		if good {
-			for ks, _ := range this.indexScanKeyspaces {
-				if _, ok := deltaKeyspaces[ks]; ok {
-					good = false
-					break
-				}
-			}
-			if good {
-				return this, ""
-			}
-		}
+func (this *Prepared) RemoveTxPrepared(txPrepared *Prepared, hashCode string) {
+	this.Lock()
+	if this.txPrepareds[hashCode] == txPrepared {
+		delete(this.txPrepareds, hashCode)
+	}
+	this.Unlock()
+}
 
+// The statement, and so its subqueries, are planned with the keyspaces that the transaction has changed
+
+func (this *Prepared) SetTxPlan(txPlan bool) {
+	this.txPlan = txPlan
+}
+
+func (this *Prepared) IsTxPlan() bool {
+	return this.txPlan
+}
+
+func (this *Prepared) GetTxPrepared(deltaKeyspaces map[string]bool) (*Prepared, string) {
+	hashCode := this.txHashCode(deltaKeyspaces)
+	if hashCode == "" {
+		if this.Type() != "DELETE" {
+			return this, ""
+		}
+		hashCode = "(delete)"
 	}
 
-	hashCode := this.txHashCode(deltaKeyspaces)
 	this.RLock()
 	defer this.RUnlock()
 	prepared, _ := this.txPrepareds[hashCode]
@@ -937,34 +952,17 @@ func (this *Prepared) TxPrepared() (rv map[string]any, rvp map[string]any) {
 	return
 }
 
-func (this *Prepared) txHashCode(deltaKeyspaces map[string]bool) (hashCode string) {
-	if len(deltaKeyspaces) == 0 {
-		return "(delete)"
-	}
+// The keyspaces of the statement that the transaction has changed
 
-	var i int
-	var nameBuf [_TX_KEYSPACES]string
-	names := nameBuf[0:len(this.indexScanKeyspaces)]
-
+func (this *Prepared) txHashCode(deltaKeyspaces map[string]bool) string {
+	var names []string
 	for ks, _ := range this.indexScanKeyspaces {
-		names[i] = ks
-		i++
+		if _, ok := deltaKeyspaces[ks]; ok {
+			names = append(names, ks)
+		}
 	}
-
 	sort.Strings(names)
-
-	for i, ks := range names {
-		if i != 0 {
-			hashCode += ","
-		}
-		if ok, _ := deltaKeyspaces[ks]; ok {
-			hashCode += "(" + ks + "):true"
-		} else {
-			hashCode += "(" + ks + "):false"
-		}
-	}
-
-	return hashCode
+	return strings.Join(names, ",")
 }
 
 func (this *Prepared) SetPreparedTime(time time.Time) {

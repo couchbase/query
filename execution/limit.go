@@ -116,15 +116,30 @@ func getLimit(limit expression.Expression, parent value.Value, context *opContex
 		return -1, errors.NewEvaluationError(err, "LIMIT clause")
 	}
 
-	l := val.ActualForIndex() // Exact number
-	switch l := l.(type) {
-	case int64:
+	if l, ok := exactInt64(val); ok {
 		return l, nil
-	case float64:
-		if math.Trunc(l) == l {
-			return int64(l), nil
-		}
 	}
 
+	l := val.ActualForIndex()
 	return -1, errors.NewInvalidValueError(fmt.Sprintf("Invalid LIMIT %v of type %T.", l, l))
+}
+
+/*
+Integer of LIMIT, OFFSET. Number bigger than int64 (ex: limit + offset) is the largest integer.
+*/
+func exactInt64(val value.Value) (int64, bool) {
+	switch n := val.ActualForIndex().(type) {
+	case int64:
+		return n, true
+	case float64:
+		if math.Trunc(n) == n {
+			if n >= math.MaxInt64 {
+				return math.MaxInt64, true
+			} else if n <= math.MinInt64 {
+				return math.MinInt64, true
+			}
+			return int64(n), true
+		}
+	}
+	return 0, false
 }

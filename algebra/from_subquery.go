@@ -45,6 +45,13 @@ func (this *SubqueryTerm) Accept(visitor NodeVisitor) (any, error) {
 Apply mapping to all contained Expressions.
 */
 func (this *SubqueryTerm) MapExpressions(mapper expression.Mapper) (err error) {
+	if coverer, ok := mapper.(*expression.Coverer); ok {
+		coverer = coverer.ForSubquery(this.subquery.IsCorrelated(), this.subquery.GetCorrelation())
+		if coverer == nil {
+			return nil
+		}
+		mapper = coverer
+	}
 	return this.subquery.MapExpressions(mapper)
 }
 

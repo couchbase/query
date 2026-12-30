@@ -698,3 +698,36 @@ func TestQuotaReplace(t *testing.T) {
 	tx.quotaError(update(tx, 10000))
 	tx.expect("k1", int64(10000))
 }
+
+// MB-76810: a document inserted and deleted by the transaction stays marked, also when a nested statement merges the changes of
+// a DELETE that then deletes the document again
+func TestTransactionInsertDelete(t *testing.T) {
+	tx := newTxTester(t)
+	add := func(op MutateOp, cas uint64) {
+		if _, err := tx.tm.Add(op, _TEST_KS, "b", "s", "c", "u", 8, "k1", 1, cas, MV_FLAGS_WRITE, 0, nil, nil, nil, 8); err != nil {
+			t.Fatalf("Add: %v", err)
+		}
+		if err := tx.tm.MergeDeltaKeyspace(); err != nil {
+			t.Fatalf("Merge: %v", err)
+		}
+	}
+	check := func(op MutateOp, inserted bool) {
+		t.Helper()
+		mv := tx.tm.keyspaces[_TEST_KS].values["k1"]
+		if mv.Op != op || mv.KvCas != 0 || ((mv.Flags&MV_FLAGS_INSERTED) != 0) != inserted {
+			t.Errorf("op %v flags %v cas %v", mv.Op, mv.Flags, mv.KvCas)
+		}
+	}
+	add(MOP_INSERT, 0)
+	for i := 0; i < 2; i++ {
+		add(MOP_DELETE, 777)
+		check(MOP_DELETE, true)
+	}
+	add(MOP_INSERT, 0)
+	check(MOP_INSERT, false)
+
+	// a plan can ask for the changes of a keyspace that the transaction hasn't changed
+	if keys, err := tx.tm.GetDeltaKeyspaceKeys("default:b.s.other"); len(keys) != 0 || err != nil {
+		t.Errorf("keys %v error %v", keys, err)
+	}
+}

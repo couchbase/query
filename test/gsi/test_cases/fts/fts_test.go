@@ -25,6 +25,19 @@ func TestN1qlFts(t *testing.T) {
 
 	qc := start_cs()
 
+	// Also clean up when the test fails. Delete by key: that doesn't need an index, which may be what failed.
+	defer func() {
+		rr := runStmt(qc, `DELETE FROM product USE KEYS ["product0_n1qlfts", "product1_n1qlfts", "product10_n1qlfts",
+			"product100_n1qlfts"]`)
+		if rr.Err != nil {
+			t.Errorf("did not expect err %s", rr.Err.Error())
+		}
+		runStmt(qc, "drop primary index on product")
+		if err := deleteFTSIndex(); err != nil {
+			t.Errorf("did not expect err %s", err.Error())
+		}
+	}()
+
 	fmt.Println("\n\nInserting values into Bucket for N1QL FTS integration test \n\n ")
 	runMatch("insert.json", false, false, qc, t)
 
@@ -38,17 +51,4 @@ func TestN1qlFts(t *testing.T) {
 	time.Sleep(time.Second * 1)
 
 	runMatch("case_fts.json", false, false, qc, t)
-
-	time.Sleep(time.Second * 1)
-
-	err = deleteFTSIndex()
-	if err != nil {
-		t.Errorf("did not expect err %s", err.Error())
-	}
-	rr := runStmt(qc, "delete from product where test_id = \"n1qlfts\"")
-	if rr.Err != nil {
-		t.Errorf("did not expect err %s", rr.Err.Error())
-	}
-
-	runStmt(qc, "drop primary index on product")
 }

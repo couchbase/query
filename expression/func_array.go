@@ -2956,6 +2956,17 @@ func (this *ArrayBinarySearch) Accept(visitor Visitor) (any, error) {
 
 func (this *ArrayBinarySearch) Type() value.Type { return value.NUMBER }
 
+/*
+MISSING and NULL can be searched.
+*/
+func (this *ArrayBinarySearch) PropagatesMissing() bool {
+	return isValuedConstant(this.operands[1:]) && this.ExpressionBase.PropagatesMissing()
+}
+
+func (this *ArrayBinarySearch) PropagatesNull() bool {
+	return isValuedConstant(this.operands[1:]) && this.ExpressionBase.PropagatesNull()
+}
+
 func (this *ArrayBinarySearch) Evaluate(item value.Value, context Context) (value.Value, error) {
 	first, err := this.operands[0].Evaluate(item, context)
 	if err != nil {

@@ -399,6 +399,11 @@ func (this *Tokens) Accept(visitor Visitor) (any, error) {
 
 func (this *Tokens) Type() value.Type { return value.ARRAY }
 
+/*
+NULL is a token.
+*/
+func (this *Tokens) PropagatesNull() bool { return false }
+
 func (this *Tokens) Evaluate(item value.Value, context Context) (value.Value, error) {
 	null := false
 	missing := false

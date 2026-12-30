@@ -434,7 +434,7 @@ func encodeName(name string, queryContext string) string {
 }
 
 func (this *preparedCache) GetPlan(name, text, namespace string, context *planner.PrepareContext) (*plan.Prepared, errors.Error) {
-	prep, err := getPrepared(name, context.QueryContext(), context.DeltaKeyspaces(), OPT_VERIFY, nil,
+	prep, err := getPrepared(name, context.QueryContext(), nil, OPT_VERIFY, nil,
 		context.GetPlanStabilityMode(), context.GetPlanStabilityErrorPolicy(), context.Context(),
 		context.ScanConsistency())
 	if err != nil {
@@ -625,6 +625,11 @@ func AddAutoPreparePlan(stmt algebra.Statement, prepared *plan.Prepared, planSta
 	// certain statements we don't cache anyway
 	switch stmt.Type() {
 	case "EXPLAIN", "EXECUTE", "PREPARE", "":
+		return false, nil
+	}
+
+	// the plan is for the keyspaces that this transaction has changed, others can't use it
+	if prepared.IsTxPlan() {
 		return false, nil
 	}
 
@@ -1908,14 +1913,19 @@ func getTxPrepared(prepared *plan.Prepared, deltaKeyspaces map[string]bool, phas
 	log logging.Log) (txPrepared *plan.Prepared, err errors.Error) {
 	var hashCode string
 	txPrepared, hashCode = prepared.GetTxPrepared(deltaKeyspaces)
+	// The indexes of a transaction plan can differ from those of the statement's own plan, which has been checked already
 	if txPrepared != nil {
-		return
+		if txPrepared == prepared || txPrepared.MetadataCheck() || txPrepared.Verify() == nil {
+			return
+		}
+		// Verify() has set the new versions, the next check would be good
+		prepared.RemoveTxPrepared(txPrepared, hashCode)
 	}
 	// the transaction plan is kept with the prepared statement for these delta keyspaces only, and not
 	// saved: the plan stability error policy does not apply
 	txPrepared, err = reprepare(prepared, deltaKeyspaces, phaseTime, (planStabilityMode != settings.PS_MODE_OFF),
 		planStabilityMode, planStabilityErrorPolicy, log, datastore.UNBOUNDED, true)
-	if err == nil {
+	if err == nil && txPrepared.Verify() == nil { // this adds the indexers for the check above
 		prepared.SetTxPrepared(txPrepared, hashCode)
 	}
 	return

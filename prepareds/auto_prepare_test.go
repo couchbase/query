@@ -54,6 +54,16 @@ func TestAutoPreparePlanType(t *testing.T) {
 		if ce.Prepared.Type() != tc.typ {
 			t.Errorf("%s: cached plan type %q, expected %q", tc.text, ce.Prepared.Type(), tc.typ)
 		}
+
+		// planned for the changes of a transaction
+		txPlan := plan.NewPrepared(nil, nil, nil, nil, nil)
+		txPlan.SetName(tc.name + "tx")
+		txPlan.SetText(tc.text)
+		txPlan.SetTxPlan(true)
+		if added, err := AddAutoPreparePlan(stmt, txPlan, settings.PS_MODE_OFF, nil); err != nil || added ||
+			prepareds.get(encodeName(tc.name+"tx", ""), false) != nil {
+			t.Errorf("%s: transaction plan added (%v)", tc.text, err)
+		}
 	}
 }
 

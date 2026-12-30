@@ -27,6 +27,10 @@ func (this *sarg) VisitIsNotMissing(pred *expression.IsNotMissing) (any, error) 
 		return _EXACT_FULL_SPANS, nil
 	}
 
+	if expression.MissingWithOperand(pred.Operand(), this.key) {
+		return _FULL_SPANS, nil
+	}
+
 	return nil, nil
 }
 

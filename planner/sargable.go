@@ -239,6 +239,10 @@ func (this *sargable) VisitIsMissing(pred *expression.IsMissing) (any, error) {
 }
 
 func (this *sargable) VisitIsNotMissing(pred *expression.IsNotMissing) (any, error) {
+	if expression.MissingWithOperand(pred.Operand(), this.key) {
+		return true, nil
+	}
+
 	return this.visitUnary(pred)
 }
 

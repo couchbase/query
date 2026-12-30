@@ -100,12 +100,12 @@ If second argument is expression depends on document it evalutes from the from c
 func (this *NthValue) Default(item value.Value, context Context) (value.Value, error) {
 	nval, err := this.Operands()[1].Evaluate(item, context)
 	if err == nil {
-		if nval == nil || nval.Type() != value.NUMBER || nval.(value.NumberValue).Float64() <= 0.0 ||
-			!value.IsInt(nval.(value.NumberValue).Float64()) {
+		if nval == nil || nval.Type() != value.NUMBER || value.AsNumberValue(nval).Float64() <= 0.0 ||
+			!value.IsInt(value.AsNumberValue(nval).Float64()) {
 			err = fmt.Errorf("%s() second argument%s must evaluate to a positive integer.", this.Name(),
 				this.Operands()[1].ErrorContext())
 		} else {
-			this.nthItem = int(nval.(value.NumberValue).Int64())
+			this.nthItem = int(value.AsNumberValue(nval).Int64())
 		}
 	}
 	if this.HasFlags(AGGREGATE_FROMLAST) {

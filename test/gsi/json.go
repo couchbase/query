@@ -444,6 +444,14 @@ func run(mockServer *MockServer, queryParams map[string]any, q, namespace string
 		}
 	}
 
+	if s, ok := queryParams["txtimeout"]; ok {
+		if st, ok := s.(string); ok {
+			if d, err := time.ParseDuration(st); err == nil {
+				query.SetTxTimeout(d)
+			}
+		}
+	}
+
 	if s, ok := queryParams["kvtimeout"]; ok {
 		if sk, ok := s.(string); ok && sk != "" {
 			if kvTimeout, e := time.ParseDuration(sk); e != nil {

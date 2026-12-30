@@ -29,10 +29,12 @@ type IndexNest struct {
 	idExpr   expression.Expression
 	index    datastore.Index
 	indexer  datastore.Indexer
+
+	hasDeltaKeyspace bool
 }
 
 func NewIndexNest(keyspace datastore.Keyspace, nest *algebra.IndexNest, index datastore.Index,
-	subPaths []string, cost, cardinality float64, size int64, frCost float64) *IndexNest {
+	subPaths []string, cost, cardinality float64, size int64, frCost float64, hasDeltaKeyspace bool) *IndexNest {
 	rv := &IndexNest{
 		keyspace: keyspace,
 		term:     nest.Right(),
@@ -41,6 +43,8 @@ func NewIndexNest(keyspace datastore.Keyspace, nest *algebra.IndexNest, index da
 		index:    index,
 		indexer:  index.Indexer(),
 		subPaths: subPaths,
+
+		hasDeltaKeyspace: hasDeltaKeyspace,
 	}
 
 	rv.idExpr = expression.NewField(
@@ -86,6 +90,10 @@ func (this *IndexNest) SubPaths() []string {
 	return this.subPaths
 }
 
+func (this *IndexNest) HasDeltaKeyspace() bool {
+	return this.hasDeltaKeyspace
+}
+
 func (this *IndexNest) MarshalJSON() ([]byte, error) {
 	return json.Marshal(this.MarshalBase(nil))
 }
@@ -123,6 +131,10 @@ func (this *IndexNest) MarshalBase(f func(map[string]any)) map[string]any {
 		r["optimizer_estimates"] = optEstimate
 	}
 
+	if this.hasDeltaKeyspace {
+		r["has_delta_keyspace"] = this.hasDeltaKeyspace
+	}
+
 	if this.term.ValidateKeys() {
 		r["validate_keys"] = true
 	}
@@ -153,6 +165,8 @@ func (this *IndexNest) UnmarshalJSON(body []byte) error {
 		SubPaths     []string       `json:"subpaths"`
 		OptEstimate  map[string]any `json:"optimizer_estimates"`
 		ValidateKeys bool           `json:"validate_keys"`
+
+		HasDeltaKeyspace bool `json:"has_delta_keyspace"`
 	}
 
 	err := json.Unmarshal(body, &_unmarshalled)
@@ -169,6 +183,7 @@ func (this *IndexNest) UnmarshalJSON(body []byte) error {
 	}
 
 	this.outer = _unmarshalled.Outer
+	this.hasDeltaKeyspace = _unmarshalled.HasDeltaKeyspace
 	this.keyFor = _unmarshalled.For
 	this.subPaths = _unmarshalled.SubPaths
 	this.idExpr = expression.NewField(

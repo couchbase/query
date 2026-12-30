@@ -1,0 +1,295 @@
+[
+    {
+        "testcase": "MB-76719, MIN() from index with OFFSET",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index_group_aggs` IS NOT MISSING AND v.`offset` IS MISSING END"
+        },
+        "statements": "SELECT MIN(t.la) AS v FROM shellTest AS t USE INDEX(sqlo1) WHERE t.test_id = 'subqlo' AND t.la > 0 OFFSET 1",
+        "results": []
+    },
+    {
+        "testcase": "MB-76719, COUNT(*) from index with OFFSET",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index_group_aggs` IS NOT MISSING AND v.`offset` IS MISSING END"
+        },
+        "statements": "SELECT COUNT(*) AS v FROM shellTest AS t USE INDEX(sqlo1) WHERE t.test_id = 'subqlo' AND t.la > 0 OFFSET 1",
+        "results": []
+    },
+    {
+        "testcase": "MB-76719, COUNT(*) from index with LIMIT, OFFSET",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index_group_aggs` IS NOT MISSING AND v.`offset` IS MISSING END"
+        },
+        "statements": "SELECT COUNT(*) AS v FROM shellTest AS t USE INDEX(sqlo1) WHERE t.test_id = 'subqlo' AND t.la > 0 LIMIT 10 OFFSET 10",
+        "results": []
+    },
+    {
+        "testcase": "MB-76719, OFFSET is named parameter",
+        "namedArgs": {
+            "o": 1
+        },
+        "statements": "SELECT COUNT(*) AS v FROM shellTest AS t USE INDEX(sqlo1) WHERE t.test_id = 'subqlo' AND t.la > 0 OFFSET $o",
+        "results": []
+    },
+    {
+        "testcase": "MB-76719, OFFSET 0 named parameter",
+        "namedArgs": {
+            "o": 0
+        },
+        "statements": "SELECT COUNT(*) AS v FROM shellTest AS t USE INDEX(sqlo1) WHERE t.test_id = 'subqlo' AND t.la > 0 OFFSET $o",
+        "results": [
+            {
+                "v": 5
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76719, OFFSET with GROUP BY",
+        "statements": "SELECT t.la, COUNT(*) AS v FROM shellTest AS t USE INDEX(sqlo1) WHERE t.test_id = 'subqlo' AND t.la > 0 GROUP BY t.la ORDER BY t.la LIMIT 2 OFFSET 1",
+        "results": [
+            {
+                "la": 20,
+                "v": 1
+            },
+            {
+                "la": 30,
+                "v": 1
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76720, ORDER BY with largest LIMIT and OFFSET",
+        "statements": "SELECT RAW x FROM [5, 3, 1, 2, 4] AS x ORDER BY x LIMIT 9223372036854775807 OFFSET 1",
+        "results": [
+            2,
+            3,
+            4,
+            5
+        ]
+    },
+    {
+        "testcase": "MB-76720, DistinctScan with largest LIMIT and OFFSET",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`#operator` = 'DistinctScan' END"
+        },
+        "statements": "SELECT COUNT(1) AS cnt FROM (SELECT RAW META(t).id FROM shellTest AS t USE INDEX(sqlo2) WHERE t.test_id = 'subqlo' AND ANY v IN t.lc SATISFIES v > 0 END LIMIT 9223372036854775807 OFFSET 1) AS d",
+        "results": [
+            {
+                "cnt": 4
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76720, partial sort with largest LIMIT and OFFSET",
+        "statements": "SELECT RAW t.lb FROM shellTest AS t USE INDEX(sqlo1) WHERE t.test_id = 'subqlo' AND t.la > 0 ORDER BY t.la, t.lb LIMIT 9223372036854775807 OFFSET 1",
+        "results": [
+            4,
+            3,
+            2,
+            1
+        ]
+    },
+    {
+        "testcase": "MB-76721, ORDER BY with negative OFFSET",
+        "namedArgs": {
+            "o": -1
+        },
+        "statements": "SELECT RAW x FROM [5, 3, 1, 2, 4] AS x ORDER BY x LIMIT 2 OFFSET $o",
+        "results": [
+            1,
+            2
+        ]
+    },
+    {
+        "testcase": "MB-76721, negative OFFSET bigger than LIMIT",
+        "namedArgs": {
+            "o": -10
+        },
+        "statements": "SELECT RAW x FROM [5, 3, 1, 2, 4] AS x ORDER BY x LIMIT 2 OFFSET $o",
+        "results": [
+            1,
+            2
+        ]
+    },
+    {
+        "testcase": "MB-76721, DistinctScan with negative OFFSET",
+        "namedArgs": {
+            "o": -1
+        },
+        "statements": "SELECT COUNT(1) AS cnt FROM (SELECT RAW META(t).id FROM shellTest AS t USE INDEX(sqlo2) WHERE t.test_id = 'subqlo' AND ANY v IN t.lc SATISFIES v > 0 END LIMIT 2 OFFSET $o) AS d",
+        "results": [
+            {
+                "cnt": 2
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76721, index order with negative OFFSET",
+        "namedArgs": {
+            "o": -1
+        },
+        "statements": "SELECT RAW t.la FROM shellTest AS t USE INDEX(sqlo1) WHERE t.test_id = 'subqlo' AND t.la > 0 ORDER BY t.la LIMIT 2 OFFSET $o",
+        "results": [
+            10,
+            20
+        ]
+    },
+    {
+        "testcase": "MB-76721, negative LIMIT",
+        "namedArgs": {
+            "l": -3
+        },
+        "statements": "SELECT RAW t.la FROM shellTest AS t USE INDEX(sqlo1) WHERE t.test_id = 'subqlo' AND t.la > 0 ORDER BY t.la LIMIT $l",
+        "results": []
+    },
+    {
+        "testcase": "MB-76721, LIMIT 0 with OFFSET",
+        "namedArgs": {
+            "l": 0
+        },
+        "statements": "SELECT RAW x FROM [5, 3, 1, 2, 4] AS x ORDER BY x LIMIT $l OFFSET 2",
+        "results": []
+    },
+    {
+        "testcase": "MB-76786, field of outer keyspace only in OFFSET of subquery",
+        "statements": "SELECT t.la, (SELECT RAW x FROM [1, 2, 3] AS x ORDER BY x OFFSET t.skip) AS r FROM shellTest AS t USE INDEX(sqlo1) WHERE t.test_id = 'subqlo' AND t.la > 0 ORDER BY t.la",
+        "results": [
+            {
+                "la": 10,
+                "r": [
+                    2,
+                    3
+                ]
+            },
+            {
+                "la": 20,
+                "r": [
+                    3
+                ]
+            },
+            {
+                "la": 30,
+                "r": [
+                    1,
+                    2,
+                    3
+                ]
+            },
+            {
+                "la": 40,
+                "r": [
+                    2,
+                    3
+                ]
+            },
+            {
+                "la": 50,
+                "r": [
+                    3
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76786, field of outer keyspace only in LIMIT of subquery",
+        "statements": "SELECT t.la, (SELECT RAW x FROM [1, 2, 3] AS x ORDER BY x LIMIT t.skip) AS r FROM shellTest AS t USE INDEX(sqlo1) WHERE t.test_id = 'subqlo' AND t.la > 0 ORDER BY t.la",
+        "results": [
+            {
+                "la": 10,
+                "r": [
+                    1
+                ]
+            },
+            {
+                "la": 20,
+                "r": [
+                    1,
+                    2
+                ]
+            },
+            {
+                "la": 30,
+                "r": []
+            },
+            {
+                "la": 40,
+                "r": [
+                    1
+                ]
+            },
+            {
+                "la": 50,
+                "r": [
+                    1,
+                    2
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76786, subquery on keyspace in WHERE",
+        "statements": "SELECT RAW t.la FROM shellTest AS t USE INDEX(sqlo1) WHERE t.test_id = 'subqlo' AND t.la > 0 AND ARRAY_LENGTH((SELECT RAW o.la FROM shellTest AS o USE INDEX(sqlo1) WHERE o.test_id = 'subqlo' AND o.la > 0 ORDER BY o.la OFFSET t.skip)) = 4 ORDER BY t.la",
+        "results": [
+            10,
+            40
+        ]
+    },
+    {
+        "testcase": "MB-76786, nested subquery",
+        "statements": "SELECT t.la, (SELECT RAW (SELECT RAW x FROM [1, 2, 3] AS x ORDER BY x LIMIT t.skip) FROM [1] AS z) AS r FROM shellTest AS t USE INDEX(sqlo1) WHERE t.test_id = 'subqlo' AND t.la > 0 AND t.la = 20",
+        "results": [
+            {
+                "la": 20,
+                "r": [
+                    [
+                        1,
+                        2
+                    ]
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76786, index key only in LIMIT of subquery is covered",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "covered": true
+                }
+            ],
+            "statement": "SELECT true AS covered FROM $explan AS p WHERE ANY v WITHIN p.`plan` SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`covers` IS NOT MISSING END"
+        },
+        "statements": "SELECT RAW (SELECT RAW x FROM [1, 2, 3] AS x ORDER BY x LIMIT t.la - 8) FROM shellTest AS t USE INDEX(sqlo1) WHERE t.test_id = 'subqlo' AND t.la > 0 AND t.la = 10",
+        "results": [
+            [
+                1,
+                2
+            ]
+        ]
+    }
+]

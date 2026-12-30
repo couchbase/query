@@ -88,6 +88,72 @@ func (this *Coverer) VisitPositionalParameter(expr PositionalParameter) (any, er
 	return expr, nil
 }
 
+// Subquery
+
+func (this *Coverer) VisitSubquery(expr Subquery) (interface{}, error) {
+	coverer := this.ForSubquery(expr.IsCorrelated(), expr.GetCorrelation())
+	if coverer == nil {
+		return expr, nil
+	}
+	return expr, expr.MapChildren(coverer)
+}
+
+// The coverer for the expressions of a subquery, nil if it doesn't need one: only with the covers of keyspaces that the
+// subquery is correlated with. It can have another keyspace with the same alias as one of the others:
+//
+//	FROM p USE KEYS (SELECT RAW c.pid FROM c) JOIN c ON KEY c.pid FOR p
+//	FROM (SELECT c.pid FROM c) AS s JOIN c ON c.pid = s.pid
+func (this *Coverer) ForSubquery(correlated bool, correlation map[string]uint32) *Coverer {
+	if !correlated {
+		return nil
+	} else if len(correlation) == 0 {
+		return this
+	}
+
+	covers := make([]*Cover, 0, len(this.covers))
+	for _, c := range this.covers {
+		if refersTo(c, correlation) {
+			covers = append(covers, c)
+		}
+	}
+	filterCovers := make(map[*Cover]value.Value, len(this.filterCovers))
+	for c, v := range this.filterCovers {
+		if refersTo(c, correlation) {
+			filterCovers[c] = v
+		}
+	}
+
+	if len(covers) == len(this.covers) && len(filterCovers) == len(this.filterCovers) {
+		return this
+	} else if len(covers) == 0 && len(filterCovers) == 0 {
+		return nil
+	}
+	return NewCoverer(covers, filterCovers)
+}
+
+// Whether the expression has one of the identifiers, or has no identifier
+func refersTo(expr Expression, names map[string]uint32) bool {
+	found, any := false, false
+	var visit func(expr Expression)
+	visit = func(expr Expression) {
+		switch expr := expr.(type) {
+		case *Identifier:
+			any = true
+			if _, ok := names[expr.Identifier()]; ok {
+				found = true
+			}
+		case *Cover:
+			visit(expr.Covered())
+		default:
+			for _, child := range expr.Children() {
+				visit(child)
+			}
+		}
+	}
+	visit(expr)
+	return found || !any
+}
+
 // Cover
 func (this *Coverer) VisitCover(expr *Cover) (any, error) {
 	return expr, nil

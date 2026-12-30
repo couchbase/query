@@ -10,6 +10,7 @@ package planner
 
 import (
 	"slices"
+	"sort"
 
 	"github.com/couchbase/query/algebra"
 	"github.com/couchbase/query/datastore"
@@ -161,8 +162,10 @@ func (this *builder) indexPushDownProperty(entry *indexEntry, keys,
 		//        *  Offset can be pushed based on spans becasue OFFSET needs to be exact NOT hint to indexer
 		//        *  Query Order By not present
 		//        *  Query Order By matches with Index key order
+		//        *  No aggregates without GROUP BY. OFFSET is for the only result row, index skips the entries
 
 		if this.offset != nil && exact && exactLimitOffset && !rerank &&
+			(this.group == nil || len(this.group.By()) > 0) &&
 			useIndex2API(entry.index, this.context.IndexApiVersion()) &&
 			entry.spans.CanPushDownOffset(entry.index, overlapSpans(pred),
 				!unnest && indexHasArrayIndexKey(entry.index)) {
@@ -239,8 +242,17 @@ func (this *builder) indexAggPushDownProperty(entry *indexEntry, indexKeys expre
 		return pushDownProperty, !implicitAny
 	}
 
+	// buildIndexGroupAggs() only supports these. ORDER, LIMIT must not be pushed when the grouping is not.
+	if _, ok := entry.spans.(*TermSpans); !ok || entry.index.Type() == datastore.SEQ_SCAN {
+		return pushDownProperty, false
+	}
+
 	// Group keys needs to be covered by index keys (including document key)
 	for _, gexpr := range this.group.By() {
+		// not a constant or a parameter
+		if !dependsOnIndexKeys(gexpr, indexKeys) {
+			return pushDownProperty, false
+		}
 		if !isImplicitCovered(gexpr, indexKeys, alias, unnestAliases, implicitAny, entry.arrayKey) {
 			return pushDownProperty, false
 		}
@@ -258,7 +270,8 @@ nextagg:
 
 		// aggregate expression needs to be covered by index keys (including document key)
 		if !constOp {
-			if !isImplicitCovered(op, indexKeys, alias, unnestAliases, implicitAny, entry.arrayKey) {
+			if !isImplicitCovered(op, indexKeys, alias, unnestAliases, implicitAny, entry.arrayKey) ||
+				!dependsOnIndexKeys(op, indexKeys) {
 				return pushDownProperty, false
 			}
 		}
@@ -300,6 +313,15 @@ nextagg:
 		pushDownProperty |= _PUSHDOWN_FULLGROUPAGGS
 	}
 	return pushDownProperty, false
+}
+
+func dependsOnIndexKeys(expr expression.Expression, indexKeys expression.Expressions) bool {
+	for _, indexKey := range indexKeys {
+		if expr.EquivalentTo(indexKey) || expr.DependsOn(indexKey) {
+			return true
+		}
+	}
+	return false
 }
 
 func isImplicitCovered(expr expression.Expression, indexKeys expression.Expressions, alias string,
@@ -596,11 +618,50 @@ func (this *builder) exactCovered(entry *indexEntry, pred expression.Expression,
 			continue
 		}
 		if !base.SubsetOf(entry.cond, term) &&
-			(entry.origCond == nil || !base.SubsetOf(entry.origCond, term)) {
+			(entry.origCond == nil || !base.SubsetOf(entry.origCond, term)) &&
+			!trueForCondValues(term, fc) {
 			return false
 		}
 	}
 	return true
+}
+
+// whether a predicate term is a constant TRUE once the expressions of the index condition are
+// replaced with their known values, e.g. size + 1 = 8 for an index WHERE size = 7
+func trueForCondValues(term expression.Expression, fc map[expression.Expression]value.Value) bool {
+	// ReplaceExpr() modifies the expression in place, and Copy() does not copy a subquery
+	subqs, err := expression.ListSubqueries(expression.Expressions{term}, false)
+	if err != nil || len(subqs) > 0 {
+		return false
+	}
+	term = term.Copy()
+
+	// replace larger expressions first, an expression of the index condition may be part of
+	// another one, e.g. WHERE type = "o" AND type || cat = "oA"
+	covers := make([]expression.Expression, 0, len(fc))
+	for c, _ := range fc {
+		covers = append(covers, c)
+	}
+	sort.Slice(covers, func(i, j int) bool {
+		si, sj := covers[i].String(), covers[j].String()
+		if len(si) != len(sj) {
+			return len(si) > len(sj)
+		}
+		return si < sj
+	})
+	for _, c := range covers {
+		term, _, err = expression.ReplaceExpr(term, c, expression.NewConstant(fc[c]))
+		if err != nil {
+			return false
+		}
+	}
+	// Value() may be available with a non-constant operand, e.g. NULL for NULL + c1, although
+	// the result is MISSING if c1 is MISSING; make sure the entire term is constant
+	if term.StaticNoVariable() == nil {
+		return false
+	}
+	v := term.Value()
+	return v != nil && v.Truth()
 }
 
 func (this *builder) canPushDownCount(entry *indexEntry, op expression.Expression,
@@ -686,8 +747,9 @@ func (this *builder) canPushDownProjectionDistinct(entry *indexEntry, projection
 	}
 
 	// all projections needs to be part of the index keys
-	for _, expr := range projection.Expressions() {
-		if expr.Value() == nil {
+	for _, term := range projection.Terms() {
+		expr := term.Expression()
+		if expr != nil && expr.Value() == nil {
 			if _, ok := hash[expr.String()]; !ok {
 				return false
 			}

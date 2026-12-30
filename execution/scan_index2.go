@@ -73,8 +73,8 @@ func (this *IndexScan2) RunOnce(context *Context, parent value.Value) {
 			defer func() {
 				this.keys, this.pool = this.deltaKeyspaceDone(this.keys, this.pool)
 			}()
-			this.keys, this.pool = this.scanDeltaKeyspace(this.plan.Keyspace(), parent, this.Phase(),
-				context, this.plan.Covers(), this.scanReport)
+			this.keys, this.pool = this.scanDeltaKeyspace(this.plan.Keyspace(), parent, this.Phase(), context,
+				this.plan.Covers(), this.plan.Term().Alias(), nil, this.scanReport)
 		}
 
 		encryptionKey, err := datastore.BackfillEncryptionKey(this.plan.Index(), context)
@@ -199,8 +199,8 @@ func (this *IndexScan2) scan(context *Context, conn *datastore.IndexConnection, 
 		return
 	}
 
-	offset := evalLimitOffset(this.plan.Offset(), parent, int64(0), this.plan.Covering(), &this.operatorCtx)
-	limit := evalLimitOffset(this.plan.Limit(), parent, math.MaxInt64, this.plan.Covering(), &this.operatorCtx)
+	offset := evalScanOffset(this.plan.Offset(), parent, this.plan.Covering(), &this.operatorCtx)
+	limit := evalScanLimit(this.plan.Limit(), parent, math.MaxInt64, this.plan.Covering(), &this.operatorCtx)
 
 	var indexProjection *datastore.IndexProjection
 

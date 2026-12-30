@@ -67,6 +67,35 @@ func TestGroupagg(t *testing.T) {
 
 }
 
+// LIMIT applies to the groups, it must not stop the index scan when the query does the grouping
+func TestGroupaggLimit(t *testing.T) {
+	if strings.ToLower(os.Getenv("GSI_TEST")) != "true" {
+		return
+	}
+
+	qc := start_cs()
+
+	runStmt(qc, "UPSERT INTO orders (KEY k, VALUE v) SELECT 'indexga_limit' || TO_STRING(d[0]) AS k, "+
+		"{'test_id':'indexga', 'type':'limit', 'c1':d[1], 'c2':d[2], 'c3':1, 'c4':d[1]} AS v "+
+		"FROM [[1,1,1], [2,1,2], [3,1,2], [4,2,2], [5,2,2], [6,3,3]] AS d")
+
+	runMatch("case_indexga_limit_seqscan.json", false, false, qc, t)
+
+	runStmt(qc, "CREATE INDEX ixga301 ON orders(c1) WHERE test_id = 'indexga' AND type = 'limit'")
+	runStmt(qc, "CREATE INDEX ixga302 ON orders(c2) WHERE test_id = 'indexga' AND type = 'limit'")
+	runStmt(qc, "CREATE INDEX ixga303 ON orders(c4) WHERE test_id = 'indexga' AND type = 'limit'")
+
+	runMatch("case_indexga_limit.json", false, true, qc, t)
+	runMatch("case_indexga_limit.json", true, false, qc, t)
+
+	runStmt(qc, "DROP INDEX orders.ixga301")
+	runStmt(qc, "DROP INDEX orders.ixga302")
+	runStmt(qc, "DROP INDEX orders.ixga303")
+
+	runStmt(qc, "DELETE FROM orders USE KEYS ['indexga_limit1', 'indexga_limit2', 'indexga_limit3', "+
+		"'indexga_limit4', 'indexga_limit5', 'indexga_limit6']")
+}
+
 func run_test(qc *gsi.MockServer, t *testing.T, prepare bool) {
 	cases := []string{"case_indexga_regular.json",
 		"case_indexga_regular_noncoverd.json",

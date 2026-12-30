@@ -171,6 +171,8 @@ func (this *InitialProject) UnmarshalJSON(body []byte) error {
 		DiscardOrig   bool                   `json:"discard_original"`
 	}
 
+	// This fails if there is an EXCLUDE clause: the statement is prepared again from its text. Keep it that way as long as there
+	// may be nodes without MB-76709, their plans don't get the values that EXCLUDE uses.
 	err := json.Unmarshal(body, &_unmarshalled)
 	if err != nil {
 		return err
