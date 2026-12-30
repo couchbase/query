@@ -3498,8 +3498,15 @@
                 "x": 3
             }
         ]
-    }
+    },
+  {
+    "testcase": "LAG, LEAD, NTH_VALUE with [*] and % in the arguments",
+    "ordered": true,
+    "statements": "SELECT t.n, LAG(t.arr[*].k) OVER (ORDER BY t.n) AS lg, LEAD(t.arr[*].k, 1, \"none\") OVER (ORDER BY t.n) AS ld, NTH_VALUE(t.arr[*].k, 1) OVER (ORDER BY t.n) AS nv, LAG(t.n % 2) OVER (ORDER BY t.n) AS md FROM [{\"n\":1,\"arr\":[{\"k\":3},{\"k\":1}]},{\"n\":2,\"arr\":[{\"k\":5}]},{\"n\":3,\"arr\":[{\"k\":4},{\"k\":8}]}] AS t ORDER BY t.n",
+    "results": [
+        {"n": 1, "lg": null, "ld": [5], "nv": [3, 1], "md": null},
+        {"n": 2, "lg": [3, 1], "ld": [4, 8], "nv": [3, 1], "md": 1},
+        {"n": 3, "lg": [5], "ld": "none", "nv": [3, 1], "md": 0}
+    ]
+  }
 ]
-        
-        
-        

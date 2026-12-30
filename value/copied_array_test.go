@@ -132,3 +132,22 @@ func TestDeepCopiedArrayDoesNotShareElements(t *testing.T) {
 		t.Fatalf("Unexpected value retrieved from copy: %s, expected originalvalue.", retCopy)
 	}
 }
+
+// The arrays of a document that is updated are listValues, a copy shares the elements
+func TestListValueCopy(t *testing.T) {
+	doc := NewValue(map[string]interface{}{"arr": []interface{}{3, 1, 2}}).CopyForUpdate()
+	arr, _ := doc.Field("arr")
+	if _, ok := arr.(*listValue); !ok {
+		t.Fatalf("Array of the updated document is not of type *listValue, instead %v.", reflect.TypeOf(arr))
+	}
+	copy := arr.Copy()
+	if !copy.EquivalentTo(arr) {
+		t.Errorf("Copy is %v, expected %v", copy, arr)
+	}
+	if err := copy.SetIndex(0, 7); err != nil {
+		t.Errorf("SetIndex: %v", err)
+	}
+	if val, _ := arr.Index(0); !val.EquivalentTo(NewValue(3)) {
+		t.Errorf("Original changed with the copy: %v", arr)
+	}
+}
