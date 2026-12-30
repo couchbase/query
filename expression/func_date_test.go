@@ -70,7 +70,7 @@ func TestDateFormatsNoPanic(t *testing.T) {
 			t.Fatalf("panic for date %q, format %q: %v", s, format, e)
 		}
 	}()
-	for i := 0; i < 1000000; i++ {
+	for i := range 1000000 {
 		s = random(dateChars, 24)
 		if i%2 == 0 {
 			format = random(formatChars, 8)
@@ -167,7 +167,7 @@ func TestDateAmountsOutOfRange(t *testing.T) {
 						continue
 					}
 					res, err := f.Evaluate(nil, nil)
-					if a, ok := res.Actual().([]interface{}); err != nil || !ok || len(a) != 1 {
+					if a, ok := res.Actual().([]any); err != nil || !ok || len(a) != 1 {
 						t.Errorf("%s: expected one date, got %v (%v)", f, res, err)
 					}
 				}
