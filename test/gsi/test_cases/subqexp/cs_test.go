@@ -46,6 +46,11 @@ func TestSubqexp(t *testing.T) {
 
 	runStmt(qc, "DROP INDEX shellTest.ix1")
 
+	// MB-76694: a subquery in KEY, VALUE or OPTIONS of INSERT or UPSERT ... SELECT
+	runMatch("case_insert_select.json", false, false, qc, t)
+	runMatch("case_insert_select.json", true, false, qc, t)
+	runStmt(qc, "DELETE FROM shellTest WHERE test_id = \"insert_select\"")
+
 	// LIMIT, OFFSET: scalar aggregates, largest and negative values, correlated (MB-76719, MB-76720, MB-76721, MB-76786)
 	runStmt(qc, "UPSERT INTO shellTest VALUES ('subqlo1', {'test_id': 'subqlo', 'la': 10, 'lb': 5, 'lc': [1, 2], 'skip': 1})")
 	runStmt(qc, "UPSERT INTO shellTest VALUES ('subqlo2', {'test_id': 'subqlo', 'la': 20, 'lb': 4, 'lc': [2, 3], 'skip': 2})")

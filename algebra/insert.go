@@ -274,6 +274,11 @@ func (this *Insert) Formalize() (err error) {
 		if err != nil {
 			return
 		}
+
+		err = formalizeSelectExprs(this.query, &this.key, &this.value, &this.options)
+		if err != nil {
+			return
+		}
 	}
 
 	f, err := this.keyspace.Formalize()
@@ -337,4 +342,67 @@ insert statement.
 */
 func (this *Insert) Returning() *Projection {
 	return this.returning
+}
+
+/*
+MB-76694: KEY, VALUE and OPTIONS of INSERT or UPSERT ... SELECT are evaluated for each row of the
+SELECT. A subquery in them that refers to the row must be correlated, so that its result is not
+cached and used for every row. If the result names of the SELECT are known, formalize each of these
+expressions that has a subquery with those names (loop variables, such as in ARRAY ... FOR, are
+then known too); an expression without a subquery is left as it is, as before. If the names are not
+known (SELECT * or SELECT RAW on any side of a set operation), take every subquery in them,
+nested ones included, as correlated.
+*/
+func formalizeSelectExprs(query *Select, exprs ...*expression.Expression) error {
+	var aliases []string
+	known := true
+	for _, sub := range query.Subselects() {
+		if sub.Raw() {
+			known = false
+			break
+		}
+		for _, term := range sub.ResultTerms() {
+			if term.Star() {
+				known = false
+				break
+			}
+			if alias := term.Alias(); alias != "" {
+				aliases = append(aliases, alias)
+			}
+		}
+		if !known {
+			break
+		}
+	}
+
+	for _, expr := range exprs {
+		if *expr == nil {
+			continue
+		}
+		subqueries, err := expression.ListSubqueries(expression.Expressions{*expr}, !known)
+		if err != nil {
+			return err
+		}
+		if len(subqueries) == 0 {
+			continue
+		}
+		if !known {
+			for _, subq := range subqueries {
+				if sq, ok := subq.(*Subquery); ok {
+					sq.Select().SetCorrelated()
+				}
+			}
+			continue
+		}
+		f := expression.NewFormalizer("", nil)
+		for _, alias := range aliases {
+			f.SetAllowedAlias(alias, false)
+		}
+		e, err := f.Map(*expr)
+		if err != nil {
+			return err
+		}
+		*expr = e
+	}
+	return nil
 }

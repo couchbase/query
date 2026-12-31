@@ -235,6 +235,11 @@ func (this *Upsert) Formalize() (err error) {
 		if err != nil {
 			return
 		}
+
+		err = formalizeSelectExprs(this.query, &this.key, &this.value, &this.options)
+		if err != nil {
+			return
+		}
 	}
 
 	f, err := this.keyspace.Formalize()
