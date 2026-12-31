@@ -76,7 +76,8 @@ func (s *store) PrivilegesFromPath(fullname string, keyspace string, privilege a
 			}
 
 		// currently these keyspaces require system read for delete
-		case KEYSPACE_NAME_FUNCTIONS_CACHE, KEYSPACE_NAME_DICTIONARY_CACHE, KEYSPACE_NAME_TASKS_CACHE:
+		// system:dictionary also checks at execution, for plans prepared without this privilege
+		case KEYSPACE_NAME_FUNCTIONS_CACHE, KEYSPACE_NAME_DICTIONARY_CACHE, KEYSPACE_NAME_TASKS_CACHE, KEYSPACE_NAME_DICTIONARY:
 			privs.Add("", auth.PRIV_SYSTEM_READ, auth.PRIV_PROPS_NONE)
 
 		// expiring a transaction requires system read, same as DELETE /admin/transactions/{txid}

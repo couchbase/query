@@ -229,7 +229,8 @@ type Keyspace interface {
 	// AuthKey is used for a similar reason: we want to use the same RBAC role for a default collection and a bucket.
 	// But while the KV uses default collections for storage, and default:bucket internally uses default:bucket._default._default,
 	// cbauth uses buckets to authorize default collections, so to access default:bucket._default._default, you need query_select
-	// on bucket, not bucket:_default:_default.
+	// on bucket, not bucket:_default:_default. A role granted on bucket:_default:_default only applies to that collection, so
+	// GRANT and REVOKE don't use the AuthKey for a keyspace given with its full path.
 	// Also, cbauth does not support namespaces, so AuthKeys only have bucket, scope and collection.
 	Name() string          // Name of this keyspace
 	QualifiedName() string // Full path of the storage object supporting keyspace, including default or system names if implied

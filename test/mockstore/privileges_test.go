@@ -357,6 +357,11 @@ func TestStatementPrivileges(t *testing.T) {
 			expectedPrivs: &auth.Privileges{List: []auth.PrivilegePair{
 				auth.PrivilegePair{Target: "", Priv: auth.PRIV_SYSTEM_READ},
 			}}},
+		testCase{id: "delete system:dictionary",
+			text: "delete from system:dictionary use keys ['default:b.s.c']",
+			expectedPrivs: &auth.Privileges{List: []auth.PrivilegePair{
+				auth.PrivilegePair{Target: "", Priv: auth.PRIV_SYSTEM_READ},
+			}}},
 		testCase{id: "delete system:transactions",
 			text: "delete from system:transactions use keys ['abc']",
 			expectedPrivs: &auth.Privileges{List: []auth.PrivilegePair{
