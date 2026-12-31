@@ -9,6 +9,8 @@
 package algebra
 
 import (
+	"strings"
+
 	"encoding/json"
 
 	"github.com/couchbase/query/auth"
@@ -188,12 +190,15 @@ func (this *KeyspaceTerm) String() (s string) {
 
 	if this.path != nil {
 		s = this.path.ProtectedString()
+		if name := this.path.Keyspace(); strings.ContainsAny(name, "`\\") {
+			s = expression.QuoteName(name) // not valid in a keyspace: the name of a WITH expression
+		}
 	} else {
 		s = this.fromExpr.String()
 	}
 
 	if this.as != "" {
-		s += " as `" + this.as + "`"
+		s += " as " + expression.QuoteName(this.as)
 	}
 
 	v := ""

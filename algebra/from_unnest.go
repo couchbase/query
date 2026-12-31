@@ -94,7 +94,7 @@ func (this *Unnest) String() string {
 	s += this.expr.String()
 
 	if this.as != "" {
-		s += " as `" + this.as + "`"
+		s += " as " + expression.QuoteName(this.as)
 	}
 
 	return s

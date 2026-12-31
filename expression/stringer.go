@@ -14,6 +14,7 @@ import (
 	"io"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/couchbase/query/util"
 	"github.com/couchbase/query/value"
@@ -26,6 +27,20 @@ type Stringer struct {
 }
 
 func NewStringer() *Stringer { return &Stringer{} }
+
+/*
+A name as an escaped identifier. The text of expressions and statements is parsed again (inline functions, index keys, encoded
+plans), so a backslash and a backtick in the name have to be escaped (MB-77075).
+*/
+func QuoteName(name string) string {
+	if strings.IndexByte(name, '\\') >= 0 {
+		name = strings.ReplaceAll(name, "\\", "\\\\")
+	}
+	if strings.IndexByte(name, '`') >= 0 {
+		name = strings.ReplaceAll(name, "`", "``")
+	}
+	return "`" + name + "`"
+}
 
 /*
 To replace the identifier in expression with the user-defined replacement:
@@ -427,9 +442,7 @@ func (this *Stringer) VisitIdentifier(expr *Identifier) (interface{}, error) {
 	}
 
 	buf := bytes.NewBuffer(make([]byte, 0, len(expr.identifier)+3))
-	buf.WriteString("`")
-	buf.WriteString(identifier)
-	buf.WriteString("`")
+	buf.WriteString(QuoteName(identifier))
 
 	if expr.CaseInsensitive() {
 		buf.WriteString("i")
@@ -580,9 +593,7 @@ func (this *Stringer) VisitField(expr *Field) (interface{}, error) {
 
 func (this *Stringer) VisitFieldName(expr *FieldName) (interface{}, error) {
 	buf := bytes.NewBuffer(make([]byte, 0, len(expr.name)+3))
-	buf.WriteString("`")
-	buf.WriteString(expr.name)
-	buf.WriteString("`")
+	buf.WriteString(QuoteName(expr.name))
 
 	if expr.CaseInsensitive() {
 		buf.WriteString("i")
@@ -646,7 +657,7 @@ func (this *Stringer) VisitFunction(expr Function) (interface{}, error) {
 	}
 
 	if udf, ok := expr.(*UserDefinedFunction); ok {
-		buf.WriteString(udf.ProtectedName())
+		buf.WriteString(functionName(udf))
 	} else {
 		buf.WriteString(expr.Name())
 	}
@@ -728,14 +739,11 @@ func (this *Stringer) visitBindings(bindings Bindings, w io.Writer, in, within s
 		}
 
 		if b.nameVariable != "" {
-			io.WriteString(w, "`")
-			io.WriteString(w, b.nameVariable)
-			io.WriteString(w, "` : ")
+			io.WriteString(w, QuoteName(b.nameVariable))
+			io.WriteString(w, " : ")
 		}
 
-		io.WriteString(w, "`")
-		io.WriteString(w, b.variable)
-		io.WriteString(w, "`")
+		io.WriteString(w, QuoteName(b.variable))
 
 		if b.descend {
 			io.WriteString(w, within)
@@ -764,6 +772,25 @@ func (this *Stringer) visitFlattenKeys(fk *FlattenKeys) (interface{}, error) {
 	return buf.String(), nil
 }
 
+// The name can have a backslash or a backtick, which ProtectedName() doesn't escape
+func functionName(udf *UserDefinedFunction) string {
+	path := udf.FunctionName().Path()
+	if strings.IndexAny(strings.Join(path, ""), "\\`") < 0 {
+		return udf.ProtectedName()
+	}
+	res := ""
+	if path[0] != "" {
+		res = QuoteName(path[0]) + ":"
+	}
+	for i, name := range path[1:] {
+		if i > 0 {
+			res += "."
+		}
+		res += QuoteName(name)
+	}
+	return res
+}
+
 func (this *Stringer) visitSequenceOp(so *SequenceOperation) (interface{}, error) {
 	var buf bytes.Buffer
 	if so.next {
@@ -771,7 +798,19 @@ func (this *Stringer) visitSequenceOp(so *SequenceOperation) (interface{}, error
 	} else {
 		buf.WriteString("prev value for ")
 	}
-	buf.WriteString(so.text())
+
+	// as FullName(), but with names that can be parsed again
+	names := append([]string{}, so.defaults[:util.MinInt(4-len(so.elems), len(so.defaults))]...)
+	names = append(names, so.elems...)
+	buf.WriteString(names[0])
+	for i, name := range names[1:] {
+		if i == 0 {
+			buf.WriteString(":")
+		} else {
+			buf.WriteString(".")
+		}
+		buf.WriteString(QuoteName(name))
+	}
 	return buf.String(), nil
 }
 

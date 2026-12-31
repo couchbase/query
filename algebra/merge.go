@@ -363,7 +363,7 @@ func (this *Merge) String() string {
 	s += this.keyspace.Path().ProtectedString()
 	alias := this.keyspace.Alias()
 	if alias != "" {
-		s += " as `" + alias + "`"
+		s += " as " + expression.QuoteName(alias)
 	}
 	if this.indexes != nil {
 		s += " use index(" + this.indexes.String() + ")"

@@ -97,7 +97,7 @@ func (this *Delete) String() string {
 	s += this.keyspace.Path().ProtectedString()
 	alias := this.keyspace.Alias()
 	if len(alias) > 0 {
-		s += " as " + alias
+		s += " as " + expression.QuoteName(alias)
 	}
 	if this.keys != nil {
 		if this.validateKeys {

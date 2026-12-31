@@ -168,13 +168,13 @@ func (this *Group) String() string {
 			// print a GROUP BY alias as such, not as a letting binding, such that the
 			// statement parses back to the same Group (MB-76609)
 			if i < len(this.byAs) && this.byAs[i] != "" {
-				s += " as `" + this.byAs[i] + "`"
+				s += " as " + expression.QuoteName(this.byAs[i])
 			}
 		}
 	}
 
 	if this.groupAs != "" {
-		s += " GROUP AS " + this.groupAs
+		s += " GROUP AS " + expression.QuoteName(this.groupAs)
 	}
 
 	if len(this.letting) > this.byAliases {
@@ -265,7 +265,7 @@ func (this *GroupTerm) String() string {
 	}
 
 	if this.as != "" {
-		s += " as `" + this.as + "`"
+		s += " as " + expression.QuoteName(this.as)
 	}
 
 	return s

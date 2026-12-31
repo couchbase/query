@@ -378,7 +378,7 @@ func (this *ResultTerm) String() string {
 	}
 
 	if this.as != "" {
-		s += " as `" + this.as + "`"
+		s += " as " + expression.QuoteName(this.as)
 	}
 
 	return s

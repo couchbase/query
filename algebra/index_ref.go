@@ -10,6 +10,7 @@ package algebra
 
 import (
 	"github.com/couchbase/query/datastore"
+	"github.com/couchbase/query/expression"
 )
 
 type IndexRefs []*IndexRef
@@ -35,7 +36,7 @@ func (this IndexRefs) String() string {
 	s := ""
 	for _, i := range this {
 		if i.name != "" {
-			s += " " + i.name
+			s += " " + expression.QuoteName(i.name)
 		}
 		if i.using == datastore.GSI || i.using == datastore.FTS {
 			s += " using " + string(i.using)

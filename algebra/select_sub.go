@@ -411,9 +411,8 @@ func stringBindings(bindings expression.Bindings) string {
 			s += ", "
 		}
 
-		s += "`"
-		s += b.Variable()
-		s += "` = "
+		s += expression.QuoteName(b.Variable())
+		s += " = "
 		s += b.Expression().String()
 	}
 

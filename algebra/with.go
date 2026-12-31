@@ -113,7 +113,7 @@ func (this *With) GetErrorContext() (int, int) {
 Representation as a N1QL string
 */
 func (this *With) String() string {
-	s := "`" + this.alias + "`" + " AS ( "
+	s := expression.QuoteName(this.alias) + " AS ( "
 	s += this.expr.String()
 	// MB-76689: the recursive part, CYCLE and OPTIONS too, e.g. for the body of an inline
 	// function, which is saved as a string. The recursive part is in parentheses, as it can
