@@ -1196,7 +1196,7 @@ type InputScope struct {
 type InputCollection struct {
 	Name   string
 	Uid    string
-	MaxTTL int64 `json:"maxTTL"`
+	MaxTTL *int64 `json:"maxTTL"` // not set: as the bucket; 0: never expire
 }
 
 // Structures for storing collections information.
@@ -1212,7 +1212,7 @@ type Scope struct {
 type Collection struct {
 	Name   string
 	Uid    uint64
-	MaxTTL int64
+	MaxTTL int64 // as in the REST API. 0: as the bucket; -1: never expire
 }
 
 var _EMPTY_MANIFEST *Manifest = &Manifest{Uid: 0, Scopes: map[string]*Scope{}}
@@ -1245,7 +1245,13 @@ func parseCollectionsManifest(res *gomemcached.MCResponse) (*Manifest, error) {
 			if err != nil {
 				return nil, err
 			}
-			coll := &Collection{Uid: coll_uid, Name: icoll.Name, MaxTTL: icoll.MaxTTL}
+			coll := &Collection{Uid: coll_uid, Name: icoll.Name}
+			if icoll.MaxTTL != nil {
+				coll.MaxTTL = *icoll.MaxTTL
+				if coll.MaxTTL == 0 {
+					coll.MaxTTL = -1
+				}
+			}
 			scope.Collections[icoll.Name] = coll
 		}
 	}

@@ -600,6 +600,7 @@ func refreshScopesAndCollections(mani *cb.Manifest, bucket *keyspace) (map[strin
 				uid:       uint32(c.Uid),
 				uidString: strconv.FormatUint(c.Uid, 16),
 				scope:     scope,
+				maxTTL:    c.MaxTTL,
 			}
 			scope.keyspaces[c.Name] = coll
 			coll.bucket = bucket
@@ -635,6 +636,7 @@ func refreshScopesAndCollections(mani *cb.Manifest, bucket *keyspace) (map[strin
 					bucket:    bucket,
 					isDefault: true,
 					isBucket:  true,
+					maxTTL:    c.MaxTTL,
 				}
 
 				// copy the indexers
