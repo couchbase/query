@@ -133,6 +133,48 @@ func TestUpdatePlanStabilitySetting(t *testing.T) {
 	}
 }
 
+// MB-77112: a restore doesn't change the setting of a cluster that has its own
+func TestRestorePlanStabilitySetting(t *testing.T) {
+	defer func(gs *querySettings, pc PlanCache, s func([]byte, any) error) {
+		globalSettings = gs
+		planCache = pc
+		setStoredSettings = s
+		setUnconfirmedWrite(nil)
+	}(globalSettings, planCache, setStoredSettings)
+
+	for _, tc := range []struct {
+		mode     PlanStabilityMode
+		policy   PlanStabilityErrorPolicy
+		backup   string
+		restored bool
+		expected PlanStabilityMode
+	}{
+		{PS_MODE_PREPARED_ONLY, PS_ERROR_DEFAULT, "off", false, PS_MODE_PREPARED_ONLY},
+		{PS_MODE_AD_HOC, PS_ERROR_DEFAULT, "prepared_only", false, PS_MODE_AD_HOC},
+		{PS_MODE_OFF, PS_ERROR_STRICT, "prepared_only", false, PS_MODE_OFF},
+		{PS_MODE_DEFAULT, PS_ERROR_DEFAULT, "prepared_only", true, PS_MODE_PREPARED_ONLY},
+		{PS_MODE_DEFAULT, PS_ERROR_DEFAULT, "off", true, PS_MODE_OFF},
+	} {
+		fake := &fakePlanCache{}
+		planCache = fake
+		writes := 0
+		setStoredSettings = func(val []byte, rev any) error {
+			writes++
+			return nil
+		}
+		setPlanStability(tc.mode, tc.policy)
+		restored, err := RestorePlanStabilitySetting("", map[string]any{"mode": tc.backup, "error_policy": "moderate"})
+		if err != nil || restored != tc.restored || GetPlanStabilityMode() != tc.expected {
+			t.Errorf("%v/%v, backup %v: restored %v, error %v, mode %v", tc.mode, tc.policy, tc.backup, restored, err,
+				GetPlanStabilityMode())
+		}
+		if !tc.restored && (fake.updates != 0 || writes != 0 || GetPlanStabilityErrorPolicy() != tc.policy) {
+			t.Errorf("%v/%v, backup %v: kept, but %d updates, %d writes, error policy %v", tc.mode, tc.policy, tc.backup,
+				fake.updates, writes, GetPlanStabilityErrorPolicy())
+		}
+	}
+}
+
 // MB-75471: a plan stability mode change made on another node updates this node's prepared cache
 func TestProcessSettingsPlanStabilityMode(t *testing.T) {
 	defer func(gs *querySettings, pc PlanCache) {

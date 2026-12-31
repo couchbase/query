@@ -30,6 +30,10 @@ func UpdatePersistPlanStabilitySetting(requestId string, val interface{}) errors
 	return errors.NewSettingsEnterpriseOnly("Plan Stability")
 }
 
+func RestorePlanStabilitySetting(requestId string, val interface{}) (bool, errors.Error) {
+	return false, errors.NewSettingsEnterpriseOnly("Plan Stability")
+}
+
 func remapPlanStabilitySetting(psSetting interface{}) (map[string]interface{}, errors.Error) {
 	return nil, errors.NewSettingsEnterpriseOnly("Plan Stability")
 }
