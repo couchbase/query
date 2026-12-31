@@ -286,7 +286,8 @@ type Keyspace interface {
 	// AuthKey is used for a similar reason: we want to use the same RBAC role for a default collection and a bucket.
 	// But while the KV uses default collections for storage, and default:bucket internally uses default:bucket._default._default,
 	// cbauth uses buckets to authorize default collections, so to access default:bucket._default._default, you need query_select
-	// on bucket, not bucket:_default:_default.
+	// on bucket, not bucket:_default:_default. A role granted on bucket:_default:_default only applies to that collection, so
+	// GRANT and REVOKE don't use the AuthKey for a keyspace given with its full path.
 	// Also, cbauth does not support namespaces, so AuthKeys only have bucket, scope and collection.
 	Name() string          // Name of this keyspace
 	QualifiedName() string // Full path of the storage object supporting keyspace, including default or system names if implied
@@ -910,6 +911,9 @@ type User struct {
 	Password string
 	Groups   []string
 
+	Locked            bool
+	TemporaryPassword bool // has to be changed at the next login
+
 	// RoleGroups lists, for a role the user holds through groups, the groups it comes from.
 	// The key is the role with Inherited false.
 	RoleGroups map[Role][]string
@@ -934,6 +938,8 @@ type Group struct {
 	Id    string
 	Desc  string
 	Roles []Role
+
+	LdapGroupRef string // the LDAP group mapped to it: kept when the group is changed
 }
 
 var NO_STRINGS = make([]string, 0)

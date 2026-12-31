@@ -3263,6 +3263,22 @@ var errData = []ErrData{
 		},
 	},
 	{
+		Code:        W_PREPARED_NOT_SAVED, // 4413
+		symbol:      "W_PREPARED_NOT_SAVED",
+		Description: "Prepared statement <<name>> is not saved as it may contain a password or another secret",
+		Reason: []string{
+			"PREPARE SAVE was used with a statement that creates or alters a user or a credential store. It is prepared, but its " +
+				"plan is not saved, and it is not available after a restart.",
+		},
+		Action: []string{
+			"Prepare the statement again after a restart.",
+		},
+		IsWarning: true,
+		AppliesTo: []string{
+			"Server",
+		},
+	},
+	{
 		Code:        E_INDEX_CHECKSUM, // 4420
 		symbol:      "E_INDEX_CHECKSUM",
 		Description: "Error generating index definition checksum for index <<name>>",

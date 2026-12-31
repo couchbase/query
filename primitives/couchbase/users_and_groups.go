@@ -25,6 +25,9 @@ type User struct {
 	Roles    []Role `json:"roles"`
 	Password string
 	Groups   []string `json:"groups"`
+
+	Locked            bool `json:"locked"`
+	TemporaryPassword bool `json:"temporary_password"`
 }
 
 type Role struct {
@@ -49,6 +52,8 @@ type Group struct {
 	Id    string `json:"id"`
 	Desc  string `json:"description"`
 	Roles []Role `json:"roles"`
+
+	LdapGroupRef string `json:"ldap_group_ref"`
 }
 
 // Sample:
@@ -184,6 +189,14 @@ func (c *Client) PutUserInfo(cred cbauth.Creds, u *User, ctx context.Context) er
 		}
 		params["groups"] = s
 	}
+	// Without these, ns_server unlocks the user and no longer asks for a new password at the next login (MB-77037). They
+	// are sent only when set: ns_server does not accept them for external users or before the cluster is fully upgraded.
+	if u.Locked {
+		params["locked"] = true
+	}
+	if u.TemporaryPassword {
+		params["temporaryPassword"] = true
+	}
 	var target string
 	switch u.Domain {
 	case "external":
@@ -248,9 +261,20 @@ func (c *Client) GetGroupInfo(cred cbauth.Creds, g *Group, ctx context.Context) 
 }
 
 func (c *Client) PutGroupInfo(cred cbauth.Creds, g *Group, ctx context.Context) error {
+	target := fmt.Sprintf("/settings/rbac/groups/%s", g.Id)
+	var ret string // PUT returns an empty string. We ignore it.
+	err := c.parsePutURLResponseTerse(target, cred, groupParams(g), &ret, ctx)
+	return err
+}
+
+func groupParams(g *Group) map[string]interface{} {
 	params := make(map[string]interface{})
 	if g.Desc != string([]byte{0}) {
 		params["description"] = g.Desc
+	}
+	// without it, ns_server removes the LDAP group mapping
+	if g.LdapGroupRef != "" {
+		params["ldap_group_ref"] = g.LdapGroupRef
 	}
 	var s string
 	first := true
@@ -283,10 +307,7 @@ func (c *Client) PutGroupInfo(cred cbauth.Creds, g *Group, ctx context.Context) 
 		first = false
 	}
 	params["roles"] = s
-	target := fmt.Sprintf("/settings/rbac/groups/%s", g.Id)
-	var ret string // PUT returns an empty string. We ignore it.
-	err := c.parsePutURLResponseTerse(target, cred, params, &ret, ctx)
-	return err
+	return params
 }
 
 func (c *Client) DeleteGroup(cred cbauth.Creds, g *Group, ctx context.Context) error {
