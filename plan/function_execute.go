@@ -13,6 +13,7 @@ import (
 
 	"github.com/couchbase/query/algebra"
 	"github.com/couchbase/query/expression"
+	"github.com/couchbase/query/expression/parser"
 	"github.com/couchbase/query/functions"
 	"github.com/couchbase/query/functions/storage"
 )
@@ -20,8 +21,9 @@ import (
 // Execute function
 type ExecuteFunction struct {
 	ddl
-	name  functions.FunctionName
-	exprs expression.Expressions
+	name    functions.FunctionName
+	exprs   expression.Expressions
+	noExprs bool // a plan of an older version, which lacks the arguments
 }
 
 func NewExecuteFunction(node *algebra.ExecuteFunction) *ExecuteFunction {
@@ -57,6 +59,15 @@ func (this *ExecuteFunction) MarshalBase(f func(map[string]interface{})) map[str
 	this.name.Signature(identity)
 	r["identity"] = identity
 
+	// also without arguments, see verify()
+	if !this.noExprs {
+		exprs := make([]string, len(this.exprs))
+		for i, expr := range this.exprs {
+			exprs[i] = expression.NewStringer().Visit(expr)
+		}
+		r["expressions"] = exprs
+	}
+
 	if f != nil {
 		f(r)
 	}
@@ -65,8 +76,9 @@ func (this *ExecuteFunction) MarshalBase(f func(map[string]interface{})) map[str
 
 func (this *ExecuteFunction) UnmarshalJSON(bytes []byte) error {
 	var _unmarshalled struct {
-		_        string          `json:"#operator"`
-		Identity json.RawMessage `json:"identity"`
+		_           string          `json:"#operator"`
+		Identity    json.RawMessage `json:"identity"`
+		Expressions []string        `json:"expressions"`
 	}
 
 	err := json.Unmarshal(bytes, &_unmarshalled)
@@ -78,5 +90,21 @@ func (this *ExecuteFunction) UnmarshalJSON(bytes []byte) error {
 	if err != nil {
 		return err
 	}
+
+	this.noExprs = _unmarshalled.Expressions == nil
+	if len(_unmarshalled.Expressions) > 0 {
+		this.exprs = make(expression.Expressions, len(_unmarshalled.Expressions))
+		for i, expr := range _unmarshalled.Expressions {
+			this.exprs[i], err = parser.Parse(expr)
+			if err != nil {
+				return err
+			}
+		}
+	}
 	return nil
+}
+
+// MB-77081: prepare the statement again if the plan is from a version that didn't write the arguments
+func (this *ExecuteFunction) verify(prepared *Prepared) bool {
+	return !this.noExprs
 }
