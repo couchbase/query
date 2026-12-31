@@ -243,3 +243,22 @@ func TestExecShellCmd(t *testing.T) {
 	execshell(line, t)
 
 }
+
+// MB-77016: spaces in quotes are not changed
+func TestTrimSpaceInStr(t *testing.T) {
+	for in, expected := range map[string]string{
+		`\set  -$code   "AB  12"`:       `\set -$code "AB  12"`,
+		`\set -$code "A\"  B"   "C  D"`: `\set -$code "A\"  B" "C  D"`,
+		`\set -$code 'AB  12'  1`:       `\set -$code 'AB  12' 1`,
+		"\\alias  a  `x  y`  z":         "\\alias a `x  y` z",
+		`\echo  it's   a  test`:         `\echo it's a test`,
+		`\echo \"a   b\"`:               `\echo \"a b\"`,
+		"\\set -$code \"A\t\tB\"":       `\set -$code "A  B"`, // a tab can't be in a JSON string
+		`\set -a  [1,   2]`:             `\set -a [1, 2]`,
+		`\set -$n "日本  語"   x`:          `\set -$n "日本  語" x`,
+	} {
+		if res := trimSpaceInStr(in); res != expected {
+			t.Errorf("%s: expected %s, got %s", in, expected, res)
+		}
+	}
+}

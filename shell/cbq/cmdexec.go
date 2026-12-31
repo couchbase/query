@@ -269,12 +269,20 @@ func ExecN1QLStmt(line string, dBn1ql n1ql.N1qlDB, w io.Writer) (errors.ErrorCod
 	return 0, ""
 }
 
-// Function to remove extra space in between words in a string.
+// Function to remove extra space in between words in a string. Text in quotes is not changed (MB-77016).
 func trimSpaceInStr(inputStr string) string {
 	whiteSpace := false
 	var builder strings.Builder
 	builder.Grow(len(inputStr))
-	for _, character := range inputStr {
+	quoteEnd := 0
+	for i, character := range inputStr {
+		if i < quoteEnd {
+			if character != ' ' && unicode.IsSpace(character) {
+				character = ' ' // a tab or a newline can't be in a JSON string
+			}
+			builder.WriteRune(character)
+			continue
+		}
 		if unicode.IsSpace(character) {
 			if !whiteSpace {
 				builder.WriteRune(' ')
@@ -283,9 +291,28 @@ func trimSpaceInStr(inputStr string) string {
 		} else {
 			builder.WriteRune(character)
 			whiteSpace = false
+			if character == '"' || character == '\'' || character == '`' {
+				quoteEnd = endOfQuotes(inputStr, i)
+			}
 		}
 	}
 	return builder.String()
+}
+
+// The position after the closing quote for the quote at the given position. A quote that is not closed, e.g. an
+// apostrophe, or that is escaped, does not start quoted text.
+func endOfQuotes(s string, start int) int {
+	if start > 0 && s[start-1] == '\\' {
+		return start
+	}
+	for i := start + 1; i < len(s); i++ {
+		if s[i] == '\\' {
+			i++
+		} else if s[i] == s[start] {
+			return i + 1
+		}
+	}
+	return start
 }
 
 func ExecShellCmd(line string, liner *liner.State) (errors.ErrorCode, string) {
