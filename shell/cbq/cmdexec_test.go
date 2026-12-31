@@ -11,6 +11,8 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -260,5 +262,104 @@ func TestTrimSpaceInStr(t *testing.T) {
 		if res := trimSpaceInStr(in); res != expected {
 			t.Errorf("%s: expected %s, got %s", in, expected, res)
 		}
+	}
+}
+
+// Statements in a file are sent complete
+func TestReadAndExecStatements(t *testing.T) {
+	for _, tc := range []struct{ file, expected string }{
+		{"SELECT COUNT(*) AS cnt\nFROM\n  `imx1`;\nSELECT 2;\n", "SELECT COUNT(*) AS cnt\nFROM\n  `imx1`|SELECT 2"}, // MB-77017
+		{"SELECT 1\nWHERE type =\n  \"hotel\";\n", "SELECT 1\nWHERE type =\n  \"hotel\""},
+		{"SELECT \"a=\\\"b;\\\"\" AS h;\nSELECT 'it\\'s #1;' AS l;\nSELECT 2;", // MB-77025
+			"SELECT \"a=\\\"b;\\\"\" AS h|SELECT 'it\\'s #1;' AS l|SELECT 2"},
+		{"SELECT 'c:\\\\';\nSELECT 'a''b;';", "SELECT 'c:\\\\'|SELECT 'a''b;'"},
+		{"-- one\n/* two; */\n\\ECHO three;\n", "\\ECHO three"}, // MB-77018
+		{"-- one\nSELECT 1;\n# two\n\\ECHO x;", "-- one\nSELECT 1|\\ECHO x"},
+		{"\\ECHO \\\"hi\\\";\nSELECT 1;\nSELECT 2;\n", "\\ECHO \\\"hi\\\"|SELECT 1|SELECT 2"}, // no escapes in a shell command
+		{"-- c\n\\SET -$a \"c:\\\";\nSELECT 1;\n", "\\SET -$a \"c:\\\"|SELECT 1"},
+		{"SELECT 1 LIMIT\n5;\nSELECT 2\nFROM\n  t;", "SELECT 1 LIMIT\n5|SELECT 2\nFROM\n  t"}, // one character on the last line
+		{"SELECT 1 LIMIT\n5# five\n;\nSELECT 2;", "SELECT 1 LIMIT\n5|SELECT 2"},
+		{"SELECT (1 -- c\n);\nSELECT 1\n/* c */;\n", "SELECT (1 -- c\n)|SELECT 1\n/* c */"},
+		{"SELECT 1;\nSELECT 23", "SELECT 1|SELECT 23"},          // no newline at the end
+		{"SELECT 1;\n\\;\nSELECT 2;\n", "SELECT 1|\\|SELECT 2"}, // runs the collected statements in batch mode
+		{"SELECT 1;\n-- c\n \\ ;\n\\", "SELECT 1|\\"},
+		{"SELECT a# c\nFROM t;\nSELECT b # c\n# d\nFROM t;", "SELECT a\nFROM t|SELECT b \nFROM t"}, // the newline separates the words
+		{"SELECT /* c *//* d */ 1;\nSELECT /* c */* FROM t;\nSELECT 2;", "SELECT /* c *//* d */ 1|SELECT /* c */* FROM t|SELECT 2"},
+	} {
+		f, err := os.CreateTemp(t.TempDir(), "in")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.WriteString(tc.file)
+		f.Close()
+
+		var b bytes.Buffer
+		w := bufio.NewWriter(&b)
+		command.SetOutput(w, true)
+		prevFile, prevQuiet, prevNoService := command.FILE_INPUT, command.QUIET, noQueryService
+		command.FILE_INPUT, command.QUIET, noQueryService = f.Name(), false, true
+		l, _ := liner.NewLiner(false)
+		readAndExec(l)
+		l.Close()
+		command.FILE_INPUT, command.QUIET, noQueryService = prevFile, prevQuiet, prevNoService
+		w.Flush()
+
+		for _, stmt := range strings.Split(tc.expected, "|") {
+			if !strings.Contains("\n"+b.String(), "\n"+stmt+"\n") {
+				t.Errorf("%q: expected %q in %q", tc.file, stmt, b.String())
+			}
+			// a shell command must not be sent with the comments before it
+			if strings.HasPrefix(stmt, "\\") && regexp.MustCompile(`(?m)(^--.*|\*/)\n+\\`).MatchString(b.String()) {
+				t.Errorf("%q: comment before the command in %q", tc.file, b.String())
+			}
+		}
+	}
+}
+
+// A comment that is not followed by a statement is not sent
+func TestReadAndExecOnlyComments(t *testing.T) {
+	for _, file := range []string{"/* c */\n", "/* c */", "/* c */;\n", "/* c\n d */ \n\n", "/* c */ # d\n", "/* c */# d\n", "-- c\n", "-- c",
+		"# c\n", "/* c */ -- d\n", "/* c", "\n \n", ";;\n"} {
+
+		name := t.TempDir() + "/in"
+		if err := os.WriteFile(name, []byte(file), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var b bytes.Buffer
+		w := bufio.NewWriter(&b)
+		command.SetOutput(w, true)
+		prevFile, prevQuiet, prevNoService := command.FILE_INPUT, command.QUIET, noQueryService
+		command.FILE_INPUT, command.QUIET, noQueryService = name, false, true
+		l, _ := liner.NewLiner(false)
+		readAndExec(l)
+		l.Close()
+		command.FILE_INPUT, command.QUIET, noQueryService = prevFile, prevQuiet, prevNoService
+		w.Flush()
+		if b.Len() != 0 {
+			t.Errorf("%q: unexpected output %q", file, b.String())
+		}
+	}
+}
+
+// With -advise comments are removed, but the words around them are not joined
+func TestReadAndExecAdvise(t *testing.T) {
+	name := t.TempDir() + "/in"
+	if err := os.WriteFile(name, []byte("SELECT a/* c */FROM t# d\nWHERE b-- e\n= 1;"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	w := bufio.NewWriter(&b)
+	command.SetOutput(w, true)
+	prevFile, prevQuiet, prevNoService := command.FILE_INPUT, command.QUIET, noQueryService
+	prevAdvise, prevInput := adviseFlag, inputFlag
+	command.FILE_INPUT, command.QUIET, noQueryService, adviseFlag, inputFlag = name, false, true, true, name
+	l, _ := liner.NewLiner(false)
+	readAndExec(l)
+	l.Close()
+	command.FILE_INPUT, command.QUIET, noQueryService = prevFile, prevQuiet, prevNoService
+	adviseFlag, inputFlag = prevAdvise, prevInput
+	w.Flush()
+	if expected := "SELECT a FROM t\nWHERE b\n= 1"; !strings.Contains(b.String(), expected) {
+		t.Errorf("expected %q in %q", expected, b.String())
 	}
 }
