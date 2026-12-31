@@ -99,6 +99,10 @@ func (this *SemChecker) VisitSelect(stmt *algebra.Select) (r interface{}, err er
 				} else if !term.NullsLast(nil, nil) {
 					return nil, errors.NewVectorOrderOption(term.String(), "NULLS FIRST")
 				}
+			default:
+				if err = checkVectorOrderAlias(term, stmt); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
@@ -122,6 +126,41 @@ func (this *SemChecker) VisitSelect(stmt *algebra.Select) (r interface{}, err er
 	}
 
 	return nil, nil
+}
+
+// The order by an alias of APPROX_VECTOR_DISTANCE(), or by a LET variable, is pushed down to a vector index as well, which only
+// returns the nearest documents: like the function itself, it can't be descending (MB-77034). It is only pushed down with a LIMIT,
+// and not for a set operation. The alias of VECTOR_DISTANCE() is not pushed down.
+func checkVectorOrderAlias(term *algebra.SortTerm, stmt *algebra.Select) error {
+	sub, ok := stmt.Subresult().(*algebra.Subselect)
+	if !ok || stmt.Limit() == nil {
+		return nil
+	}
+	// as the planner (VisitSubselect): a LET variable is replaced once, then an alias once (only an identifier that is marked as one)
+	expr := term.Expression()
+	if ident, ok := expr.(*expression.Identifier); ok {
+		for _, let := range sub.Let() {
+			if let.Variable() == ident.Identifier() || (let.NameVariable() != "" && let.NameVariable() == ident.Identifier()) {
+				expr = let.Expression()
+			}
+		}
+	}
+	if ident, ok := expr.(*expression.Identifier); ok && ident.IsProjectionAlias() {
+		for _, rterm := range sub.Projection().Terms() {
+			if rterm.As() == ident.Identifier() && rterm.Expression() != nil {
+				expr = rterm.Expression()
+				break
+			}
+		}
+	}
+	if _, ok := expr.(*expression.ApproxVectorDistance); ok {
+		if ce := term.DescendingExpr(); ce != nil && ce.Value() == nil {
+			return errors.NewVectorOrderConst(term.String(), "collation (ASC/DESC)")
+		} else if term.Descending(nil, nil) {
+			return errors.NewVectorOrderOption(term.String(), "DESC")
+		}
+	}
+	return nil
 }
 
 func (this *SemChecker) VisitInsert(stmt *algebra.Insert) (interface{}, error) {
