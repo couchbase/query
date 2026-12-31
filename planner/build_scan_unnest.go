@@ -375,11 +375,12 @@ func (this *builder) matchUnnest(node *algebra.KeyspaceTerm, pred, subset expres
 		return nil, nil, nil, err
 	}
 
-	// ArrayKey has Descend(WITHIN) false positives possible
-	if exactSpans && newArrayKey != nil && newArrayKey.HasDescend() {
+	// ArrayKey has Descend(WITHIN) or name:value, false positives possible
+	if exactSpans && newArrayKey != nil && (newArrayKey.HasDescend() || newArrayKey.HasNameVariable()) {
 		exactSpans = false
 	}
-	if min == 0 {
+	// set by SargFor(), and lost with the new entry below
+	if min == 0 || entry.HasFlag(IE_OR_NON_SARG_EXPR) {
 		exactSpans = false
 	}
 	cardinality, selectivity, cost, frCost, size :=
@@ -415,11 +416,12 @@ func (this *builder) matchUnnestScan(node *algebra.KeyspaceTerm, pred, subset, o
 	entry.setArrayKey(arrayKey, entry.arrayKeyPos)
 	entry.unnestAliases = getUnnestAliases(entry.arrayKey, unnest)
 
-	unnestFilters, _, _, _, err := this.coveringExpressions(node, entry, unnest,
+	unnestFilters, _, filterCovers, _, whens, err := this.coveringExpressions(node, entry, unnest,
 		unnests, false)
 	if err != nil {
 		return entry, unnest, arrayKey, err
 	}
+	_, unnestFilters = addFilterCovers(filterCovers, unnestFilters, whens)
 
 	coverAliases := getUnnestAliases(entry.arrayKey, unnest)
 	entry.pushDownProperty = this.indexPushDownProperty(entry, entry.sargKeys,

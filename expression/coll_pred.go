@@ -120,13 +120,28 @@ func (this *collPredBase) coveredBy(keyspace string, exprs Expressions,
 		}
 
 	}
+	// the variables of the nested predicate itself aren't those of the index
+	if _, ok := this.expr.(*Any); !ok && options.hasCoverImplicitArrayKey() {
+		allExprs = append(allExprs, this.bindings.Identifiers()...)
+	}
 	return this.satisfies.CoveredBy(keyspace, allExprs, options)
 }
 
+// EVERY and ANY AND EVERY, ANY has its own CoveredBy(). The variables of an outer predicate are checked here
+// too: for ANY i ... SATISFIES EVERY w IN i.tags ... END END an array index key on i.name doesn't have i.tags,
+// and a nested array index key only has single elements of i.tags, which don't answer EVERY.
 func (this *collPredBase) CoveredBy(keyspace string, exprs Expressions,
 	options CoveredOptions) Covered {
 
-	options.unsetCoverBindVar()
+	if options.hasCoverBindVar() {
+		nExprs := make(Expressions, 0, len(exprs))
+		for _, expr := range exprs {
+			if _, ok := expr.(*All); !ok {
+				nExprs = append(nExprs, expr)
+			}
+		}
+		exprs = nExprs
+	}
 	return this.coveredBy(keyspace, exprs, options)
 }
 

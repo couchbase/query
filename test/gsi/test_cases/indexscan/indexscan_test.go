@@ -237,6 +237,13 @@ func TestIndexScan(t *testing.T) {
 	runStmt(qc, "DROP INDEX shellTest.ishix6")
 	runStmt(qc, "DROP INDEX shellTest.ishix9")
 
+	runStmt(qc, "CREATE INDEX iadix1 ON orders (DISTINCT PAIRS(self))")
+
+	runMatch("case_adaptive_index.json", false, true, qc, t)
+	runMatch("case_adaptive_index.json", true, true, qc, t)
+
+	runStmt(qc, "DROP INDEX orders.iadix1")
+
 	runStmt(qc, "create primary index on product ")
 	runStmt(qc, "create primary index on purchase")
 	runStmt(qc, "create primary index on orders")
@@ -250,7 +257,7 @@ func TestIndexScan(t *testing.T) {
 		t.Errorf("did not expect err %s", rr.Err.Error())
 	}
 	rr = runStmt(qc, "delete from orders where test_id IN [\"ua\", \"skipranges\", \"ordernulls\", \"parameters\", \"idxfltr\", "+
-		"\"indexbugs\", \"nullbound\", \"notlike\", \"partorder\", \"nestcmp\", \"notinflt\", \"likeutf\"]")
+		"\"indexbugs\", \"nullbound\", \"notlike\", \"partorder\", \"nestcmp\", \"notinflt\", \"likeutf\", \"adaptive\"]")
 	if rr.Err != nil {
 		t.Errorf("did not expect err %s", rr.Err.Error())
 	}

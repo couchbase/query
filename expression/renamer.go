@@ -76,6 +76,12 @@ func (this *Renamer) VisitIdentifier(expr *Identifier) (interface{}, error) {
 	}
 }
 
+// Subquery.Copy() doesn't copy, thus renaming a variable in the subquery would also change the
+// statement, where the variable keeps its name
+func (this *Renamer) VisitSubquery(expr Subquery) (interface{}, error) {
+	return expr, nil
+}
+
 func (this *Renamer) VisitAll(expr *All) (interface{}, error) {
 	if array, ok := expr.array.(*Array); ok {
 		for _, b := range array.Bindings() {

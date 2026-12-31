@@ -15,8 +15,10 @@ import (
 func (this *subset) VisitAny(expr *expression.Any) (interface{}, error) {
 	switch expr2 := this.expr2.(type) {
 	case *expression.Any:
-		return this.visitCollPredicate(expr, expr2)
-	case *expression.AnyEvery:
+		if len(expr.Bindings()) > 1 && !sameElements(expr.Bindings(), expr2.Bindings()) {
+			// the elements of the bindings are paired: with WITHIN there can be other pairs than with IN
+			return false, nil
+		}
 		return this.visitCollPredicate(expr, expr2)
 	default:
 		return this.visitDefault(expr)
@@ -26,7 +28,8 @@ func (this *subset) VisitAny(expr *expression.Any) (interface{}, error) {
 func (this *subset) visitCollPredicate(expr, expr2 expression.CollPredicate) (
 	interface{}, error) {
 
-	if !expr.Bindings().SubsetOf(expr2.Bindings()) {
+	if !expr.Bindings().SubsetOf(expr2.Bindings()) || expression.CapturesName(expr, expr2.Bindings()) ||
+		(!expr.Bindings().EquivalentTo(expr2.Bindings()) && expression.ShadowsName(expr, expr2.Bindings())) {
 		return false, nil
 	}
 

@@ -15,6 +15,9 @@ import (
 func (this *subset) VisitAnyEvery(expr *expression.AnyEvery) (interface{}, error) {
 	switch expr2 := this.expr2.(type) {
 	case *expression.AnyEvery:
+		if !sameElements(expr.Bindings(), expr2.Bindings()) {
+			return false, nil
+		}
 		return this.visitCollPredicate(expr, expr2)
 	default:
 		return this.visitDefault(expr)

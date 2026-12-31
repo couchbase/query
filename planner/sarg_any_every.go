@@ -49,9 +49,7 @@ func (this *sarg) VisitAnyEvery(pred *expression.AnyEvery) (interface{}, error) 
 	array, ok := all.Array().(*expression.Array)
 	if !ok {
 		bindings := pred.Bindings()
-		if len(bindings) != 1 ||
-			bindings[0].Descend() ||
-			!bindings[0].Expression().EquivalentTo(all.Array()) {
+		if !matchSimpleArrayKey(bindings, all) {
 			return sp, nil
 		}
 
@@ -63,7 +61,7 @@ func (this *sarg) VisitAnyEvery(pred *expression.AnyEvery) (interface{}, error) 
 			this.context)
 	}
 
-	if !pred.Bindings().SubsetOf(array.Bindings()) {
+	if !pred.Bindings().SubsetOf(array.Bindings()) || expression.CapturesOuterName(pred, array.Bindings()) {
 		return sp, nil
 	}
 
@@ -81,7 +79,9 @@ func (this *sarg) VisitAnyEvery(pred *expression.AnyEvery) (interface{}, error) 
 		this.baseKeyspace, this.keyspaceNames, array.Bindings()[0].Variable(), selec, false,
 		this.advisorValidate, all.IsDerivedFromFlatten(), this.isMissing, this.aliases,
 		arrayId, this.context)
-	if err == nil && sp != nil && sp.Exact() && !pred.Bindings().SameElements(array.Bindings()) {
+	if err == nil && sp != nil && sp.Exact() && (!pred.Bindings().SameElements(array.Bindings()) ||
+		expression.ShadowsName(pred, array.Bindings())) {
+
 		sp.SetExact(false)
 	}
 	return sp, err

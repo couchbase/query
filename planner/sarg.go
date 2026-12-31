@@ -78,7 +78,13 @@ func sargForOr(or *expression.Or, entry *indexEntry, keys datastore.IndexKeys, i
 					entry.SetFlags(IE_OR_NON_SARG_EXPR, true)
 					setFlag = true
 				}
-
+				// IsCovered() above doesn't check references to an UNNEST alias
+				for j := max1; j < max && !setFlag && len(isArrays) > 0; j++ {
+					if c.DependsOn(keys[j].Expr) {
+						entry.SetFlags(IE_OR_NON_SARG_EXPR, true)
+						setFlag = true
+					}
+				}
 			}
 			if !setFlag && hasConstSubExpr(c, keyspaceNames) {
 				entry.SetFlags(IE_OR_NON_SARG_EXPR, true)
@@ -304,6 +310,7 @@ func getSargSpans(pred expression.Expression, sargKeys datastore.IndexKeys, isMi
 	n := len(sargKeys)
 
 	exactSpan := true
+	inexactFlatten := false // an ANY needs an exact span for each key of FLATTEN_KEYS() that it uses
 	sargSpans := make([]SargSpans, n)
 
 	// Sarg composite indexes right to left
@@ -346,7 +353,10 @@ func getSargSpans(pred expression.Expression, sargKeys datastore.IndexKeys, isMi
 				// index key, we can set exactSpan to true even if it is not exact
 				// for a different key (which appears after this index key)
 				exactSpan = rs.Exact()
-				if exactSpan {
+				if all, ok := sargKeys[i].Expr.(*expression.All); ok && all.IsDerivedFromFlatten() && !exactSpan {
+					inexactFlatten = true
+				}
+				if exactSpan && !inexactFlatten {
 					// if there is a _VALUED_SPANS from the same simple
 					// predicate (generated when predicate depends on the key),
 					// we can make that exact span as well
@@ -380,7 +390,7 @@ func getSargSpans(pred expression.Expression, sargKeys datastore.IndexKeys, isMi
 		}
 	}
 
-	return sargSpans, exactSpan, nil
+	return sargSpans, exactSpan && !inexactFlatten, nil
 }
 
 // MB-76372: a predicate that references no keyspace, e.g. ($1 = $2), RANDOM() > 0.5, or

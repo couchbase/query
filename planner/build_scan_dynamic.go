@@ -41,6 +41,7 @@ func (this *builder) buildDynamicScan(node *algebra.KeyspaceTerm,
 
 	var index datastore.Index
 	var dk *dynamicKey
+	var otherKeys expression.Expressions
 	alias := expression.NewIdentifier(node.Alias())
 	alias.SetKeyspaceAlias(true)
 
@@ -55,9 +56,10 @@ outer:
 			continue
 		}
 
-		for _, k := range e.keys {
+		for j, k := range e.keys {
 			if dk = toDynamicKey(alias, pred, k); dk != nil {
 				index = i
+				otherKeys = append(append(otherKeys, e.keys[:j]...), e.keys[j+1:]...)
 				break outer
 			}
 		}
@@ -67,7 +69,7 @@ outer:
 		return nil, 0, nil
 	}
 
-	newPred, err := DynamicFor(pred, dk.variable, dk.pairs)
+	newPred, err := DynamicFor(pred, this.dynamicAliases(node.Alias(), dk.pairs), dk.variable, dk.pairs, otherKeys)
 	if err != nil || newPred.EquivalentTo(pred) {
 		return nil, 0, err
 	}
@@ -86,6 +88,28 @@ outer:
 		return nil, 0, err
 	}
 	return this.buildTermScan(node, baseKeyspace, id, []datastore.Index{index}, primaryKey, formalizer)
+}
+
+// The aliases whose fields are in the index. PAIRS(self), or PAIRS({items}), also has the fields of nested
+// objects, thus those of an UNNEST over a path of the keyspace, or of items.
+func (this *builder) dynamicAliases(keyspace string, pairs *expression.Pairs) map[string]bool {
+	aliases := map[string]bool{keyspace: true}
+	alias := expression.NewIdentifier(keyspace)
+	alias.SetKeyspaceAlias(true)
+	if this.from != nil {
+		self := pairs.Operand().EquivalentTo(alias)
+		named := aliasNamed(pairs.Operand())
+		unnests := collectInnerUnnests(this.from, _UNNEST_POOL.Get())
+		defer _UNNEST_POOL.Put(unnests)
+		for _, unnest := range unnests {
+			from, _, err := expression.PathString(unnest.Expression())
+			if err == nil && aliases[from] && (self || from != keyspace ||
+				expression.IsCovered(unnest.Expression(), keyspace, named, false)) {
+				aliases[unnest.Alias()] = true
+			}
+		}
+	}
+	return aliases
 }
 
 func toDynamicKey(alias *expression.Identifier, pred, key expression.Expression) *dynamicKey {

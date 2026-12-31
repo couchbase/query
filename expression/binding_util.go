@@ -313,7 +313,17 @@ func (this *exprBindings) VisitAnyEvery(expr *AnyEvery) (interface{}, error) {
 }
 
 func (this *exprBindings) VisitEvery(expr *Every) (interface{}, error) {
-	return nil, nil
+	var rv []Bindings
+	rv = append(rv, expr.Bindings())
+	sv, err := expr.Satisfies().Accept(this)
+	if err != nil {
+		return nil, err
+	}
+	svb, _ := sv.([]Bindings)
+	if len(svb) > 0 {
+		rv = append(rv, svb...)
+	}
+	return rv, err
 }
 
 // For OR, return the intersection over the children
