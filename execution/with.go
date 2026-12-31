@@ -392,7 +392,7 @@ func hopVal(item value.Value, cycleFields expression.Expressions, context *Conte
 		}
 
 		if fval.Type() != value.MISSING {
-			val[exp.String()] = fval.Actual()
+			val[exp.String()] = collectActual(fval)
 		}
 	}
 	return val, nil
