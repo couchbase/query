@@ -24,7 +24,8 @@ the subquery.
 */
 type Subquery struct {
 	expression.ExpressionBase
-	query *Select
+	query    *Select
+	withPart bool // made by With.SplitRecursive()
 }
 
 /*
@@ -173,8 +174,9 @@ of the query, and returns an error if any.
 */
 func (this *Subquery) Formalize(parent *expression.Formalizer) (err error) {
 	// when parsing subquery expression, do not go into nested subqueries,
-	// since the subqueries themselves have been handled separately in the parser
-	if parent == nil || !(parent.IsCheckCorrelation() || parent.IsCheckSubquery()) {
+	// since the subqueries themselves have been handled separately in the parser;
+	// but not the parts of a recursive WITH, which the parser only saw as a set operation (MB-77061)
+	if parent == nil || this.withPart || !(parent.IsCheckCorrelation() || parent.IsCheckSubquery()) {
 		err = this.query.FormalizeSubquery(parent, true)
 		if err != nil {
 			return err

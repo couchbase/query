@@ -415,7 +415,25 @@ func (this *Select) CheckSetCorrelated() error {
 		return nil
 	}
 	f := expression.NewChkCorrelationFormalizer("", nil)
-	return this.FormalizeSubquery(f, true)
+	err := this.FormalizeSubquery(f, true)
+	if err != nil || this.correlated {
+		return err
+	}
+
+	// Only the text of an already formalized subquery has CORRELATED, but not every correlation can be found again without
+	// the parent: FROM t, where t is the alias of a recursive WITH, looks like any other term with the alias t (MB-77061)
+	this.correlated = true
+	if this.correlation == nil {
+		this.correlation = make(map[string]uint32)
+	}
+	for _, sub := range this.Subselects() {
+		if sub.From() != nil {
+			for k, v := range sub.From().GetCorrelation() {
+				this.correlation[k] |= v
+			}
+		}
+	}
+	return nil
 }
 
 func (this *Select) CheckFormalization() error {

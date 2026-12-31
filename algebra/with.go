@@ -239,6 +239,8 @@ func (this *With) SplitRecursive() error {
 
 	firstSubq := NewSubquery(firstSelect)
 	secondSubq := NewSubquery(secondSelect)
+	firstSubq.withPart = true
+	secondSubq.withPart = true
 
 	this.SetExpression(firstSubq)
 	this.SetRecursiveExpression(secondSubq)
