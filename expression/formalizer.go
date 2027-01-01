@@ -861,6 +861,12 @@ func (this *Formalizer) ProcessWiths(withs Withs, recursiveHint bool) error {
 
 			// unset recursive flag
 			f.withs[withAlias].chkRecursive = false
+
+			// MB-76689: the recursive part can refer to the outer query or to a function
+			// parameter when the anchor does not
+			if f.CheckCorrelated() {
+				this.withs[withAlias] = newWithInfo(true, f.GetCorrelation())
+			}
 		}
 	}
 	return nil
@@ -901,7 +907,9 @@ func (this *Formalizer) CheckCorrelated() bool {
 	for id, id_val := range this.identifiers.Fields() {
 		if _, ok := immediate[id]; !ok {
 			id_flags := uint32(value.NewValue(id_val).ActualForIndex().(int64))
-			if this.WithAlias(id) {
+			// a WITH alias used as a keyspace alias in an outer FROM clause (FROM r) is a
+			// reference to the outer document, not to the WITH variable
+			if this.WithAlias(id) && (id_flags&IDENT_IS_KEYSPACE) == 0 {
 				if (id_flags & IDENT_IS_CORRELATED) == 0 {
 					continue
 				}

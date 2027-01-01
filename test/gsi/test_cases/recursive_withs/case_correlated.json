@@ -1,0 +1,104 @@
+[
+    {
+        "testcase": "MB-76689, part 1: a recursive WITH that refers to the outer query only in its recursive part is correlated",
+        "ordered": true,
+        "statements": "SELECT o.n, (WITH RECURSIVE r AS (SELECT 1 AS v UNION ALL SELECT r.v + 1 AS v FROM r WHERE r.v < o.n) SELECT RAW r.v FROM r ORDER BY r.v) AS r, (WITH RECURSIVE r AS (SELECT 1 AS v UNION ALL SELECT r.v + 1 AS v FROM r WHERE r.v < o.n), s AS (SELECT RAW r.v * 10 FROM r) SELECT RAW s FROM s ORDER BY s) AS two_with, (WITH RECURSIVE r AS (SELECT 1 AS v UNION ALL SELECT r.v + 1 AS v FROM r JOIN [1] AS x ON true WHERE r.v < o.n) SELECT RAW r.v FROM r ORDER BY r.v) AS join_r FROM [{\"n\": 1}, {\"n\": 2}, {\"n\": 3}] AS o ORDER BY o.n",
+        "results": [
+            {
+                "n": 1,
+                "r": [
+                    1
+                ],
+                "two_with": [
+                    10
+                ],
+                "join_r": [
+                    1
+                ]
+            },
+            {
+                "n": 2,
+                "r": [
+                    1,
+                    2
+                ],
+                "two_with": [
+                    10,
+                    20
+                ],
+                "join_r": [
+                    1,
+                    2
+                ]
+            },
+            {
+                "n": 3,
+                "r": [
+                    1,
+                    2,
+                    3
+                ],
+                "two_with": [
+                    10,
+                    20,
+                    30
+                ],
+                "join_r": [
+                    1,
+                    2,
+                    3
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76689, part 2: a subquery that refers to a WITH alias used directly in the outer FROM clause is correlated",
+        "ordered": true,
+        "statements": "WITH r AS ([{\"v\": 1}, {\"v\": 2}, {\"v\": 3}]) SELECT r.v, (SELECT RAW r.v + 1)[0] AS x, (SELECT RAW (SELECT RAW r.v + 1)[0])[0] AS nested, (SELECT RAW y FROM [1, 2, 3, 4] AS y WHERE y = r.v + 1) AS sub_where, (SELECT RAW r)[0] AS whole FROM r ORDER BY r.v",
+        "results": [
+            {
+                "v": 1,
+                "x": 2,
+                "nested": 2,
+                "sub_where": [
+                    2
+                ],
+                "whole": {
+                    "v": 1
+                }
+            },
+            {
+                "v": 2,
+                "x": 3,
+                "nested": 3,
+                "sub_where": [
+                    3
+                ],
+                "whole": {
+                    "v": 2
+                }
+            },
+            {
+                "v": 3,
+                "x": 4,
+                "nested": 4,
+                "sub_where": [
+                    4
+                ],
+                "whole": {
+                    "v": 3
+                }
+            }
+        ]
+    },
+    {
+        "testcase": "MB-76689, part 3: a WITH alias used directly in the FROM clause, with a subquery in the WHERE clause",
+        "ordered": true,
+        "statements": "WITH r AS ([{\"v\": 1}, {\"v\": 2}, {\"v\": 3}]) SELECT RAW r.v FROM r WHERE r.v = (SELECT RAW r.v)[0] ORDER BY r.v",
+        "results": [
+            1,
+            2,
+            3
+        ]
+    }
+]
