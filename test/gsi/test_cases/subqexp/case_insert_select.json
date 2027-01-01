@@ -1,0 +1,132 @@
+[
+    {
+        "testcase": "MB-76694, part 1: a subquery in VALUE of UPSERT ... SELECT that uses the selected row is correlated",
+        "statements": "UPSERT INTO shellTest (KEY \"insel_v\" || TO_STRING(code), VALUE {\"test_id\": \"insert_select\", \"code\": code, \"x\": (SELECT RAW code * 10)[0]}) SELECT c AS code FROM [1, 2, 3] AS c",
+        "results": []
+    },
+    {
+        "testcase": "MB-76694, part 2: a subquery in VALUE that reads a document with USE KEYS from the selected row",
+        "statements": "UPSERT INTO shellTest (KEY \"insel_u\" || TO_STRING(code), VALUE {\"test_id\": \"insert_select\", \"code\": code, \"x\": (SELECT RAW s.x FROM shellTest AS s USE KEYS \"insel_v\" || TO_STRING(code))[0]}) SELECT c AS code FROM [1, 2, 3] AS c",
+        "results": []
+    },
+    {
+        "testcase": "MB-76694, part 3: a subquery in KEY",
+        "statements": "UPSERT INTO shellTest (KEY (SELECT RAW \"insel_k\" || TO_STRING(code))[0], VALUE {\"test_id\": \"insert_select\", \"code\": code}) SELECT c AS code FROM [1, 2, 3] AS c",
+        "results": []
+    },
+    {
+        "testcase": "MB-76694, part 4: a subquery in VALUE with SELECT RAW",
+        "statements": "UPSERT INTO shellTest (KEY \"insel_r\" || TO_STRING(code), VALUE {\"test_id\": \"insert_select\", \"code\": code, \"x\": (SELECT RAW code * 100)[0]}) SELECT RAW r FROM [{\"code\": 1}, {\"code\": 2}, {\"code\": 3}] AS r",
+        "results": []
+    },
+    {
+        "testcase": "MB-76694, part 5: a nested subquery in VALUE with SELECT *",
+        "statements": "UPSERT INTO shellTest (KEY \"insel_n\" || TO_STRING(code), VALUE {\"test_id\": \"insert_select\", \"code\": code, \"x\": (SELECT RAW (SELECT RAW code * 1000)[0])[0]}) SELECT r.* FROM [{\"code\": 1}, {\"code\": 2}, {\"code\": 3}] AS r",
+        "results": []
+    },
+    {
+        "testcase": "MB-76694, part 6: a subquery in VALUE that uses a loop variable",
+        "statements": "UPSERT INTO shellTest (KEY \"insel_a\" || TO_STRING(code), VALUE {\"test_id\": \"insert_select\", \"code\": code, \"x\": ARRAY (SELECT RAW i + code)[0] FOR i IN [5] END}) SELECT c AS code FROM [1, 2, 3] AS c",
+        "results": []
+    },
+    {
+        "testcase": "MB-76694, part 7: the documents written",
+        "ordered": true,
+        "statements": "SELECT META(s).id AS id, s.code, s.x FROM shellTest AS s WHERE s.test_id = \"insert_select\" ORDER BY id",
+        "results": [
+            {
+                "id": "insel_a1",
+                "code": 1,
+                "x": [
+                    6
+                ]
+            },
+            {
+                "id": "insel_a2",
+                "code": 2,
+                "x": [
+                    7
+                ]
+            },
+            {
+                "id": "insel_a3",
+                "code": 3,
+                "x": [
+                    8
+                ]
+            },
+            {
+                "id": "insel_k1",
+                "code": 1
+            },
+            {
+                "id": "insel_k2",
+                "code": 2
+            },
+            {
+                "id": "insel_k3",
+                "code": 3
+            },
+            {
+                "id": "insel_n1",
+                "code": 1,
+                "x": 1000
+            },
+            {
+                "id": "insel_n2",
+                "code": 2,
+                "x": 2000
+            },
+            {
+                "id": "insel_n3",
+                "code": 3,
+                "x": 3000
+            },
+            {
+                "id": "insel_r1",
+                "code": 1,
+                "x": 100
+            },
+            {
+                "id": "insel_r2",
+                "code": 2,
+                "x": 200
+            },
+            {
+                "id": "insel_r3",
+                "code": 3,
+                "x": 300
+            },
+            {
+                "id": "insel_u1",
+                "code": 1,
+                "x": 10
+            },
+            {
+                "id": "insel_u2",
+                "code": 2,
+                "x": 20
+            },
+            {
+                "id": "insel_u3",
+                "code": 3,
+                "x": 30
+            },
+            {
+                "id": "insel_v1",
+                "code": 1,
+                "x": 10
+            },
+            {
+                "id": "insel_v2",
+                "code": 2,
+                "x": 20
+            },
+            {
+                "id": "insel_v3",
+                "code": 3,
+                "x": 30
+            }
+        ]
+    }
+]

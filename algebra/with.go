@@ -122,17 +122,31 @@ func (this *With) String() string {
 func (this *With) WriteSyntaxString(s *strings.Builder) {
 	s.WriteString("`" + this.alias + "`" + " AS ( ")
 	s.WriteString(this.expr.String())
-	if this.rexpr != nil {
-		if rsubq, ok := this.rexpr.(*Subquery); ok {
-			if this.isUnion {
-				s.WriteString(" UNION ")
-			} else {
-				s.WriteString(" UNION ALL ")
-			}
-			s.WriteString(rsubq.query.String())
+	// MB-76689: the recursive part, CYCLE and OPTIONS too, e.g. for the body of an inline
+	// function, which is saved as a string. The recursive part is in parentheses, as it can
+	// have its own WITH or set operation.
+	if rsubq, ok := this.rexpr.(*Subquery); ok {
+		if this.isUnion {
+			s.WriteString(" UNION ")
+		} else {
+			s.WriteString(" UNION ALL ")
 		}
+		s.WriteString("(" + rsubq.query.String() + ")")
 	}
 	s.WriteString(" ) ")
+	if this.cycle != nil {
+		s.WriteString("CYCLE ")
+		for i, c := range this.cycle.cycle {
+			if i > 0 {
+				s.WriteString(", ")
+			}
+			s.WriteString(c.String())
+		}
+		s.WriteString(" RESTRICT ")
+	}
+	if this.config != nil {
+		s.WriteString("OPTIONS " + this.config.String() + " ")
+	}
 }
 
 func (this *With) MarshalJSON() ([]byte, error) {

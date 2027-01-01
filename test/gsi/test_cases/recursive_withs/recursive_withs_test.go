@@ -34,6 +34,9 @@ func TestRecursiveWiths(t *testing.T) {
 	runMatch("case_semcheck.json", false, false, qc, t)
 	runMatch("case_with_options.json", false, false, qc, t)
 
+	// MB-76689: correlation only in the recursive part
+	runMatch("case_correlated.json", false, false, qc, t)
+
 	// clean up
 	runStmt(qc, "DROP INDEX e_idx ON `orders`._default.empSmall;")
 	runStmt(qc, "DROP INDEX c_id ON `shellTest`._default.cycleTest;")
