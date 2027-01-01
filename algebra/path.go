@@ -32,6 +32,40 @@ func ParsePath(path string) []string {
 	return parsePathOrContext(path)
 }
 
+// ParseSequenceName splits a sequence name built by sequences.FullName() or Path.ProtectedString(). They don't escape a
+// backtick in the name of the sequence, so ParsePath() would take it as a delimiter. Namespaces, buckets and scopes can't
+// have one.
+func ParseSequenceName(name string) []string {
+	unquote := func(s string) string {
+		if len(s) > 2 && s[0] == '`' && s[len(s)-1] == '`' {
+			return s[1 : len(s)-1]
+		}
+		return s
+	}
+
+	i := strings.IndexByte(name, ':')
+	if i < 0 {
+		return ParsePath(name)
+	}
+	elements := make([]string, 1, 4)
+	elements[0] = unquote(name[:i])
+	rest := name[i+1:]
+	for len(elements) < 3 {
+		sep := "."
+		if strings.HasPrefix(rest, "`") {
+			sep = "`."
+		}
+		i = strings.Index(rest, sep)
+		if i < 0 {
+			return ParsePath(name)
+		}
+		i += len(sep)
+		elements = append(elements, unquote(rest[:i-1]))
+		rest = rest[i:]
+	}
+	return append(elements, unquote(rest))
+}
+
 func IsSystemId(namespaceOrPath string) bool {
 	l := len(datastore.SYSTEM_NAMESPACE)
 	return len(namespaceOrPath) >= l && namespaceOrPath[0:l] == datastore.SYSTEM_NAMESPACE

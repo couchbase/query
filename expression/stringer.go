@@ -533,8 +533,12 @@ func (this *Stringer) VisitFunction(expr Function) (interface{}, error) {
 	case *FlattenKeys:
 		return this.visitFlattenKeys(t)
 	case *SequenceOperation:
-		this.WriteString("(")
-		this.WriteString(t.Operator())
+		if t.next {
+			this.WriteString("(next value for ")
+		} else {
+			this.WriteString("(prev value for ")
+		}
+		this.WriteString(t.text())
 		this.WriteString(")")
 		return nil, nil
 	case *CurrentUser:

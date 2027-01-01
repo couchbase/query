@@ -23,3 +23,7 @@ func Parse(s string) (expression.Expression, error) {
 func ParseUdf(s string) (expression.Expression, error) {
 	return n1ql.ParseExpressionUdf(s)
 }
+
+func ParseUdfWithContext(s string, namespace string, queryContext string) (expression.Expression, error) {
+	return n1ql.ParseExpressionUdfWithContext(s, namespace, queryContext)
+}
