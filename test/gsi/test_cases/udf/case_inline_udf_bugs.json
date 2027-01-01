@@ -615,5 +615,47 @@
         "description": "MB-76683 - DROP FUNCTION",
         "statements": "DROP FUNCTION UDF_UT_rec2",
         "results": []
+    },
+    {
+        "description": "MB-76689 - CREATE FUNCTION",
+        "statements": "CREATE OR REPLACE FUNCTION UDF_UT_recwith(m) { (WITH RECURSIVE r AS (SELECT 1 AS v UNION ALL SELECT r.v + 1 AS v FROM r WHERE r.v < m) SELECT RAW r.v FROM r ORDER BY r.v) }",
+        "results": []
+    },
+    {
+        "description": "MB-76689 - SELECT 1",
+        "statements": "SELECT UDF_UT_recwith(1) AS one, UDF_UT_recwith(3) AS three",
+        "results": [
+            {
+                "one": [
+                    1
+                ],
+                "three": [
+                    1,
+                    2,
+                    3
+                ]
+            }
+        ]
+    },
+    {
+        "description": "MB-76689 - SELECT 2",
+        "statements": "SELECT UDF_UT_recwith(3) AS three, UDF_UT_recwith(1) AS one",
+        "results": [
+            {
+                "three": [
+                    1,
+                    2,
+                    3
+                ],
+                "one": [
+                    1
+                ]
+            }
+        ]
+    },
+    {
+        "description": "MB-76689 - DROP FUNCTION",
+        "statements": "DROP FUNCTION UDF_UT_recwith",
+        "results": []
     }
 ]
