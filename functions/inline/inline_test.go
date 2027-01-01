@@ -140,7 +140,7 @@ func TestRecursiveWithBody(t *testing.T) {
 	} {
 		text := "(WITH RECURSIVE r AS " + c.with + " SELECT RAW r.v FROM r)"
 		saved := ""
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			expr, err := parser.ParseExpressionUdf(text)
 			if err != nil {
 				t.Fatalf("%v: unexpected error %v parsing %v", c.name, err, text)
@@ -168,7 +168,7 @@ func TestRecursiveWithBody(t *testing.T) {
 			}
 
 			// the saved expression gives the same expression again
-			object := make(map[string]interface{})
+			object := make(map[string]any)
 			body.Body(object)
 			s := object["expression"].(string)
 			if i > 0 && s != saved {
