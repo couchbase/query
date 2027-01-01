@@ -142,7 +142,14 @@ func getRoles(node roleSource) ([]datastore.Role, errors.Error) {
 							return nil, errors.NewNoSuchKeyspaceError(ks.FullName())
 						}
 					} else {
-						ret = append(ret, datastore.Role{Name: role, Target: keyspace.AuthKey(), SourceType: sourceType})
+						target := keyspace.AuthKey()
+
+						// MB-77050: the privileges of the default collection are checked on the bucket, but a role
+						// on bucket._default._default is not a role on the bucket
+						if len(parts) == 4 {
+							target = parts[1] + ":" + parts[2] + ":" + parts[3]
+						}
+						ret = append(ret, datastore.Role{Name: role, Target: target, SourceType: sourceType})
 					}
 				} else {
 					scope, _ := datastore.GetScope(parts...)

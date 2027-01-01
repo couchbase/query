@@ -16,11 +16,10 @@ import (
 	"regexp"
 
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	atomic "github.com/couchbase/go-couchbase/platform"
 	json "github.com/couchbase/go_json"
@@ -597,8 +596,6 @@ func (this *BaseRequest) Statement() string {
 	return this.statement
 }
 
-const _REDACT_TOKEN = "****"
-
 func (this *BaseRequest) RedactedStatement() string {
 	if len(this.statement) == 0 || !this.Sensitive() {
 		return this.statement
@@ -607,73 +604,37 @@ func (this *BaseRequest) RedactedStatement() string {
 		return this.redactedStatement
 	}
 
-	// attempt to redact literal strings coming after the keyword PASSWORD
-	var buf strings.Builder
-	buf.Grow(len(this.statement))
-
-	var n int
-	var r, pr rune
-	quote := utf8.RuneError
-	comment := utf8.RuneError
-	var escaped, redact bool
-
-	for i := 0; i < len(this.statement); i += n {
-		r, n = utf8.DecodeRuneInString(this.statement[i:])
-		if r == utf8.RuneError {
-			break
-		}
-		if escaped {
-			buf.WriteRune(r)
-			escaped = false
-		} else if comment != utf8.RuneError {
-			buf.WriteRune(r)
-			if (comment == '/' && r == '/' && pr == '*') || (comment == '-' && r == '\n') {
-				comment = utf8.RuneError
-			}
-			pr = r
-		} else if quote != utf8.RuneError {
-			if r == quote {
-				quote = utf8.RuneError
-				redact = false
-				buf.WriteRune(r)
-			} else if !redact {
-				buf.WriteRune(r)
-			}
-		} else if r == '"' || r == '\'' || r == '`' {
-			quote = r
-			buf.WriteRune(r)
-			if redact {
-				buf.WriteString(_REDACT_TOKEN)
-			}
-		} else if len(this.statement) > i+n &&
-			((r == '/' && this.statement[i+n] == '*') || (r == '-' && this.statement[i+n] == '-')) {
-
-			buf.WriteRune(r)
-			comment = r
-			pr = r
-		} else if i+8 < len(this.statement) && strings.ToLower(this.statement[i:i+8]) == "password" {
-			buf.WriteString(this.statement[i : i+8])
-			i += 7
-			redact = true
-		} else {
-			if redact && !unicode.IsSpace(r) {
-				redact = false
-			}
-			buf.WriteRune(r)
-		}
-	}
-	this.redactedStatement = buf.String()
+	this.redactedStatement = redactUserStatement(this.reqType, this.statement)
 	return this.redactedStatement
 }
 
-func (this *BaseRequest) Sensitive() bool {
-	switch this.reqType {
-	case "CREATE_USER", "ALTER_USER",
-		"CREATE_CREDENTIALSTORE", "ALTER_CREDENTIALSTORE":
-		return true
-	default:
+// For the text of a sensitive request. It isn't known where the password is if the statement could not be parsed, or if the
+// statement is in a string (an argument of a function).
+func redactUserStatement(reqType string, statement string) string {
+	return util.RedactSensitiveStatement(statement, reqType == "" || reqType == "EXECUTE_FUNCTION" ||
+		reqType == "EXPLAIN" || reqType == "ADVISE")
+}
+
+// An argument may be the text of a statement
+func SensitiveArg(v value.Value) bool {
+	if v == nil || v.Type() != value.STRING {
 		return false
 	}
+	text, ok := v.Actual().(string)
+	return ok && util.IsSensitiveStatement(text)
+}
+
+// Whether the request may have a password
+func (this *BaseRequest) Sensitive() bool {
+	if util.IsSensitive(this.reqType, this.statement) {
+		return true
+	}
+	switch this.reqType {
+	case "", "PREPARE", "EXPLAIN", "ADVISE", "EXECUTE_FUNCTION":
+		prep := this.Prepared()
+		return prep != nil && prep.Sensitive()
+	}
+	return false
 }
 
 func (this *BaseRequest) SetStatement(statement string) {
@@ -710,7 +671,7 @@ func (this *BaseRequest) FormattedRedactedNamedArgs() map[string]value.Value {
 		prependedNamedArgs := make(map[string]value.Value, len(this.namedArgs))
 
 		for k, v := range this.namedArgs {
-			if IsSpecialNamedParam(k) {
+			if IsSpecialNamedParam(k) || SensitiveArg(v) {
 				prependedNamedArgs["$"+k] = REDACTED_VALUE
 			} else {
 				prependedNamedArgs["$"+k] = v
@@ -735,12 +696,17 @@ func (this *BaseRequest) PositionalArgs() value.Values {
 }
 
 func (this *BaseRequest) RedactedPositionalArgs() value.Values {
-	if !this.Sensitive() {
+	sensitive := this.Sensitive()
+	if !sensitive && !slices.ContainsFunc(this.positionalArgs, SensitiveArg) {
 		return this.positionalArgs
 	}
 	rv := make(value.Values, len(this.positionalArgs))
-	for i := range this.positionalArgs {
-		rv[i] = _REDACTED_VALUE
+	for i, v := range this.positionalArgs {
+		if sensitive || SensitiveArg(v) {
+			rv[i] = _REDACTED_VALUE
+		} else {
+			rv[i] = v
+		}
 	}
 	return rv
 }
@@ -1687,11 +1653,18 @@ func sendStop(ch chan bool) {
 
 // For audit.Auditable interface.
 func (this *BaseRequest) EventStatement() string {
+	statement := this.Statement()
 	prep := this.Prepared()
 	if prep != nil {
-		return prep.Text()
+		statement = prep.Text()
 	}
-	return this.Statement()
+
+	// MB-77038: no passwords in the audit log. The type does not tell for EXPLAIN, PREPARE or a statement
+	// that could not be parsed.
+	if this.Sensitive() {
+		return redactUserStatement(this.reqType, statement)
+	}
+	return statement
 }
 
 // For audit.Auditable interface.
@@ -2069,8 +2042,8 @@ func (this *BaseRequest) Format(durStyle util.DurationStyle, controls bool, prof
 		item["clientContextID"] = cId
 	}
 	if stmt := this.Statement(); stmt != "" {
-		if !redact {
-			item["statement"] = this.RedactedStatement()
+		if !redact || this.Sensitive() {
+			item["statement"] = util.Redacted(this.RedactedStatement(), redact)
 		} else {
 			if natural.IsNaturalLanguageChatStatement(this.Type()) {
 				item["statement"] = util.Redacted(this.RedactedStatement(), true)
@@ -2143,7 +2116,11 @@ func (this *BaseRequest) Format(durStyle util.DurationStyle, controls bool, prof
 
 	if p := this.Prepared(); p != nil {
 		item["preparedName"] = p.Name()
-		item["preparedText"] = util.Redacted(p.Text(), redact)
+		text := p.Text()
+		if this.Sensitive() {
+			text = redactUserStatement(this.reqType, text)
+		}
+		item["preparedText"] = util.Redacted(text, redact)
 	}
 	if credsString := datastore.CredsString(this.Credentials()); credsString != "" {
 		item["users"] = util.Redacted(credsString, redact)

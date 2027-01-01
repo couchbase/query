@@ -145,10 +145,14 @@ func NewSystemUnableToUpdateError(e error, what string, credInfo ...string) Erro
 func NewSystemFilteredRowsWarning(keyspace string) Error {
 	c := make(map[string]any, 1)
 	c["keyspace"] = keyspace
+	role := "query_system_catalog"
+	if keyspace == "system:catalogs" {
+		role = "external_catalog_reader"
+	}
 	return &err{level: WARNING, ICode: W_SYSTEM_FILTERED_ROWS, IKey: "datastore.system.filtered_keyspaces", onceOnly: true,
 		InternalMsg: fmt.Sprintf("One or more documents were excluded from the %s bucket because of insufficient user "+
-			"permissions. In an EE system, add the query_system_catalog role to see all rows. In a CE system, add the "+
-			"administrator role to see all rows.", keyspace),
+			"permissions. In an EE system, add the %s role to see all rows. In a CE system, add the "+
+			"administrator role to see all rows.", keyspace, role),
 		cause: c, InternalCaller: CallerN(1)}
 }
 

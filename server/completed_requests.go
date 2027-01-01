@@ -666,6 +666,9 @@ func LogRequest(request_time, service_time, transactionElapsedTime time.Duration
 	if plan != nil {
 		re.PreparedName = plan.Name()
 		re.PreparedText = plan.Text()
+		if request.Sensitive() {
+			re.PreparedText = redactUserStatement(request.Type(), re.PreparedText)
+		}
 	}
 	re.PhaseCounts = request.FmtPhaseCounts()
 	re.PhaseOperators = request.FmtPhaseOperators()

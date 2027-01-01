@@ -12,6 +12,7 @@ package audit
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -459,5 +460,38 @@ func TestRequestCancel(t *testing.T) {
 		Cancelled: []CancelledRequest{{"cancelled-1", "node1:8091"}}})
 	if len(mockAuditor.recordedEvents) != 0 {
 		t.Errorf("Expected no events for a disabled event, found %d", len(mockAuditor.recordedEvents))
+	}
+}
+
+// MB-77053: each event type has its own event, described in the audit descriptor
+func TestEventTypesDescribed(t *testing.T) {
+	b, err := os.ReadFile("../etc/audit_descriptor.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var desc struct {
+		Events []struct {
+			Id uint32 `json:"id"`
+		} `json:"events"`
+	}
+	if err = json.Unmarshal(b, &desc); err != nil {
+		t.Fatal(err)
+	}
+	ids := make(map[uint32]bool, len(desc.Events))
+	for _, e := range desc.Events {
+		if ids[e.Id] {
+			t.Errorf("event %d is described twice", e.Id)
+		}
+		ids[e.Id] = true
+	}
+	for name, id := range _EVENT_TYPE_MAP {
+		if !ids[id] {
+			t.Errorf("%s: event %d is not in the audit descriptor", name, id)
+		}
+	}
+	for _, name := range []string{"CREATE_GROUP", "ALTER_GROUP", "DROP_GROUP"} {
+		if _EVENT_TYPE_MAP[name] == 0 {
+			t.Errorf("%s has no event", name)
+		}
 	}
 }

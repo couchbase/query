@@ -268,6 +268,12 @@ func NewPreparedSavePlanError(name string, e error) Error {
 		ICause:      e, InternalCaller: CallerN(1)}
 }
 
+func NewPreparedNotSavedWarning(name string) Error {
+	return &err{level: WARNING, ICode: W_PREPARED_NOT_SAVED, IKey: "plan.prepared.not_saved",
+		InternalMsg:    fmt.Sprintf("Prepared statement %s is not saved as it may contain a password or another secret", name),
+		InternalCaller: CallerN(1)}
+}
+
 func NewPreparedDeletePlanError(name string, e error) Error {
 	return &err{level: EXCEPTION, ICode: E_PREPARED_DELETE_PLAN, IKey: "plan.prepared.delete_plan",
 		InternalMsg: fmt.Sprintf("Error deleting saved query plan for prepared statement %s", name),

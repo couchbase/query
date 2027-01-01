@@ -113,6 +113,12 @@ func (b *preparedsKeyspace) Fetch(keys []string, keysMap map[string]value.Annota
 		if len(nodeName) != 0 && nodeName != whoAmI {
 			distributed.RemoteAccess().GetRemoteDoc(nodeName, localKey, "prepareds", "POST",
 				func(doc map[string]any) {
+					// a node of an older version does not redact, nor send the type
+					reqType, _ := doc["reqType"].(string)
+					delete(doc, "reqType")
+					if text, ok := doc["statement"].(string); ok {
+						prepareds.RedactSensitive(doc, reqType, text, false)
+					}
 					remoteValue := value.NewAnnotatedValue(doc)
 					remoteValue.SetField("node", node)
 
@@ -182,7 +188,9 @@ func (b *preparedsKeyspace) Fetch(keys []string, keysMap map[string]value.Annota
 				} else {
 					planVersion = -1
 				}
-				if _, ok := itemMap["inlineUDF"]; !ok {
+				if entry.Prepared.Sensitive() {
+					prepareds.RedactSensitive(itemMap, entry.Prepared.Type(), entry.Prepared.Text(), false)
+				} else if _, ok := itemMap["inlineUDF"]; !ok {
 					if _, ok := itemMap["txPrepareds"]; ok {
 						item.SetMetaField(value.META_TXPLANS, txPlans)
 					}
