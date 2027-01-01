@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/couchbase/gocb/v2"
 	"github.com/couchbase/query/test/gsi"
-	gocb "gopkg.in/couchbase/gocb.v1"
 )
 
 /*
@@ -84,16 +84,20 @@ func testPreparedExpiration(qc *gsi.MockServer, t *testing.T) {
 // MB-77042: a mutation that uses the expiration must keep the flags that an SDK has set, which are the format of the document.
 // MERGE ... ON KEY didn't find the expiration.
 func testFlags(qc *gsi.MockServer, t *testing.T) {
-	cluster, err := gocb.Connect(gsi.Pool_CBS)
+	cluster, err := gocb.Connect(gsi.Pool_CBS, gocb.ClusterOptions{
+		Authenticator: gocb.PasswordAuthenticator{
+			Username: gsi.Username,
+			Password: gsi.Password,
+		},
+	})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
-	cluster.Authenticate(gocb.PasswordAuthenticator{Username: gsi.Username, Password: gsi.Password})
-	bucket, err := cluster.OpenBucket("orders", "")
-	if err != nil {
+	defer cluster.Close(nil)
+	bucket := cluster.Bucket("orders")
+	if err = bucket.WaitUntilReady(10*time.Second, nil); err != nil {
 		t.Fatalf("open bucket: %v", err)
 	}
-	defer bucket.Close()
 	defer runStmt(qc, "DELETE FROM orders USE KEYS 'ttlk61'")
 
 	const _JSON_FLAGS = 0x2000000
@@ -104,7 +108,9 @@ func testFlags(qc *gsi.MockServer, t *testing.T) {
 		"MERGE INTO orders AS o USING [{'k': 'ttlk61'}] AS s ON META(o).id = s.k " +
 			"WHEN MATCHED THEN UPDATE SET o.b = 1 WHERE META(o).expiration > 0",
 	} {
-		if _, err = bucket.Upsert("ttlk61", map[string]interface{}{"a": 1}, 3000000000); err != nil {
+		if _, err = bucket.DefaultCollection().Upsert("ttlk61", map[string]interface{}{"a": 1},
+			&gocb.UpsertOptions{Expiry: time.Hour}); err != nil {
+
 			t.Fatalf("upsert: %v", err)
 		}
 		if r := runStmt(qc, stmt); r.Err != nil {
