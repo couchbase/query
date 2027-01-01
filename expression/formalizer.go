@@ -481,6 +481,7 @@ func (this *Formalizer) VisitIdentifier(expr *Identifier) (interface{}, error) {
 		keyspaceIdent := NewIdentifier(this.keyspace)
 		keyspaceIdent.SetKeyspaceAlias(true)
 		field := NewField(keyspaceIdent, NewFieldName(identifier, expr.CaseInsensitive()))
+		field.SetCaseInsensitive(expr.CaseInsensitive())
 		field.SetErrorContext(expr.GetErrorContext())
 		return field, nil
 	}

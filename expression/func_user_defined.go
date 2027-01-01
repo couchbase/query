@@ -65,6 +65,14 @@ func (this *UserDefinedFunction) Type() value.Type {
 	return value.JSON
 }
 
+// MB-77055: all user-defined functions have the same type, so compare the name too
+func (this *UserDefinedFunction) EquivalentTo(other Expression) bool {
+	if o, ok := other.(*UserDefinedFunction); ok && this.name.Key() != o.name.Key() {
+		return false
+	}
+	return this.UserDefinedFunctionBase.EquivalentTo(other)
+}
+
 func (this *UserDefinedFunction) MinArgs() int { return 0 }
 
 func (this *UserDefinedFunction) MaxArgs() int { return math.MaxInt16 }
