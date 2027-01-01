@@ -9,6 +9,7 @@
 package system
 
 import (
+	"github.com/couchbase/query/auth"
 	"github.com/couchbase/query/datastore"
 	dictionary "github.com/couchbase/query/datastore/couchbase"
 	"github.com/couchbase/query/errors"
@@ -129,6 +130,14 @@ func (b *dictionaryKeyspace) fetchOne(key string) (map[string]interface{}, error
 
 func (b *dictionaryKeyspace) Delete(deletes value.Pairs, context datastore.QueryContext, preserveMutations bool) (
 	int, value.Pairs, errors.Errors) {
+
+	// A plan prepared without the privilege, e.g. on an older node, must not delete statistics (MB-76959). This is once per batch
+	// of keys, which is cheap as cbauth caches the result.
+	privs := auth.NewPrivileges()
+	privs.Add("", auth.PRIV_SYSTEM_WRITE, auth.PRIV_PROPS_NONE)
+	if err := datastore.GetDatastore().Authorize(privs, context.Credentials()); err != nil {
+		return 0, nil, errors.Errors{err}
+	}
 
 	for _, pair := range deletes {
 		name := pair.Name

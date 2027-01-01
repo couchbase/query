@@ -2207,9 +2207,12 @@ func (this *Context) assert(test bool, what string) bool {
 	buf := make([]byte, 1<<16)
 	n := runtime.Stack(buf, false)
 	s := string(buf[0:n])
-	plan, _ := json.Marshal(this.prepared.Operator)
+	var plan []byte
+	if !this.prepared.Sensitive() {
+		plan, _ = json.Marshal(this.prepared.Operator)
+	}
 	logging.Severef("assert failure: %v ", what)
-	logging.Severef("request text:<ud>%v</ud> ", this.prepared.Text())
+	logging.Severef("request text:<ud>%v</ud> ", this.prepared.RedactedText())
 	logging.Severef(" request plan: <ud>%s</ud> ", plan)
 	logging.Severef("stack: %v", s)
 	this.Abort(errors.NewExecutionInternalError(what))
@@ -2222,7 +2225,7 @@ func (this *Context) Recover(base *base) {
 		buf := make([]byte, 1<<16)
 		n := runtime.Stack(buf, false)
 		s := string(buf[0:n])
-		stmt := "<ud>" + this.prepared.Text() + "</ud>"
+		stmt := "<ud>" + this.prepared.RedactedText() + "</ud>"
 		qc := "<ud>" + this.queryContext + "</ud>"
 		logging.Severef("panic: %v ", err, this)
 		logging.Severef("request text: %v", stmt, this)

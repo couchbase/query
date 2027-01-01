@@ -767,6 +767,7 @@ func cbRoleTarget(roleName, bucketName, scopeName, collectionName, catalogName, 
 // as one of the user's own roles; the groups a role comes from go to RoleGroups.
 func cbUser(u *cb.User) datastore.User {
 	ret := datastore.User{Name: u.Name, Id: u.Id, Domain: u.Domain, Groups: u.Groups,
+		Locked: u.Locked, TemporaryPassword: u.TemporaryPassword,
 		Roles: make([]datastore.Role, len(u.Roles))}
 	for i, r := range u.Roles {
 		role := datastore.Role{Name: r.Role}
@@ -847,6 +848,8 @@ func (s *store) PutUserInfo(context datastore.QueryContext, u *datastore.User) e
 	outputUser.Domain = u.Domain
 	outputUser.Password = u.Password
 	outputUser.Groups = u.Groups
+	outputUser.Locked = u.Locked
+	outputUser.TemporaryPassword = u.TemporaryPassword
 	cred := context.Credential()
 	ctx, cancel := reqContext(context)
 	defer cancel()
@@ -912,6 +915,7 @@ func (s *store) GetGroupInfo(context datastore.QueryContext, g *datastore.Group)
 	}
 	g.Id = outputGroup.Id
 	g.Desc = outputGroup.Desc
+	g.LdapGroupRef = outputGroup.LdapGroupRef
 	if len(outputGroup.Roles) > 0 {
 		g.Roles = make([]datastore.Role, len(outputGroup.Roles))
 		for i := range outputGroup.Roles {
@@ -929,6 +933,7 @@ func (s *store) PutGroupInfo(context datastore.QueryContext, g *datastore.Group)
 	var outputGroup cb.Group
 	outputGroup.Id = g.Id
 	outputGroup.Desc = g.Desc
+	outputGroup.LdapGroupRef = g.LdapGroupRef
 	if len(g.Roles) > 0 {
 		outputGroup.Roles = make([]cb.Role, len(g.Roles))
 		for i := range g.Roles {
@@ -997,6 +1002,7 @@ func (s *store) GetGroupInfoAll(context datastore.QueryContext) ([]datastore.Gro
 	for i, g := range sourceGroups {
 		resultGroups[i].Id = g.Id
 		resultGroups[i].Desc = g.Desc
+		resultGroups[i].LdapGroupRef = g.LdapGroupRef
 		roles := make([]datastore.Role, len(g.Roles))
 		for j, r := range g.Roles {
 			roles[j].Name = r.Role

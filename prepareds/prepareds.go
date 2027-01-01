@@ -678,7 +678,7 @@ func AddAutoPreparePlan(stmt algebra.Statement, prepared *plan.Prepared, planSta
 		added = ce.Prepared.Text() == prepared.Text()
 		if !added {
 			logging.Errorf("%s found mismatching name and statement %v <ud>%v</ud> <ud>%v</ud>", featureName,
-				fullName, prepared.Text(), ce.Prepared.Text())
+				fullName, prepared.RedactedText(), ce.Prepared.RedactedText())
 		}
 		return added
 	})
@@ -692,7 +692,7 @@ func AddAutoPreparePlan(stmt algebra.Statement, prepared *plan.Prepared, planSta
 			// MB-75464: the statement runs with this plan, but the plan is not kept in the cache: the next
 			// execution plans the statement again and retries the save
 			logging.Errorf("Plan Stability (AD_HOC) encounters error while trying to persist plan (%v) for statement <ud>%v</ud>, error %v",
-				fullName, prepared.Text(), err)
+				fullName, prepared.RedactedText(), err)
 			removeUnsaved(prepared)
 			return false, nil
 		}
@@ -868,6 +868,21 @@ func PreparedsForeach(nonBlocking func(string, *CacheEntry) bool,
 		return nonBlocking(id, r.(*CacheEntry))
 	}
 	prepareds.cache.ForEach(dummyF, blocking)
+}
+
+// For the system keyspace and the admin endpoint: the secrets of a sensitive statement (e.g. ALTER USER) are also in its plans
+func RedactSensitive(doc map[string]any, reqType string, text string, redact bool) {
+	if !util.IsSensitivePrepared(reqType, text) {
+		return
+	}
+	delete(doc, "sanitized_statement")
+	doc["statement"] = util.Redacted(util.RedactSensitivePrepared(reqType, text), redact)
+	for _, f := range []string{"encoded_plan", "subqueryPlans", "txPlans"} {
+		delete(doc, f)
+	}
+	if _, ok := doc["plan"]; ok {
+		doc["plan"] = map[string]any{}
+	}
 }
 
 func PreparedDo(name string, f func(*CacheEntry)) {

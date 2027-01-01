@@ -36,6 +36,11 @@ func (this *builder) VisitPrepare(stmt *algebra.Prepare) (interface{}, error) {
 	}
 
 	persist := stmt.Save()
+	if persist && util.IsSensitivePrepared(stmt.Type(), text) {
+		// the secrets are not written to the bucket (see prepareds.persistPrepared())
+		persist = false
+		this.context.dsContext.Warning(errors.NewPreparedNotSavedWarning(name))
+	}
 	planStability := this.context.IsPlanStabilityEnabled()
 
 	if !force {

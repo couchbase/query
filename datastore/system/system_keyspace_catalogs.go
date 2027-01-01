@@ -57,6 +57,16 @@ func getCatalogList(context datastore.QueryContext, s *store, name string, infoF
 	return sliceOfCatalogs, nil
 }
 
+// canReadAllCatalogs checks if user can list the external catalogs, same as the cluster manager's list of them
+// system read is not enough: roles without access to the catalogs have it
+func canReadAllCatalogs(context datastore.QueryContext) bool {
+	privs := auth.NewPrivileges()
+	privs.Add("", auth.PRIV_CATALOGS_READ, auth.PRIV_PROPS_NONE)
+
+	err := datastore.GetDatastore().AuthorizeInternal(privs, context.Credentials())
+	return err == nil
+}
+
 // canReadCatalog checks if user can read a specific catalog
 func canReadCatalog(context datastore.QueryContext, catalogName string) bool {
 	privs := auth.NewPrivileges()
@@ -72,7 +82,7 @@ func (b *catalogsKeyspace) Count(context datastore.QueryContext) (int64, errors.
 		return 0, err
 	}
 
-	canAccessAll := canAccessSystemTables(context, false)
+	canAccessAll := canReadAllCatalogs(context)
 	count := int64(0)
 
 	mapOfCatalogs := catalogListToMap(sliceOfCatalogs)
@@ -108,7 +118,7 @@ func (b *catalogsKeyspace) Fetch(keys []string, keysMap map[string]value.Annotat
 		return []errors.Error{err}
 	}
 
-	canAccessAll := canAccessSystemTables(context, false)
+	canAccessAll := canReadAllCatalogs(context)
 	newMap := catalogListToMap(sliceOfCatalogs)
 
 	for _, k := range keys {
@@ -240,7 +250,7 @@ func (pi *catalogsIndex) doScanEntries(span *datastore.Span, limit int64, conn *
 	}
 	mapOfCatalogs := catalogListToMap(sliceOfCatalogs)
 
-	canAccessAll := canAccessSystemTables(conn.QueryContext(), false)
+	canAccessAll := canReadAllCatalogs(conn.QueryContext())
 
 	var numProduced int64
 	for _, k := range sortedKeys(mapOfCatalogs) {

@@ -471,6 +471,10 @@ func keepsSavedPlan(mode settings.PlanStabilityMode, persist, adHoc bool) bool {
 func persistPrepared(prepared *plan.Prepared) errors.Error {
 	psModeLock.RLock()
 	defer psModeLock.RUnlock()
+	// the secrets of a sensitive statement are not written to the bucket
+	if prepared.Sensitive() {
+		return nil
+	}
 	if !keepsSavedPlan(planStabilityModeFn(), prepared.Persist(), prepared.AdHoc()) {
 		if prepared.AdHoc() || prepared.IsInlineUdf() {
 			removeUnsaved(prepared)

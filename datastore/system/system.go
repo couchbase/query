@@ -99,6 +99,11 @@ func (s *store) PrivilegesFromPath(fullname string, keyspace string, privilege a
 		// knowledge entries, even ones for a bucket the caller otherwise has read access to
 		case KEYSPACE_NAME_KNOWLEDGE:
 			privs.Add("", auth.PRIV_ADMIN, auth.PRIV_PROPS_NONE)
+
+		// deleting the optimizer statistics of a keyspace requires system write; the keyspace also checks at execution
+		case KEYSPACE_NAME_DICTIONARY:
+			privs.Add("", auth.PRIV_SYSTEM_WRITE, auth.PRIV_PROPS_NONE)
+
 		// expiring a transaction requires system write, same as DELETE /admin/transactions/{txid}
 		// the keyspace also checks at execution, for plans prepared without this privilege
 		case KEYSPACE_NAME_TRANSACTIONS:

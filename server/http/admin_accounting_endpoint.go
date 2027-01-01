@@ -722,7 +722,16 @@ func doPrepared(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Request
 			if err1 != nil || (userName != "" && entry.Prepared.Tenant() != tenantName) {
 				return
 			}
-			res = preparedWorkHorse(entry, profiling, doRedact(req), durStyle)
+			item := preparedWorkHorse(entry, profiling, doRedact(req), durStyle)
+			// the other query nodes load the encoded plan
+			if !isInternal || profiling {
+				prepareds.RedactSensitive(item, entry.Prepared.Type(), entry.Prepared.Text(), doRedact(req))
+			}
+			if isInternal {
+				// for system:prepareds on the other node, which removes it
+				item["reqType"] = entry.Prepared.Type()
+			}
+			res = item
 		})
 		return res, nil
 	} else if req.Method == "PATCH" {
@@ -750,7 +759,7 @@ func doPrepared(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Request
 	}
 }
 
-func preparedWorkHorse(entry *prepareds.CacheEntry, profiling bool, redact bool, durStyle util.DurationStyle) interface{} {
+func preparedWorkHorse(entry *prepareds.CacheEntry, profiling bool, redact bool, durStyle util.DurationStyle) map[string]interface{} {
 	itemMap := map[string]interface{}{
 		"name":            entry.Prepared.Name(),
 		"uses":            entry.Uses,
@@ -885,6 +894,7 @@ func doPrepareds(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Reques
 		prepareds.PreparedsForeach(func(name string, d *prepareds.CacheEntry) bool {
 			if !d.Prepared.Persist() && settings.IsPlanStabilityDisabled() {
 				p := preparedWorkHorse(d, profiling, redact, durStyle)
+				prepareds.RedactSensitive(p, d.Prepared.Type(), d.Prepared.Text(), redact)
 				data = append(data, p)
 			}
 			return true

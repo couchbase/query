@@ -392,6 +392,19 @@ func (this *Prepared) Text() string {
 	return this.text
 }
 
+// Whether the statement has a password or another secret: it is in the text, the plan and the encoded plan
+func (this *Prepared) Sensitive() bool {
+	return util.IsSensitivePrepared(this.reqType, this.text)
+}
+
+// For the logs: all strings are redacted, the statement may be in one (an argument of a function)
+func (this *Prepared) RedactedText() string {
+	if !this.Sensitive() {
+		return this.text
+	}
+	return util.RedactSensitiveStatement(this.text, true)
+}
+
 func (this *Prepared) SetText(text string) {
 	this.text = text
 }
