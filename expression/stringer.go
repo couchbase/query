@@ -771,7 +771,7 @@ func (this *Stringer) visitSequenceOp(so *SequenceOperation) (interface{}, error
 	} else {
 		buf.WriteString("prev value for ")
 	}
-	buf.WriteString(so.FullName())
+	buf.WriteString(so.text())
 	return buf.String(), nil
 }
 

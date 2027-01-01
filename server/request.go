@@ -69,6 +69,7 @@ type Request interface {
 	SetPrepared(prepared *plan.Prepared)
 	Type() string
 	SetType(string)
+	SetAuditType(string)
 	IsPrepare() bool
 	SetIsPrepare(bool)
 	NamedArgs() map[string]value.Value
@@ -318,6 +319,7 @@ type BaseRequest struct {
 	statement            string
 	prepared             *plan.Prepared
 	reqType              string
+	auditType            string // type for the audit of a statement that fails before reqType is set
 	isPrepare            bool
 	namedArgs            map[string]value.Value
 	positionalArgs       value.Values
@@ -669,6 +671,12 @@ func (this *BaseRequest) SetType(reqType string) {
 	this.Lock()
 	defer this.Unlock()
 	this.reqType = reqType
+}
+
+func (this *BaseRequest) SetAuditType(auditType string) {
+	this.Lock()
+	defer this.Unlock()
+	this.auditType = auditType
 }
 
 func (this *BaseRequest) SetIsPrepare(ip bool) {
@@ -1466,6 +1474,11 @@ func (this *BaseRequest) EventType() string {
 	t := this.Type()
 	if t == "" && this.IsPrepare() {
 		t = "PREPARE"
+	}
+	if t == "" {
+		this.RLock()
+		t = this.auditType
+		this.RUnlock()
 	}
 	return t
 }

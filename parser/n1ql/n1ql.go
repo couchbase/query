@@ -72,20 +72,27 @@ func parseStatement(input string, namespace string, queryContext string, udfChec
 }
 
 func ParseExpression(input string) (expression.Expression, error) {
-	return parseExpression(input, false)
+	return parseExpression(input, "", "", false)
 }
 
 func ParseExpressionUdf(input string) (expression.Expression, error) {
-	return parseExpression(input, true)
+	return parseExpression(input, "", "", true)
 }
 
-func parseExpression(input string, udfExpr bool) (expression.Expression, error) {
+// ParseExpressionUdfWithContext parses the text of an inline function, the same as CREATE FUNCTION in the scope of queryContext does
+func ParseExpressionUdfWithContext(input string, namespace string, queryContext string) (expression.Expression, error) {
+	return parseExpression(input, namespace, queryContext, true)
+}
+
+func parseExpression(input string, namespace string, queryContext string, udfExpr bool) (expression.Expression, error) {
 	input = strings.TrimSpace(input)
 	reader := strings.NewReader(input)
 	lex := newLexer(NewLexer(reader), nil)
 	lex.nex.ResetOffset()
 	lex.text = input
 	lex.udfExpr = udfExpr
+	lex.namespace = namespace
+	lex.queryContext = queryContext
 	lex.nex.ReportError(lex.ScannerError)
 	doParse(lex)
 

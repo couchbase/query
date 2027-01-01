@@ -5494,7 +5494,14 @@ _invalid_case_insensitive_identifier
 sequence_full_name:
 opt_namespace_name sequence_object_name
 {
-    p, err := algebra.NewVariablePathWithContext($2, $1, yylex.(*lexer).QueryContext())
+    var p *algebra.Path
+    var err errors.Error
+    if strings.IndexByte($2, '`') >= 0 || (strings.Count($2, ".") == 1 && strings.IndexByte($2, ':') < 0) {
+        // not a path: the back tick or dot is part of the name, as it is in NEXTVAL FOR
+        p = algebra.NewPathWithContext($2, $1, yylex.(*lexer).QueryContext())
+    } else {
+        p, err = algebra.NewVariablePathWithContext($2, $1, yylex.(*lexer).QueryContext())
+    }
     if err != nil {
         return yylex.(*lexer).FatalError(err.Error(), $<line>2, $<column>2)
     }

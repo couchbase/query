@@ -90,8 +90,31 @@ func (this *SequenceOperation) FullName() string {
 	return this.fullName
 }
 
+// The name as it has to be written in a statement: unlike in FullName(), which is a key, each part is quoted and a backtick
+// in it is doubled, as the text of an inline function is parsed again
+func (this *SequenceOperation) text() string {
+	var b strings.Builder
+	b.WriteString(quoteIfNecessary(this.defaults[0]))
+	sep := byte(':')
+	add := func(s string) {
+		b.WriteByte(sep)
+		b.WriteByte('`')
+		b.WriteString(strings.ReplaceAll(s, "`", "``"))
+		b.WriteByte('`')
+		sep = '.'
+	}
+	for i := 1; i < util.MinInt(4-len(this.elems), len(this.defaults)); i++ {
+		add(this.defaults[i])
+	}
+	for _, s := range this.elems {
+		add(s)
+	}
+	return b.String()
+}
+
 func quoteIfNecessary(s string) string {
-	if strings.IndexByte(s, '.') >= 0 {
+	// MB-77045: as sequences.FullName()
+	if strings.IndexByte(s, '.') >= 0 || (len(s) > 2 && s[0] == '`' && s[len(s)-1] == '`') {
 		return "`" + s + "`"
 	}
 	return s
