@@ -78,6 +78,14 @@ func (this *Slice) IsFromEmptyBrackets() bool {
 	return !this.start && !this.end
 }
 
+// MB-77056: [n:] and [:n] have the same operands
+func (this *Slice) EquivalentTo(other Expression) bool {
+	if o, ok := other.(*Slice); ok && (this.start != o.start || this.end != o.end) {
+		return this.valueEquivalentTo(other)
+	}
+	return this.FunctionBase.EquivalentTo(other)
+}
+
 func (this *Slice) Copy() Expression {
 	rv := &Slice{
 		*NewFunctionBase(this.FunctionBase.Name(), CopyExpressions(this.operands)...),

@@ -61,7 +61,9 @@ func (this *keyspaceTrimmer) VisitField(expr *Field) (interface{}, error) {
 	}
 
 	if fn, ok := second.(*FieldName); ok {
-		return NewIdentifier(fn.Alias()), nil
+		rv := NewIdentifier(fn.Alias())
+		rv.SetCaseInsensitive(expr.CaseInsensitive() || fn.CaseInsensitive())
+		return rv, nil
 	}
 
 	return second, nil
