@@ -325,6 +325,11 @@ func (this *Update) NonMutatedExpressions() expression.Expressions {
 		exprs = append(exprs, this.limit)
 	}
 
+	// with preserve_expiry, RETURNING gives the expiration of the original document (MB-77042)
+	if this.returning != nil {
+		exprs = append(exprs, this.returning.Expressions()...)
+	}
+
 	return exprs
 }
 

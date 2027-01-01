@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/couchbase/query/errors"
 	"github.com/couchbase/query/util"
@@ -2964,10 +2965,19 @@ func strToTime(s string, format string) (time.Time, error) {
 	case commonFormat:
 		return strToTimeCommonFormat(s, format)
 	case goFormat:
-		return strToTimeGoFormat(s, format)
+		return parseGoFormat(s, format, true)
 	default:
 		return strToTimeExampleFormat(s, format)
 	}
+}
+
+// As in Go, a fraction is a point or comma and only zeros or only nines: ".01" in "02.01.2006" is not one.
+func isGoFraction(format string) bool {
+	i := 1
+	for i < len(format) && format[i] == format[1] {
+		i++
+	}
+	return i == len(format) || format[i] < '0' || format[i] > '9'
 }
 
 // find one of the standard formats that parses the format string (which is an example) and use it
@@ -2982,6 +2992,12 @@ func strToTimeExampleFormat(s string, format string) (time.Time, error) {
 
 // Use go's standard formatting (e.g. 2006-01-02 03:04:05.000)
 func strToTimeGoFormat(s string, format string) (time.Time, error) {
+	return parseGoFormat(s, format, false)
+}
+
+// With anySeparator, a space in the format also matches any one character that is not a digit, as documented for formats in
+// statements. It must not be used to find out which of the default formats a date has.
+func parseGoFormat(s string, format string, anySeparator bool) (time.Time, error) {
 	// Go's formatting is inconsistent for our needs.  e.g. the specifier "MST" will parse "EST" and "EDT" but not "EST5EDT",
 	// despite this being an IANA zone name and "EDT" not being one.
 	// To avoid a performance penalty with the format, we implement our own Go format parser here so we can handle time zone parsing
@@ -3013,6 +3029,12 @@ func strToTimeGoFormat(s string, format string) (time.Time, error) {
 				n++
 			}
 			continue
+		}
+		if anySeparator && format[i] == ' ' {
+			if r, size := utf8.DecodeRuneInString(s[n:]); !unicode.IsDigit(r) {
+				n += size
+				continue
+			}
 		}
 		if i+7 <= len(format) && format[i:i+7] == "January" {
 			j := 0
@@ -3211,8 +3233,11 @@ func strToTimeGoFormat(s string, format string) (time.Time, error) {
 				n += l
 				i++
 				continue
-			case ".0":
-				if s[n] != '.' {
+			case ".0", ",0":
+				if !isGoFraction(format[i:]) {
+					break
+				}
+				if s[n] != format[i] {
 					return t, errors.NewDateWarning(errors.W_DATE_INVALID_DATE_STRING, errorInfo(format, i-1, s, n, "fraction"))
 				}
 				n++
@@ -3232,8 +3257,11 @@ func strToTimeGoFormat(s string, format string) (time.Time, error) {
 				// convert to ns
 				fraction *= int(math.Pow10(9 - l))
 				continue
-			case ".9":
-				if s[n] != '.' {
+			case ".9", ",9":
+				if !isGoFraction(format[i:]) {
+					break
+				}
+				if s[n] != format[i] {
 					return t, errors.NewDateWarning(errors.W_DATE_INVALID_DATE_STRING, errorInfo(format, i-1, s, n, "fraction"))
 				}
 				n++
@@ -3477,11 +3505,13 @@ func processParseError(code errors.ErrorCode, e interface{}) errors.Error {
 //	%d/%m/%y %-I %^p   25/06/21 4 am, 25/06/21 11 PM
 func strToTimePercentFormat(s string, format string) (time.Time, error) {
 	var t time.Time
-	var century, year, month, day, hour, minute, second, fraction, l, zoneh, zonem int
+	var century, year, month, yday, day, hour, minute, second, fraction, l, zoneh, zonem int
+	epochSeen := false
 	var loc *time.Location
 
 	century = -1
 	yearSeen := false
+	yday = -1
 	month = -1
 	day = -1
 	n := 0
@@ -3550,6 +3580,7 @@ func strToTimePercentFormat(s string, format string) (time.Time, error) {
 				if s[n] != '%' {
 					return t, errors.NewDateWarning(errors.W_DATE_PARSE_FAILED, errorInfo(format, i, s, n, format[i]))
 				}
+				n++
 			case 'x':
 				fallthrough
 			case 'D':
@@ -3690,8 +3721,8 @@ func strToTimePercentFormat(s string, format string) (time.Time, error) {
 				n += l
 			case 'l':
 				hour, l, _ = gatherNumber(s[n:], 2, true, false)
-				if l != 2 || hour < 0 || hour > 11 {
-					return t, errors.NewDateWarning(errors.W_DATE_INVALID_DATE_STRING, errorInfo(format, i-1, s, n, "hour (0-11)"))
+				if l != 2 || hour < 0 || hour > 12 {
+					return t, errors.NewDateWarning(errors.W_DATE_INVALID_DATE_STRING, errorInfo(format, i-1, s, n, "hour (0-12)"))
 				}
 				h12 = true
 				n += l
@@ -3794,23 +3825,22 @@ func strToTimePercentFormat(s string, format string) (time.Time, error) {
 			case 's':
 				var e time.Time
 				if preferUpper {
-					epoch := 0
-					epoch, l, _ = gatherNumber(s[n:], 19, pad == padSpace, false)
+					var epoch int64
+					epoch, l = gatherEpoch(s[n:], 19, pad == padSpace)
 					if l == 0 {
 						return t, errors.NewDateWarning(errors.W_DATE_INVALID_DATE_STRING,
 							errorInfo(format, i-1, s, n, "seconds since epoch"))
 					}
-					s := int64(epoch / 1000000000)
-					n := int64(epoch % 1000000000)
-					e = time.Unix(s, n)
+					e = time.Unix(0, epoch).UTC()
+					fraction = e.Nanosecond()
 				} else {
-					epoch := 0
-					epoch, l, _ = gatherNumber(s[n:], 10, pad == padSpace, false)
+					var epoch int64
+					epoch, l = gatherEpoch(s[n:], 10, pad == padSpace)
 					if l == 0 {
 						return t, errors.NewDateWarning(errors.W_DATE_INVALID_DATE_STRING,
 							errorInfo(format, i-1, s, n, "seconds since epoch"))
 					}
-					e = time.Unix(int64(epoch), 0)
+					e = time.Unix(epoch, 0).UTC() // the fields below are used as UTC
 				}
 				century = e.Year() / 100
 				year = e.Year() % 100
@@ -3819,17 +3849,15 @@ func strToTimePercentFormat(s string, format string) (time.Time, error) {
 				hour = e.Hour()
 				minute = e.Minute()
 				second = e.Second()
-				loc = nil
-				zoneh = 0
-				zonem = 0
 				h12 = false
+				epochSeen = true
 				n += l
 			case 'r':
 				hour, l, _ = gatherNumber(s[n:], 2, pad == padSpace, false)
 				if (pad == noPad && l == 0) || (pad != noPad && l != 2) || hour < 1 || hour > 12 {
 					return t, errors.NewDateWarning(errors.W_DATE_INVALID_DATE_STRING, errorInfo(format, i-1, s, n, "hour"))
 				}
-				h12 = false
+				h12 = true
 				n += l
 				if n < len(s) && s[n] == ':' {
 					n++
@@ -3847,8 +3875,10 @@ func strToTimePercentFormat(s string, format string) (time.Time, error) {
 					return t, errors.NewDateWarning(errors.W_DATE_INVALID_DATE_STRING, errorInfo(format, i-1, s, n, "second"))
 				}
 				n += l
-				if n+1 < len(s) && ((s[n] == 'a' || s[n] == 'p') || (preferUpper && (s[n] == 'A' || s[n] == 'P'))) &&
-					(s[n+1] == 'm' || (preferUpper && s[n+1] == 'M')) {
+				for n < len(s) && s[n] == ' ' {
+					n++
+				}
+				if n+1 < len(s) && (s[n] == 'a' || s[n] == 'p' || s[n] == 'A' || s[n] == 'P') && (s[n+1] == 'm' || s[n+1] == 'M') {
 					if s[n] == 'p' || s[n] == 'P' {
 						pm = true
 					} else {
@@ -3862,9 +3892,8 @@ func strToTimePercentFormat(s string, format string) (time.Time, error) {
 			case 'V':
 				// parse but do nothing with it
 				isoWeek, l, _ := gatherNumber(s[n:], 2, pad == padSpace, false)
-				if (pad == noPad && l < 1) || (pad != noPad && l != 2) || isoWeek < 1 || isoWeek > 53 {
-					return t, errors.NewDateWarning(errors.W_DATE_INVALID_DATE_STRING,
-						errorInfo(format, i-1, s, n, "ISO week number"))
+				if l < 1 || isoWeek < 1 || isoWeek > 53 {
+					return t, errors.NewDateWarning(errors.W_DATE_INVALID_DATE_STRING, errorInfo(format, i-1, s, n, "ISO week number"))
 				}
 				n += l
 			case 'G':
@@ -3875,34 +3904,30 @@ func strToTimePercentFormat(s string, format string) (time.Time, error) {
 				}
 				n += l
 			case 'j':
-				// parse but do nothing with it
-				dayOfYear, l, _ := gatherNumber(s[n:], 3, pad == padSpace, false)
-				if (pad == noPad && l < 1) || (pad != noPad && l != 3) || dayOfYear < 1 || dayOfYear > 366 {
-					return t, errors.NewDateWarning(errors.W_DATE_INVALID_DATE_STRING,
-						errorInfo(format, i-1, s, n, "day of year"))
+				yday, l, _ = gatherNumber(s[n:], 3, pad == padSpace, false)
+				if l < 1 || yday < 1 || yday > 366 { // %j writes it without leading zeros
+					return t, errors.NewDateWarning(errors.W_DATE_INVALID_DATE_STRING, errorInfo(format, i-1, s, n, "day of year"))
 				}
 				n += l
 			case 'q':
 				// parse but do nothing with it
-				quarter, l, _ := gatherNumber(s[n:], 2, pad == padSpace, false)
-				if (pad == noPad && l < 1) || (pad != noPad && l != 2) || quarter < 1 || quarter > 4 {
+				quarter, l := gatherDigit(s[n:], pad == padSpace)
+				if l < 1 || quarter < 1 || quarter > 4 {
 					return t, errors.NewDateWarning(errors.W_DATE_INVALID_DATE_STRING, errorInfo(format, i-1, s, n, "quarter"))
 				}
 				n += l
 			case 'u':
 				// parse but do nothing with it
-				dow, l, _ := gatherNumber(s[n:], 2, pad == padSpace, false)
-				if (pad == noPad && l < 1) || (pad != noPad && l != 2) || dow < 1 || dow > 7 {
-					return t, errors.NewDateWarning(errors.W_DATE_INVALID_DATE_STRING,
-						errorInfo(format, i-1, s, n, "day of week"))
+				dow, l := gatherDigit(s[n:], pad == padSpace)
+				if l < 1 || dow < 1 || dow > 7 {
+					return t, errors.NewDateWarning(errors.W_DATE_INVALID_DATE_STRING, errorInfo(format, i-1, s, n, "day of week"))
 				}
 				n += l
 			case 'w':
 				// parse but do nothing with it
-				dow, l, _ := gatherNumber(s[n:], 2, pad == padSpace, false)
-				if (pad == noPad && l < 1) || (pad != noPad && l != 2) || dow < 0 || dow > 6 {
-					return t, errors.NewDateWarning(errors.W_DATE_INVALID_DATE_STRING,
-						errorInfo(format, i-1, s, n, "day of week"))
+				dow, l := gatherDigit(s[n:], pad == padSpace)
+				if l < 1 || dow < 0 || dow > 6 {
+					return t, errors.NewDateWarning(errors.W_DATE_INVALID_DATE_STRING, errorInfo(format, i-1, s, n, "day of week"))
 				}
 				n += l
 			case 'U':
@@ -3910,9 +3935,8 @@ func strToTimePercentFormat(s string, format string) (time.Time, error) {
 			case 'W':
 				// parse but do nothing with it
 				week, l, _ := gatherNumber(s[n:], 2, pad == padSpace, false)
-				if (pad == noPad && l < 1) || (pad != noPad && l != 2) || week < 0 || week > 53 {
-					return t, errors.NewDateWarning(errors.W_DATE_INVALID_DATE_STRING,
-						errorInfo(format, i-1, s, n, "day of week"))
+				if l < 1 || week < 0 || week > 53 {
+					return t, errors.NewDateWarning(errors.W_DATE_INVALID_DATE_STRING, errorInfo(format, i-1, s, n, "day of week"))
 				}
 				n += l
 			case '@':
@@ -3992,6 +4016,17 @@ func strToTimePercentFormat(s string, format string) (time.Time, error) {
 	if century != -1 {
 		year = century*100 + year
 	}
+	if yday != -1 {
+		m, d := yearDay(year, yday)
+		if !yearSeen && century == -1 && month != -1 && day != -1 {
+			m, d = month, day // the day of the year depends on the year
+		}
+		if (month != -1 && month != m) || (day != -1 && d != day) {
+			return t, errors.NewDateWarning(errors.W_DATE_INVALID_DATE_STRING, errorInfo(format, -1, s, -1, "day of year"))
+		}
+		month = m
+		day = d
+	}
 	if month == -1 {
 		month = int(time.January)
 	}
@@ -4014,6 +4049,9 @@ func strToTimePercentFormat(s string, format string) (time.Time, error) {
 		}
 	}
 
+	if epochSeen { // an instant, whatever the zone
+		loc = time.UTC
+	}
 	if loc == nil {
 		loc = getLocation(zoneh, zonem)
 	}
@@ -4083,6 +4121,72 @@ var _COMMON_FORMATS = map[rune][]string{ // descending length order is important
 	'Y': {"YYYY", "YY"},
 }
 
+// Components written as a repeated letter, other than those of seconds and fractions
+func isRepeatedComponent(c byte) bool {
+	return strings.IndexByte("CYMDhHPpm", c) != -1
+}
+
+// MB-77036: a format with other text between the components, e.g. "DD of MONTH YYYY" or "YYYY年MM月DD日". Go formats
+// (e.g. "Jan 2, 2006 at 3:04pm") have digits or a Go month or zone. To not take any text for a format, a word is either
+// only components or has none (not "MMM" or "Monday"), and one has to be a number. A single S is a component too, a fraction
+// of a second. A repeated letter, e.g. "yyyy" or "dd", is of another style of formats.
+func isCommonFormatWithText(format string) bool {
+	if strings.Contains(format, "Jan") || strings.Contains(format, "MST") || strings.Contains(format, "Monday") {
+		return false
+	}
+	found := false
+	for i := 0; i < len(format); {
+		if !isASCIIAlnum(format[i]) {
+			i++
+			continue
+		}
+		start := i
+		components, other := 0, false
+		for i < len(format) && isASCIIAlnum(format[i]) {
+			l := commonComponentLen(format[i:])
+			if l == 0 && format[i] == 'S' {
+				l = 1
+				components++
+			} else if l == 0 {
+				if format[i] >= '0' && format[i] <= '9' {
+					return false
+				}
+				other = true
+				i++
+				continue
+			}
+			if l > 1 || format[i] == 's' || i-start > 0 {
+				components++
+			}
+			if l > 1 && strings.IndexByte("YMDhH", format[i]) != -1 {
+				switch format[i : i+l] {
+				case "YYYY", "YY", "MM", "MI", "DD", "hh", "HH", "HH12", "HH24":
+					found = true
+				}
+			}
+			i += l
+		}
+		if other && (components > 0 || (i-start > 1 && strings.Count(format[start:i], format[start:start+1]) == i-start)) {
+			return false
+		}
+	}
+	return found
+}
+
+func isASCIIAlnum(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+// Length of the component at the start of the format, 0 if there is none
+func commonComponentLen(format string) int {
+	for _, f := range _COMMON_FORMATS[rune(format[0])] {
+		if strings.HasPrefix(format, f) {
+			return len(f)
+		}
+	}
+	return 0
+}
+
 func isCommonFormat(format string) bool {
 outer:
 	for i := 0; len(format) > i; {
@@ -4123,7 +4227,7 @@ func strToTimeCommonFormat(s string, format string) (time.Time, error) {
 		if format[i] == ' ' {
 			// space matches any character
 			n++
-		} else if format[i] == 'Y' {
+		} else if format[i] == 'Y' && i+1 < len(format) && format[i+1] == 'Y' {
 			if i+4 <= len(format) && format[i:i+4] == "YYYY" {
 				year, l, sign = gatherNumber(s[n:], 4, false, true)
 				if (!sign && l != 4) || (sign && l != 5) {
@@ -4143,7 +4247,7 @@ func strToTimeCommonFormat(s string, format string) (time.Time, error) {
 				return t, errors.NewDateWarning(errors.W_DATE_INVALID_FORMAT, "")
 			}
 			n += l
-		} else if i+1 < len(format) && format[i] == format[i+1] && format[i] != 's' && format[i] != 'S' {
+		} else if i+1 < len(format) && format[i] == format[i+1] && isRepeatedComponent(format[i]) {
 			i++
 			switch format[i] {
 			case 'C':
@@ -4196,7 +4300,7 @@ func strToTimeCommonFormat(s string, format string) (time.Time, error) {
 					return t, errors.NewDateWarning(errors.W_DATE_INVALID_DATE_STRING, errorInfo(format, i-1, s, n, "hour"))
 				}
 				n += l
-			case 'p':
+			case 'P', 'p':
 				if n+1 < len(s) && (s[n] == 'p' || s[n] == 'P') {
 					pm = true
 				} else if n+1 < len(s) && (s[n] == 'a' || s[n] == 'A') {
@@ -4352,9 +4456,8 @@ func strToTimeCommonFormat(s string, format string) (time.Time, error) {
 				return t, errors.NewDateWarning(errors.W_DATE_INVALID_DATE_STRING,
 					errorInfo(format, i-1, s, n, "short day of week"))
 			}
-		} else if !unicode.IsPunct(rune(format[i])) && format[i] != 'T' {
-			return t, errors.NewDateWarning(errors.W_DATE_INVALID_FORMAT, errorInfo(format, i, "", i))
 		} else {
+			// other text is matched literally
 			if format[i] != 'T' && format[i] != s[n] {
 				return t, errors.NewDateWarning(errors.W_DATE_PARSE_FAILED, errorInfo(format, i, s, n, rune(format[i])))
 			}
@@ -4447,6 +4550,8 @@ func determineFormat(fmt string) formatType {
 		return updateCache(fmt, percentFormat)
 	} else if isCommonFormat(fmt) {
 		return updateCache(fmt, commonFormat)
+	} else if isCommonFormatWithText(fmt) {
+		return updateCache(fmt, commonFormat)
 	} else if !unicode.IsDigit(rune(fmt[0])) { // standard formats all start with a digit
 		return updateCache(fmt, goFormat)
 	}
@@ -4470,6 +4575,38 @@ func determineFormat(fmt string) formatType {
 		}
 	}
 	return updateCache(fmt, exampleFormat)
+}
+
+// Seconds or nanoseconds since the epoch: gatherNumber() uses 9 digits only, and does not accept a sign.
+func gatherEpoch(s string, max int, countLeadingSpaces bool) (int64, int) {
+	st := 0
+	for countLeadingSpaces && st < len(s) && s[st] == ' ' {
+		st++
+	}
+	i := st
+	if i < len(s) && s[i] == '-' {
+		i++
+	}
+	digits := i
+	for i < len(s) && i-digits < max && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	r, err := strconv.ParseInt(s[st:i], 10, 64)
+	if err != nil {
+		return 0, 0
+	}
+	return r, i
+}
+
+// A number written with one digit, also accepted with a leading zero (or space)
+func gatherDigit(s string, countLeadingSpaces bool) (int, int) {
+	if len(s) > 0 && (s[0] == '0' || (countLeadingSpaces && s[0] == ' ')) {
+		if v, l, _ := gatherNumber(s, 2, countLeadingSpaces, false); l == 2 {
+			return v, l
+		}
+	}
+	v, l, _ := gatherNumber(s, 1, false, false)
+	return v, l
 }
 
 func gatherNumber(s string, max int, countLeadingSpaces bool, allowSign bool) (int, int, bool) {
@@ -4976,12 +5113,11 @@ func timeToStrPercentFormat(t time.Time, format string) (string, error) {
 					res = append(res, formatInt(width, 0, pad, int(t.Unix()))...)
 				}
 			case 'r':
-				p := false
 				h := t.Hour()
+				p := h >= 12
 				if h == 0 {
 					h = 12
 				} else if h > 12 {
-					p = true
 					h -= 12
 				}
 				res = append(res, formatInt(width, 2, pad, h)...)
@@ -5116,7 +5252,9 @@ func timeToStrPercentFormat(t time.Time, format string) (string, error) {
 				return "", errors.NewDateWarning(errors.W_DATE_INVALID_FORMAT, fmt.Sprintf("%%%c", format[i]))
 			}
 		} else {
-			res = append(res, rune(format[i]))
+			r, size := utf8.DecodeRuneInString(format[i:])
+			res = append(res, r)
+			i += size - 1
 		}
 	}
 	return string(res), nil
@@ -5177,7 +5315,7 @@ func timeToStrCommonFormat(t time.Time, format string) (string, error) {
 		if i+3 < len(format) && format[i:i+4] == "YYYY" {
 			res = append(res, []rune(fmt.Sprintf("%04d", t.Year()))...)
 			i += 3
-		} else if i+1 < len(format) && format[i] == format[i+1] && format[i] != 's' && format[i] != 'S' {
+		} else if i+1 < len(format) && format[i] == format[i+1] && isRepeatedComponent(format[i]) {
 			i++
 			switch format[i] {
 			case 'C':
@@ -5319,7 +5457,9 @@ func timeToStrCommonFormat(t time.Time, format string) (string, error) {
 			res = append(res, []rune(w)...)
 			i++
 		} else {
-			res = append(res, rune(format[i]))
+			r, size := utf8.DecodeRuneInString(format[i:])
+			res = append(res, r)
+			i += size - 1
 		}
 	}
 	return string(res), nil

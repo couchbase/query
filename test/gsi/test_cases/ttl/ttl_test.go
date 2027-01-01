@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/couchbase/query/test/gsi"
+	gocb "gopkg.in/couchbase/gocb.v1"
 )
 
 /*
@@ -41,6 +42,7 @@ func TestWindow(t *testing.T) {
 	runMatch("preserve_ttl.json", true, false, qc, t)  // prepared, no-explain
 
 	testPreparedExpiration(qc, t)
+	testFlags(qc, t)
 }
 
 // MB-76666: a relative expiration in a constant is relative to each execution of a prepared statement, not to the first one
@@ -75,6 +77,48 @@ func testPreparedExpiration(qc *gsi.MockServer, t *testing.T) {
 		}
 		if diff, ok := res[0].(float64); !ok || diff < 2 || diff > 60 {
 			t.Errorf("%s: expiration of the second execution is %v seconds after the first, expected about 2", op, res[0])
+		}
+	}
+}
+
+// MB-77042: a mutation that uses the expiration must keep the flags that an SDK has set, which are the format of the document.
+// MERGE ... ON KEY didn't find the expiration.
+func testFlags(qc *gsi.MockServer, t *testing.T) {
+	cluster, err := gocb.Connect(gsi.Pool_CBS)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	cluster.Authenticate(gocb.PasswordAuthenticator{Username: gsi.Username, Password: gsi.Password})
+	bucket, err := cluster.OpenBucket("orders", "")
+	if err != nil {
+		t.Fatalf("open bucket: %v", err)
+	}
+	defer bucket.Close()
+	defer runStmt(qc, "DELETE FROM orders USE KEYS 'ttlk61'")
+
+	const _JSON_FLAGS = 0x2000000
+	for _, stmt := range []string{
+		"UPDATE orders AS o USE KEYS 'ttlk61' SET o.b = 1 WHERE META(o).expiration > 0",
+		"MERGE INTO orders AS o USING [{'k': 'ttlk61'}] AS s ON KEY s.k " +
+			"WHEN MATCHED THEN UPDATE SET o.b = 1 WHERE META(o).expiration > 0",
+		"MERGE INTO orders AS o USING [{'k': 'ttlk61'}] AS s ON META(o).id = s.k " +
+			"WHEN MATCHED THEN UPDATE SET o.b = 1 WHERE META(o).expiration > 0",
+	} {
+		if _, err = bucket.Upsert("ttlk61", map[string]interface{}{"a": 1}, 3000000000); err != nil {
+			t.Fatalf("upsert: %v", err)
+		}
+		if r := runStmt(qc, stmt); r.Err != nil {
+			t.Errorf("%s: %v", stmt, r.Err)
+			continue
+		}
+		r := runStmt(qc, "SELECT o.b, META(o).flags FROM orders AS o USE KEYS 'ttlk61'")
+		if r.Err != nil || len(r.Results) != 1 {
+			t.Errorf("%s: expected the document, got %v, error %v", stmt, r.Results, r.Err)
+			continue
+		}
+		doc, _ := r.Results[0].(map[string]interface{})
+		if doc["b"] != float64(1) || doc["flags"] != float64(_JSON_FLAGS) {
+			t.Errorf("%s: expected b 1 and flags %v, got %v", stmt, _JSON_FLAGS, doc)
 		}
 	}
 }

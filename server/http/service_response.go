@@ -411,8 +411,15 @@ func (this *httpRequest) writeClientContextIDXML(prefix string) bool {
 			return false
 		}
 	}
-	return this.writeString("<clientContextID>") && this.writeString(this.ClientID().String()) &&
+	return this.writeString("<clientContextID>") && this.writeTextXML(this.ClientID().String()) &&
 		this.writeString("</clientContextID>")
+}
+
+// Text from the request or a name can have characters that are not valid in XML
+func (this *httpRequest) writeTextXML(s string) bool {
+	sb := &strings.Builder{}
+	xml.EscapeText(sb, []byte(s))
+	return this.writeString(sb.String())
 }
 
 func (this *httpRequest) writePrepared(prefix, indent string) bool {
@@ -438,7 +445,7 @@ func (this *httpRequest) writePreparedXML(prefix string, indent string) bool {
 			return false
 		}
 	}
-	return this.writeString("<prepared>") && this.writeString(name) && this.writeString("</prepared>")
+	return this.writeString("<prepared>") && this.writeTextXML(name) && this.writeString("</prepared>")
 }
 
 func (this *httpRequest) writeSignature(server_flag bool, signature value.Value, prefix, indent string) bool {
@@ -779,7 +786,7 @@ func (this *httpRequest) writeWarningsXML(prefix string, indent string) bool {
 		return false
 	}
 	first := true
-	for _, err = range this.Errors() {
+	for _, err = range this.Warnings() {
 		if first && (this.httpCode() == 0 || this.httpCode() == http.StatusOK) {
 			this.setHttpCode(mapErrorToHttpResponse(err, http.StatusOK))
 		}
@@ -844,7 +851,7 @@ func (this *httpRequest) writeErrorXML(err errors.Error, prefix string, indent s
 	}
 	sb := &strings.Builder{}
 	xml.EscapeText(sb, []byte(err.Error()))
-	return this.writer.printf("\n%s%s<%s code=%d>%s</%s>", prefix, indent, tag, err.Code(), sb.String(), tag)
+	return this.writer.printf("\n%s%s<%s code=\"%d\">%s</%s>", prefix, indent, tag, err.Code(), sb.String(), tag)
 }
 
 // For CAS mismatch errors where no mutations have taken place, we can explicitly set retry to true
@@ -1210,7 +1217,9 @@ func (this *httpRequest) writeControlsXML(controls bool, prefix string, indent s
 	}
 
 	if this.QueryContext() != "" {
-		if err != nil || !this.writer.printf("%s<queryContext>%s</queryContext>", newPrefix, this.QueryContext()) {
+		if err != nil || !this.writeString(newPrefix) || !this.writeString("<queryContext>") ||
+			!this.writeTextXML(this.QueryContext()) || !this.writeString("</queryContext>") {
+
 			logging.Infof("Error writing queryContext. Error: %v", err)
 		}
 	}
@@ -1305,10 +1314,10 @@ func (this *httpRequest) writeTransactionInfo(prefix, indent string) bool {
 
 func (this *httpRequest) writeTransactionInfoXML(prefix string, indent string) bool {
 	if this.TxId() != "" {
-		if !this.writer.printf("%s<txid>%v<txid>", prefix, this.TxId()) {
+		if !this.writer.printf("%s<txid>%v</txid>", prefix, this.TxId()) {
 			logging.Infof("Error writing txid")
 		}
-		if !this.writer.printf("%s<tximplicit>%v<tximplicit>", prefix, this.TxImplicit()) {
+		if !this.writer.printf("%s<tximplicit>%v</tximplicit>", prefix, this.TxImplicit()) {
 			logging.Infof("Error writing tximplicit")
 		}
 		if !this.writer.printf("%s<txstmtnum>%v</txstmtnum>", prefix, this.TxStmtNum()) {
@@ -1434,7 +1443,7 @@ func (this *httpRequest) writeServerlessXML(metrics bool, prefix string, indent 
 		this.writer.truncate(beforeUnits)
 		return false
 	}
-	val := value.NewValue(m)
+	val := value.NewValue(mi)
 	err = val.WriteXML(nil, this.writer.buf(), newPrefix+indent, indent, false)
 	if err != nil || !this.writeString(newPrefix) || !this.writeString("</billingUnits>") {
 		this.writer.truncate(beforeUnits)
@@ -1443,12 +1452,12 @@ func (this *httpRequest) writeServerlessXML(metrics bool, prefix string, indent 
 	if !this.refunded {
 		return true
 	}
-	if !this.writeString(newPrefix) || !this.writeString("<redundedUnits>") {
+	if !this.writeString(newPrefix) || !this.writeString("<refundedUnits>") {
 		this.writer.truncate(beforeUnits)
 		return false
 	}
 	err = val.WriteXML(nil, this.writer.buf(), newPrefix+indent, indent, false)
-	if err != nil || !this.writeString(newPrefix) || !this.writeString("</redundedUnits>") {
+	if err != nil || !this.writeString(newPrefix) || !this.writeString("</refundedUnits>") {
 		this.writer.truncate(beforeUnits)
 		return false
 	}

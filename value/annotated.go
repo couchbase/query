@@ -824,6 +824,10 @@ func (this *annotatedValue) SetMetaField(id int, v interface{}) {
 		this.meta.expiration, _ = v.(uint32)
 	case META_XATTRS:
 		this.meta.xAttrs = v
+		if v == nil {
+			this.meta.valid &^= id // none, rather than null in META()
+			return
+		}
 	case META_TXNMETA:
 		this.meta.txnMeta = v
 	case META_TXPLANS:

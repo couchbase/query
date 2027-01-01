@@ -188,7 +188,9 @@ func (this *Field) Indexable() bool {
 func (this *Field) EquivalentTo(other Expression) bool {
 	switch other := other.(type) {
 	case *Field:
-		return this.First().EquivalentTo(other.First()) && this.Second().EquivalentTo(other.Second())
+		// MB-77012: a name in any case (`f`i) can be another field than the exact name
+		return this.caseInsensitive == other.caseInsensitive &&
+			this.First().EquivalentTo(other.First()) && this.Second().EquivalentTo(other.Second())
 	default:
 		return false
 	}
@@ -336,7 +338,7 @@ func (this *Field) FieldNames(base Expression, names map[string]bool) (present b
 		second := this.Second().Value()
 		if second != nil {
 			if sv, ok := second.Actual().(string); ok {
-				names[sv] = this.caseInsensitive
+				names[sv] = names[sv] || this.caseInsensitive
 			}
 		}
 		return true
@@ -471,12 +473,18 @@ func (this *FieldName) Alias() string {
 func (this *FieldName) EquivalentTo(other Expression) bool {
 	switch other := other.(type) {
 	case *FieldName:
-		return (this.name == other.name) ||
-			((this.caseInsensitive || other.caseInsensitive) &&
-				strings.ToLower(this.name) == strings.ToLower(other.name))
+		return equivalentNames(this.name, this.caseInsensitive, other.name, other.caseInsensitive)
 	default:
 		return this.valueEquivalentTo(other)
 	}
+}
+
+// MB-77012: a name in any case matches fields that the exact name does not, so the two are never equivalent
+func equivalentNames(name1 string, caseInsensitive1 bool, name2 string, caseInsensitive2 bool) bool {
+	if caseInsensitive1 != caseInsensitive2 {
+		return false
+	}
+	return name1 == name2 || (caseInsensitive1 && strings.ToLower(name1) == strings.ToLower(name2))
 }
 
 // MB-22112 We need an ad hoc CoveredBy for FieldNames, so that we can make sure
@@ -493,13 +501,9 @@ func (this *FieldName) CoveredBy(keyspace string, exprs Expressions, options Cov
 
 		switch eType := expr.(type) {
 		case *FieldName:
-			isEquivalent = ((this.caseInsensitive || eType.caseInsensitive) &&
-				strings.ToLower(this.name) == strings.ToLower(eType.name)) ||
-				this.name == eType.name
+			isEquivalent = equivalentNames(this.name, this.caseInsensitive, eType.name, eType.caseInsensitive)
 		case *Identifier:
-			isEquivalent = (this.caseInsensitive &&
-				strings.ToLower(this.name) == strings.ToLower(eType.identifier)) ||
-				this.name == eType.identifier
+			isEquivalent = equivalentNames(this.name, this.caseInsensitive, eType.identifier, eType.caseInsensitive)
 		default:
 			isEquivalent = false
 		}
