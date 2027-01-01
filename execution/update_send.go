@@ -317,6 +317,22 @@ func setMetaExpiration(av value.AnnotatedValue, options value.Value, preserveExp
 	expiration, present := getExpiration(options)
 	if !preserveExpiry || present {
 		av.SetMetaField(value.META_EXPIRATION, expiration)
+
+		// MB-77042: the fetched expiration is also among the xattrs, don't return the old one
+		xattrs, _ := av.GetMetaField(value.META_XATTRS).(map[string]any)
+		if _, ok := xattrs["$document.exptime"]; ok {
+			if len(xattrs) == 1 {
+				av.SetMetaField(value.META_XATTRS, nil)
+				return
+			}
+			others := make(map[string]any, len(xattrs)-1)
+			for k, v := range xattrs {
+				if k != "$document.exptime" {
+					others[k] = v
+				}
+			}
+			av.SetMetaField(value.META_XATTRS, others)
+		}
 	}
 }
 

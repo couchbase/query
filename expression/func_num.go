@@ -64,6 +64,14 @@ func (this *Abs) Evaluate(item value.Value, context Context) (value.Value, error
 		return value.NULL_VALUE, nil
 	}
 
+	// MB-77028: a float64 can't hold every integer above 2^53
+	if n, ok := value.IsIntValue(arg); ok && n != math.MinInt64 {
+		if n < 0 {
+			n = -n
+		}
+		return value.NewValue(n), nil
+	}
+
 	return value.NewValue(math.Abs(arg.Actual().(float64))), nil
 }
 
@@ -361,6 +369,10 @@ func (this *Ceil) Evaluate(item value.Value, context Context) (value.Value, erro
 		return value.MISSING_VALUE, nil
 	} else if arg.Type() != value.NUMBER {
 		return value.NULL_VALUE, nil
+	}
+
+	if n, ok := value.IsIntValue(arg); ok {
+		return value.NewValue(n), nil
 	}
 
 	return value.NewValue(math.Ceil(arg.Actual().(float64))), nil
@@ -758,6 +770,10 @@ func (this *Floor) Evaluate(item value.Value, context Context) (value.Value, err
 		return value.MISSING_VALUE, nil
 	} else if arg.Type() != value.NUMBER {
 		return value.NULL_VALUE, nil
+	}
+
+	if n, ok := value.IsIntValue(arg); ok {
+		return value.NewValue(n), nil
 	}
 
 	return value.NewValue(math.Floor(arg.Actual().(float64))), nil
@@ -1335,6 +1351,12 @@ func (this *Round) Evaluate(item value.Value, context Context) (value.Value, err
 		return value.NULL_VALUE, nil
 	}
 
+	if n, ok := value.IsIntValue(arg); ok {
+		if n, ok = roundInt(n, p, true); ok {
+			return value.NewValue(n), nil
+		}
+	}
+
 	v := arg.Actual().(float64)
 
 	return value.NewValue(roundFloat(v, p, true)), nil
@@ -1419,6 +1441,12 @@ func (this *RoundNearest) Evaluate(item value.Value, context Context) (value.Val
 		return value.MISSING_VALUE, nil
 	} else if null {
 		return value.NULL_VALUE, nil
+	}
+
+	if n, ok := value.IsIntValue(arg); ok {
+		if n, ok = roundInt(n, p, false); ok {
+			return value.NewValue(n), nil
+		}
 	}
 
 	v := arg.Actual().(float64)
@@ -1762,6 +1790,12 @@ func (this *Trunc) Evaluate(item value.Value, context Context) (value.Value, err
 		return value.NULL_VALUE, nil
 	}
 
+	if n, ok := value.IsIntValue(arg); ok {
+		if n, ok = truncateInt(n, p); ok {
+			return value.NewValue(n), nil
+		}
+	}
+
 	v := arg.Actual().(float64)
 
 	return value.NewValue(truncateFloat(v, p)), nil
@@ -1799,8 +1833,71 @@ func truncateFloat(x float64, prec int) float64 {
 	if math.IsNaN(intermed) || math.IsInf(intermed, 0) {
 		return x // there are no digits to remove
 	}
+	if math.Abs(intermed) >= 1<<53 {
+		return x // x has no digits beyond the precision
+	}
 	rounder := math.Trunc(intermed)
-	return rounder / pow
+
+	// MB-77008: the product is rounded, e.g. 19.99 * 100 is 1998.9999999999998. The result is the number with
+	// the largest magnitude that is not beyond x.
+	one := math.Copysign(1, x)
+	if res := (rounder + one) / pow; math.Abs(res) <= math.Abs(x) {
+		return res
+	}
+	res := rounder / pow
+	if math.Abs(res) > math.Abs(x) {
+		res = (rounder - one) / pow
+	}
+	return res
+}
+
+// 10^digits for digits to the left of the decimal point (a negative precision), 1 if there are none. Returns false if it
+// does not fit an integer.
+func intPrecision(prec int) (int64, bool) {
+	if prec < -18 {
+		return 0, false
+	}
+	pow := int64(1)
+	for ; prec < 0; prec++ {
+		pow *= 10
+	}
+	return pow, true
+}
+
+// As truncateFloat, but exact. Returns false if truncateFloat has to be used.
+func truncateInt(n int64, prec int) (int64, bool) {
+	pow, ok := intPrecision(prec)
+	if !ok {
+		return 0, false
+	}
+	return n - n%pow, true
+}
+
+// As roundFloat, but exact. Returns false if roundFloat has to be used.
+func roundInt(n int64, prec int, to_even bool) (int64, bool) {
+	pow, ok := intPrecision(prec)
+	if !ok {
+		return 0, false
+	}
+	rem := n % pow
+	res := n - rem
+	if rem < 0 {
+		rem = -rem
+	}
+	if rem > pow-rem || (pow > 1 && rem == pow-rem && (!to_even || (res/pow)%2 != 0)) {
+		if n < 0 {
+			if res < math.MinInt64+pow {
+				return 0, false
+			}
+			res -= pow
+		} else {
+			if res > math.MaxInt64-pow {
+				return 0, false
+			}
+			res += pow
+		}
+	}
+	return res, true
 }
 
 // No float64 has digits beyond these positions. The result of converting a larger number to an integer depends on the processor.
@@ -1831,10 +1928,22 @@ func roundFloat(x float64, prec int, to_even bool) float64 {
 		x = -x
 	}
 
-	intermed := (x * pow) + 0.5
+	intermed := x * pow
 	if math.IsNaN(intermed) || math.IsInf(intermed, 0) {
 		return sign * x // there are no digits to round
 	}
+	if intermed >= 1<<52 {
+		// Adding 0.5 would round to an even number. Below 2^53, x can have one more digit, and the product is already rounded to an
+		// integer. Only powers up to 10^22 are exact.
+		if intermed < 1<<53 && prec > 0 && prec <= 22 {
+			return sign * (intermed / pow)
+		}
+		return sign * x // x has no digits beyond the precision
+	}
+	if prec > 0 && prec <= 22 && (math.Floor(intermed)/pow == x || math.Ceil(intermed)/pow == x) {
+		return sign * x // x has no digits beyond the precision, but the product or adding 0.5 may be rounded
+	}
+	intermed += 0.5
 	rounder := math.Floor(intermed)
 
 	if to_even && rounder == intermed && math.Mod(rounder, 2) != 0 {

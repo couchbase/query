@@ -137,6 +137,46 @@ func TestGetSubDocFetchResults(t *testing.T) {
 	}
 }
 
+// MB-77042: a mutation writes the flags of the fetched document, so they are needed with the expiration
+func TestXattrFetchFlags(t *testing.T) {
+	docAttr := subDocResult{gomemcached.SUCCESS, `{"CAS":"0x1","exptime":1924992000,"flags":33554432,"deleted":false}`}
+	doc := subDocResult{gomemcached.SUCCESS, `{"a":1}`}
+	sync := subDocResult{gomemcached.SUCCESS, `{"r":1}`}
+	none := subDocResult{gomemcached.SUBDOC_PATH_NOT_FOUND, ""}
+	deleted := subDocResponse(docAttr, none)
+	deleted.Status = gomemcached.SUBDOC_MULTI_PATH_FAILURE_DELETED
+	for _, tc := range []struct {
+		name                                  string
+		paths                                 []string
+		notAsked, exptimeAttr, expirationOnly bool
+		response                              *gomemcached.MCResponse
+		xattrs                                string
+	}{
+		{"expiration", []string{"$document"}, false, true, true, subDocResponse(docAttr, doc), `{"$document.exptime":1924992000}`},
+		{"deleted", []string{"$document"}, false, true, true, deleted, ""},
+		{"empty", []string{"$document"}, false, true, true, subDocResponse(docAttr, none), `{"$document.exptime":1924992000}`},
+		{"xattr", []string{"$document", "_sync"}, true, false, false, subDocResponse(docAttr, sync, doc), `{"_sync":{"r":1}}`},
+		{"both", []string{"$document", "_sync"}, false, true, false, subDocResponse(docAttr, sync, doc),
+			`{"$document.exptime":1924992000,"_sync":{"r":1}}`},
+	} {
+		av := getSubDocXattrFetchResults("k", "default:b", tc.response, tc.paths, tc.notAsked, tc.exptimeAttr, tc.expirationOnly,
+			datastore.NULL_QUERY_CONTEXT)
+		if av == nil || tc.xattrs == "" {
+			if av != nil || tc.xattrs != "" {
+				t.Errorf("%s: got %v", tc.name, av)
+			}
+			continue
+		}
+		meta := av.GetMetaMap()
+		if meta["flags"] != uint32(33554432) || meta["expiration"] != uint32(1924992000) {
+			t.Errorf("%s: flags %v, expiration %v", tc.name, meta["flags"], meta["expiration"])
+		}
+		if x := value.NewValue(meta["xattrs"]).String(); x != tc.xattrs {
+			t.Errorf("%s: xattrs %s, expected %s", tc.name, x, tc.xattrs)
+		}
+	}
+}
+
 func TestSubDocPathsSafe(t *testing.T) {
 	tests := []struct {
 		projection []string
