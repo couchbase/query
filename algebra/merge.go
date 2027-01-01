@@ -153,7 +153,8 @@ func (this *Merge) NonMutatedExpressions() expression.Expressions {
 		exprs = append(exprs, this.limit)
 	}
 
-	if this.returning != nil && this.Actions().Delete() != nil {
+	// a deleted document, or with preserve_expiry an updated one, is returned with its original expiration (MB-77042)
+	if this.returning != nil {
 		exprs = append(exprs, this.returning.Expressions()...)
 	}
 

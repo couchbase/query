@@ -375,6 +375,11 @@ func (this *builder) VisitMerge(stmt *algebra.Merge) (interface{}, error) {
 	merge := plan.NewMerge(keyspace, ksref, mergeKey, true, fastDiscard, stmt.Limit(),
 		update, updateFilter, delete, deleteFilter, insert, insertFilter,
 		cost, cardinality, size, frCost)
+	if stmt.IsOnKey() {
+		// otherwise the join fetches the target
+		_, names := expression.MetaExpiration(stmt.NonMutatedExpressions(), ksAlias)
+		merge.SetSubPaths(names)
+	}
 	this.addSubChildren(merge)
 
 	if stmt.Returning() != nil {

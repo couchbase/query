@@ -23,6 +23,7 @@ type Merge struct {
 	keyspace     datastore.Keyspace
 	ref          *algebra.KeyspaceRef
 	key          expression.Expression
+	subPaths     []string // with a key, of the fetch
 	canSpill     bool
 	fastDiscard  bool
 	limit        expression.Expression
@@ -57,6 +58,14 @@ func NewMerge(keyspace datastore.Keyspace, ref *algebra.KeyspaceRef, key express
 	}
 	setOptEstimate(&rv.optEstimate, cost, cardinality, size, frCost)
 	return rv
+}
+
+func (this *Merge) SubPaths() []string {
+	return this.subPaths
+}
+
+func (this *Merge) SetSubPaths(subPaths []string) {
+	this.subPaths = subPaths
 }
 
 func (this *Merge) Accept(visitor Visitor) (interface{}, error) {
@@ -131,6 +140,10 @@ func (this *Merge) MarshalBase(f func(map[string]interface{})) map[string]interf
 		r["key"] = expression.NewStringer().Visit(this.key)
 	}
 
+	if len(this.subPaths) > 0 {
+		r["subpaths"] = this.subPaths
+	}
+
 	if this.ref.As() != "" {
 		r["as"] = this.ref.As()
 	}
@@ -185,6 +198,7 @@ func (this *Merge) UnmarshalJSON(body []byte) error {
 		Keyspace     string                 `json:"keyspace"`
 		As           string                 `json:"as"`
 		Key          string                 `json:"key"`
+		SubPaths     []string               `json:"subpaths"`
 		CanSpill     bool                   `json:"can_spill"`
 		FastDiscard  bool                   `json:"fast_discard"`
 		Limit        string                 `json:"limit"`
@@ -217,6 +231,7 @@ func (this *Merge) UnmarshalJSON(body []byte) error {
 		}
 	}
 
+	this.subPaths = _unmarshalled.SubPaths
 	this.canSpill = _unmarshalled.CanSpill
 	this.fastDiscard = _unmarshalled.FastDiscard
 

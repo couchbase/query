@@ -302,7 +302,24 @@ func adjustExpiration(options value.Value, copyOptions bool) value.Value {
 func setMetaExpiration(av value.AnnotatedValue, options value.Value, preserveExpiry bool) {
 	expiration, present := getExpiration(options)
 	if !preserveExpiry || present {
-		av.NewMeta()["expiration"] = expiration
+		meta := av.NewMeta()
+		meta["expiration"] = expiration
+
+		// MB-77042: the fetched expiration is also among the xattrs, don't return the old one
+		xattrs, _ := meta["xattrs"].(map[string]interface{})
+		if _, ok := xattrs["$document.exptime"]; ok {
+			if len(xattrs) == 1 {
+				delete(meta, "xattrs")
+				return
+			}
+			others := make(map[string]interface{}, len(xattrs)-1)
+			for k, v := range xattrs {
+				if k != "$document.exptime" {
+					others[k] = v
+				}
+			}
+			meta["xattrs"] = others
+		}
 	}
 }
 

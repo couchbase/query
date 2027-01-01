@@ -383,7 +383,7 @@ func (this *Merge) processKeyMatch(item value.AnnotatedValue,
 
 	ok = true
 	bvs := make(map[string]value.AnnotatedValue, 1)
-	errs := this.plan.Keyspace().Fetch([]string{k}, bvs, context, nil, nil, false)
+	errs := this.plan.Keyspace().Fetch([]string{k}, bvs, context, this.plan.SubPaths(), nil, false)
 
 	this.switchPhase(_EXECTIME)
 

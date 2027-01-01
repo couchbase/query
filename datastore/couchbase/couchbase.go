@@ -2190,7 +2190,7 @@ func (b *keyspace) fetch(fullName, qualifiedName, scopeName, collectionName stri
 			keys, fetchMap, context, subPaths, false, txContext)
 	}
 
-	var noVirtualDocAttr bool
+	var noVirtualDocAttr, exptimeAttr, expirationOnly bool
 	var bulkResponse map[string]*gomemcached.MCResponse
 	var mcr *gomemcached.MCResponse
 	var err error
@@ -2219,8 +2219,14 @@ func (b *keyspace) fetch(fullName, qualifiedName, scopeName, collectionName stri
 		}
 	} else {
 		if ls > 0 && ls < 15 && (subPaths[0] != "$document" && subPaths[0] != "$document.exptime") {
-			subPaths = append([]string{"$document.exptime"}, subPaths...)
+			subPaths = append([]string{"$document"}, subPaths...)
 			noVirtualDocAttr = true
+		} else if ls > 0 && subPaths[0] == "$document.exptime" {
+			// The flags are needed too: a mutation writes the ones of the fetched document (MB-77042). Unlike a lookup of only
+			// $document.exptime, this also gets deleted documents.
+			subPaths = append([]string{"$document"}, subPaths[1:]...)
+			exptimeAttr = true
+			expirationOnly = ls == 1
 		}
 
 		if l == 1 {
@@ -2273,13 +2279,20 @@ func (b *keyspace) fetch(fullName, qualifiedName, scopeName, collectionName stri
 
 	} else if l == 1 {
 		if mcr != nil && err == nil {
-			fetchMap[keys[0]] = getSubDocXattrFetchResults(keys[0], fullName, mcr, subPaths, noVirtualDocAttr, context)
+			av := getSubDocXattrFetchResults(keys[0], fullName, mcr, subPaths, noVirtualDocAttr, exptimeAttr, expirationOnly,
+				context)
+			if av != nil {
+				fetchMap[keys[0]] = av
+			}
 		}
 	} else {
 		i := 0
 		if ls > 0 {
 			for k, v := range bulkResponse {
-				fetchMap[k] = getSubDocXattrFetchResults(k, fullName, v, subPaths, noVirtualDocAttr, context)
+				av := getSubDocXattrFetchResults(k, fullName, v, subPaths, noVirtualDocAttr, exptimeAttr, expirationOnly, context)
+				if av != nil {
+					fetchMap[k] = av
+				}
 				i++
 			}
 		} else if useSubDoc {
@@ -2389,8 +2402,10 @@ func doFetch(k string, fullName string, v *gomemcached.MCResponse, context datas
 	return val
 }
 
+// noVirtualDocAttr: $document was not asked for. exptimeAttr: only its expiration was. Returns nil for a deleted document if
+// expirationOnly, i.e. no other attributes were asked for.
 func getSubDocXattrFetchResults(k string, fullName string, v *gomemcached.MCResponse, subPaths []string, noVirtualDocAttr bool,
-	context datastore.QueryContext) value.AnnotatedValue {
+	exptimeAttr bool, expirationOnly bool, context datastore.QueryContext) value.AnnotatedValue {
 
 	responseIter := 0
 	i := 0
@@ -2426,6 +2441,10 @@ func getSubDocXattrFetchResults(k string, fullName string, v *gomemcached.MCResp
 
 	// For non deleted documents
 	if respError == gomemcached.SUBDOC_PATH_NOT_FOUND {
+		// a live document without a body is also not found: only the status tells that the document is deleted
+		if expirationOnly && v.Status == gomemcached.SUBDOC_MULTI_PATH_FAILURE_DELETED {
+			return nil
+		}
 		// Final Doc value
 		val = value.NewAnnotatedValue(nil)
 	} else {
@@ -2467,22 +2486,14 @@ func getSubDocXattrFetchResults(k string, fullName string, v *gomemcached.MCResp
 				}
 			}
 		}
-	} else if subPaths[0] == "$document.exptime" {
-		x, ok := xVal["$document.exptime"]
-		if !ok {
-			logging.Warnf("[<ud>%s</ud>] Invalid XATTRs: $document.exptime not found", k)
-		} else {
-			v := value.NewValue(x)
-			if v.Type() != value.NUMBER {
-				logging.Warnf("[<ud>%s</ud>] Invalid XATTR $document.exptime: %v (%v)", k, v.Type(), v.String())
-			} else {
-				exptime = uint32(value.AsNumberValue(v).Int64())
-			}
-		}
 	}
 
-	if noVirtualDocAttr {
-		delete(xVal, "$document.exptime")
+	if noVirtualDocAttr || exptimeAttr {
+		docMeta, _ := xVal["$document"].(map[string]interface{})
+		delete(xVal, "$document")
+		if exp, ok := docMeta["exptime"]; ok && exptimeAttr {
+			xVal["$document.exptime"] = exp
+		}
 	}
 
 	meta := val.NewMeta()
