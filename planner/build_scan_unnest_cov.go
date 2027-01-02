@@ -82,22 +82,34 @@ func (this *builder) buildOneCoveringUnnestScan(node *algebra.KeyspaceTerm,
 		return nil, nil
 	}
 	exact := isPushDownProperty(entry.pushDownProperty, _PUSHDOWN_EXACTSPANS)
-	if !unnestExprInKeys && indexArrayKey != nil && indexArrayKey.HasDescend() {
+	if !unnestExprInKeys && indexArrayKey != nil &&
+		(indexArrayKey.HasDescend() || indexArrayKey.HasNameVariable()) {
 		exact = false
-	}
-
-	if entry.exactSpans && unnestExprInKeys && !exact {
-		entry.exactSpans = exact
 	}
 
 	coverAliases := getUnnestAliases(entry.arrayKey, centry.leafUnnest)
 	pushDownProperty := this.indexCoveringPushDownProperty(entry, append(entry.keys, id),
 		node.Alias(), coverAliases, true, false, _PUSHDOWN_EXACTSPANS)
 	allDistinct := isPushDownProperty(pushDownProperty, _PUSHDOWN_GROUPAGGS)
-	unnestFilters, coveredExprs, filterCovers, coveredUnnests, err := this.coveringExpressions(node,
+	unnestFilters, coveredExprs, filterCovers, coveredUnnests, whens, err := this.coveringExpressions(node,
 		centry.idxEntry, centry.leafUnnest, unnests, allDistinct)
+	if err != nil {
+		return nil, err
+	}
+
+	// The UNNEST is done again if the array is an index key, or part of one (e.g. obj for obj.items).
+	// The scan then has one value of the array key for all elements of the array, thus neither the
+	// array key nor its WHEN condition (MB-77088) can be used for the elements.
+	redoUnnest := unnestExprInKeys || len(coveredUnnests) == 0
+	if entry.exactSpans && redoUnnest && !exact {
+		entry.exactSpans = exact
+	}
+	if !redoUnnest {
+		filterCovers, unnestFilters = addFilterCovers(filterCovers, unnestFilters, whens)
+	}
+
 	keys := make(expression.Expressions, 0, len(entry.keys)+1)
-	if unnestExprInKeys {
+	if redoUnnest {
 		coveredExprs = nil
 		coveredUnnests = nil
 		akeys := expression.Expressions{entry.arrayKey}
@@ -133,6 +145,20 @@ func (this *builder) buildOneCoveringUnnestScan(node *algebra.KeyspaceTerm,
 		}
 	}
 
+	// MB-77089: an unnested element is never MISSING. The index scan doesn't return the element
+	// itself, thus use the known value of the condition.
+	for _, f := range getUnnestFilters(entry.unnestAliases) {
+		for _, expr := range exprs {
+			if expr.DependsOn(f) {
+				if filterCovers == nil {
+					filterCovers = make(map[*expression.Cover]value.Value, len(entry.unnestAliases))
+				}
+				filterCovers[expression.NewCover(f)] = value.TRUE_VALUE
+				break
+			}
+		}
+	}
+
 	covers := make(expression.Covers, 0, len(keys))
 	for i, _ := range keys {
 		covers = append(covers, expression.NewCover(keys[i]))
@@ -141,7 +167,7 @@ func (this *builder) buildOneCoveringUnnestScan(node *algebra.KeyspaceTerm,
 	centry.filterCovers = filterCovers
 	centry.coveredUnnests = coveredUnnests
 
-	allKeyspaces := !unnestExprInKeys && (len(this.baseKeyspaces) == len(entry.unnestAliases)+1)
+	allKeyspaces := !redoUnnest && (len(this.baseKeyspaces) == len(entry.unnestAliases)+1)
 
 	entry.pushDownProperty = this.indexPushDownProperty(entry, keys, unnestFilters,
 		pred, origPred, node.Alias(), coverAliases, true, true, allKeyspaces, false)
@@ -161,7 +187,8 @@ func coveredUnnestBindings(key expression.Expression, allDistinct bool,
 
 	for all, ok := key.(*expression.All); ok && (allDistinct || !all.Distinct()); all, ok = key.(*expression.All) {
 		if array, ok := all.Array().(*expression.Array); ok &&
-			len(array.Bindings()) == 1 && !array.Bindings()[0].Descend() {
+			len(array.Bindings()) == 1 && !array.Bindings()[0].Descend() &&
+			array.Bindings()[0].NameVariable() == "" { // MB-77090
 			binding := array.Bindings()[0]
 			bindings[binding.Variable()] = binding.Expression()
 			if array.When() != nil {
@@ -183,13 +210,15 @@ func coveredUnnestBindings(key expression.Expression, allDistinct bool,
 func (this *builder) coveringExpressions(node *algebra.KeyspaceTerm, entry *indexEntry,
 	unnest *algebra.Unnest, unnests []*algebra.Unnest, allDistinct bool) (
 	unnestFilters expression.Expressions, coveredExprs map[expression.Expression]bool,
-	filterCovers map[*expression.Cover]value.Value, coveredUnnests map[*algebra.Unnest]bool, err error) {
+	filterCovers map[*expression.Cover]value.Value, coveredUnnests map[*algebra.Unnest]bool,
+	whens expression.Expressions, err error) {
 
 	coveredUnnests = make(map[*algebra.Unnest]bool, len(unnests))
 	coveredExprs = make(map[expression.Expression]bool, len(unnests))
 	unnestFilters = make(expression.Expressions, 0, 4)
 
-	bindings, whens := coveredUnnestBindings(entry.arrayKey, allDistinct, unnest)
+	var bindings map[string]expression.Expression
+	bindings, whens = coveredUnnestBindings(entry.arrayKey, allDistinct, unnest)
 
 	for _, uns := range unnests {
 		unnestExpr := uns.Expression()
@@ -219,10 +248,6 @@ func (this *builder) coveringExpressions(node *algebra.KeyspaceTerm, entry *inde
 		fc = expr.FilterExpressionCovers(fc)
 	}
 
-	for _, wexpr := range whens {
-		fc = wexpr.FilterExpressionCovers(fc)
-	}
-
 	// Include filter covers from index WHERE clause
 	if entry.cond != nil {
 		fc = entry.cond.FilterExpressionCovers(fc)
@@ -238,6 +263,24 @@ func (this *builder) coveringExpressions(node *algebra.KeyspaceTerm, entry *inde
 	unnestFilters = append(unnestFilters, getUnnestFilters(entry.unnestAliases)...)
 
 	return
+}
+
+// add the WHEN conditions of the array key, TRUE for each index entry
+func addFilterCovers(filterCovers map[*expression.Cover]value.Value, unnestFilters, whens expression.Expressions) (
+	map[*expression.Cover]value.Value, expression.Expressions) {
+
+	fc := make(map[expression.Expression]value.Value, len(whens)+2)
+	for _, wexpr := range whens {
+		fc = wexpr.FilterExpressionCovers(fc)
+	}
+	for c, v := range mapFilterCovers(fc, true) {
+		if filterCovers == nil {
+			filterCovers = make(map[*expression.Cover]value.Value, len(fc))
+		}
+		filterCovers[c] = v
+		unnestFilters = append(unnestFilters, c.Covered())
+	}
+	return filterCovers, unnestFilters
 }
 
 func IsUnnestExprInIndexKeys(entry *indexEntry, unnest *algebra.Unnest) bool {

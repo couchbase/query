@@ -471,6 +471,10 @@ func (this *builder) checkExactSpans(entry *indexEntry, pred, origPred expressio
 		return this.where == nil
 	}
 
+	if usesNonSargFlattenKey(entry, pred, this.aliases) {
+		return false
+	}
+
 	// check for non sargable key is in predicate
 	exprs, _, err := indexCoverExpressions(entry, entry.idxSargKeys, true, pred, nil, alias, this.context)
 	if err != nil {
@@ -507,6 +511,63 @@ func (this *builder) checkExactSpans(entry *indexEntry, pred, origPred expressio
 
 	// all predicates are part of spans, exact and no false positives possible
 	return true
+}
+
+// Whether an ANY uses a flattened array index key that the spans don't have a range for, e.g. only name of
+// FLATTEN_KEYS(i.name, i.qty) for ANY v ... SATISFIES v.name = "a" AND v.qty IS MISSING END
+func usesNonSargFlattenKey(entry *indexEntry, pred expression.Expression, aliases map[string]bool) bool {
+	if entry.arrayKey == nil || !entry.arrayKey.Flatten() {
+		return false
+	}
+	array, ok := entry.arrayKey.Array().(*expression.Array)
+	if !ok {
+		return false
+	}
+	flatten := entry.arrayKey.FlattenKeys()
+	keys := make(expression.Expressions, 0, len(flatten.Operands()))
+	for i, op := range flatten.Operands() {
+		pos := entry.arrayKeyPos + i
+		if pos >= len(entry.sargKeys) || pos >= len(entry.skeys) || !entry.skeys[pos] {
+			keys = append(keys, op)
+		}
+	}
+	if len(keys) == 0 {
+		return false
+	}
+
+	var hasKey func(expr expression.Expression) bool
+	hasKey = func(expr expression.Expression) bool {
+		for _, key := range keys {
+			if expr.EquivalentTo(key) {
+				return true
+			}
+		}
+		for _, child := range expr.Children() {
+			if child != nil && hasKey(child) {
+				return true
+			}
+		}
+		return false
+	}
+	var uses func(expr expression.Expression) bool
+	uses = func(expr expression.Expression) bool {
+		if coll, ok := expr.(expression.CollPredicate); ok && coll.Bindings().SubsetOf(array.Bindings()) {
+			switch expr.(type) {
+			case *expression.Any, *expression.AnyEvery:
+				satisfies, err := getSatisfies(expr, entry.arrayKey, array, aliases)
+				if err != nil || hasKey(satisfies) {
+					return true
+				}
+			}
+		}
+		for _, child := range expr.Children() {
+			if child != nil && uses(child) {
+				return true
+			}
+		}
+		return false
+	}
+	return uses(pred)
 }
 
 // MB-76642: whether the predicate is covered such that no false positives are possible.

@@ -859,6 +859,8 @@ func (this *builder) VisitNest(node *algebra.Nest) (interface{}, error) {
 		this.resetIndexGroupAggs()
 		if !node.Outer() {
 			this.resetOffsetLimit()
+		} else {
+			this.resetOuterOffsetLimit(node.Alias())
 		}
 	} else {
 		this.resetPushDowns()
@@ -912,6 +914,8 @@ func (this *builder) VisitIndexNest(node *algebra.IndexNest) (interface{}, error
 		this.resetIndexGroupAggs()
 		if !node.Outer() {
 			this.resetOffsetLimit()
+		} else {
+			this.resetOuterOffsetLimit(node.Alias())
 		}
 	} else {
 		this.resetPushDowns()
@@ -951,6 +955,8 @@ func (this *builder) VisitAnsiNest(node *algebra.AnsiNest) (interface{}, error) 
 		this.resetIndexGroupAggs()
 		if !node.Outer() {
 			this.resetOffsetLimit()
+		} else {
+			this.resetOuterOffsetLimit(node.Alias())
 		}
 	} else {
 		this.resetPushDowns()
@@ -994,6 +1000,13 @@ func (this *builder) VisitUnnest(node *algebra.Unnest) (interface{}, error) {
 
 	if !node.Outer() {
 		this.setUnnest()
+	} else {
+		this.resetOuterOffsetLimit(node.Alias())
+		if this.offset != nil {
+			// a document can have several rows, OFFSET can't skip documents
+			this.limit = offsetPlusLimit(this.offset, this.limit)
+			this.resetOffset()
+		}
 	}
 
 	_, err := node.Left().Accept(this)
@@ -1282,6 +1295,14 @@ func (this *builder) resetOrderOffsetLimit() {
 func (this *builder) resetOffsetLimit() {
 	this.resetLimit()
 	this.resetOffset()
+}
+
+// The scan doesn't know the filters on the alias of a LEFT UNNEST or LEFT NEST, which remove rows after it
+func (this *builder) resetOuterOffsetLimit(alias string) {
+	if baseKeyspace, ok := this.baseKeyspaces[alias]; ok &&
+		len(baseKeyspace.Filters())+len(baseKeyspace.JoinFilters()) > 0 {
+		this.resetOffsetLimit()
+	}
 }
 
 func (this *builder) resetLimit() {

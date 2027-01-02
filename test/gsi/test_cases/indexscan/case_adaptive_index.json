@@ -1,0 +1,230 @@
+[
+    {
+        "testcase": "MB-76691, part 1, Adaptive index, OR with a field of a WITH variable",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE NOT (ANY s WITHIN p SATISFIES s.low = '[\"x\", 7]' END)"
+        },
+        "statements": "WITH w AS ({\"x\": 7}) SELECT RAW t.id FROM (SELECT META(d).id FROM orders AS d WHERE d.a = 1 OR w.x = 7) AS t WHERE t.id LIKE \"adp%\" ORDER BY t.id",
+        "results": [
+            "adp1",
+            "adp2",
+            "adp3",
+            "adp4",
+            "adp5",
+            "adp6"
+        ]
+    },
+    {
+        "testcase": "MB-76691, part 2, Adaptive index, OR with a field of the outer query",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE NOT (ANY s WITHIN p SATISFIES s.low = '[\"x\", 7]' END)"
+        },
+        "statements": "SELECT RAW ARRAY_SORT(ARRAY v FOR v IN (SELECT RAW META(d).id FROM orders AS d WHERE d.a = 1 OR o.x = 7) WHEN v LIKE \"adp%\" END) FROM [{\"x\": 7}] AS o",
+        "results": [
+            [
+                "adp1",
+                "adp2",
+                "adp3",
+                "adp4",
+                "adp5",
+                "adp6"
+            ]
+        ]
+    },
+    {
+        "testcase": "MB-76691, part 3, Adaptive index, case insensitive field",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE NOT (ANY s WITHIN p SATISFIES s.low = '[\"A\", 1]' END)"
+        },
+        "statements": "SELECT RAW META(d).id FROM orders AS d WHERE META(d).id LIKE \"adp%\" AND (d.`A`i = 1) ORDER BY META(d).id",
+        "results": [
+            "adp3",
+            "adp6"
+        ]
+    },
+    {
+        "testcase": "MB-76690, part 1, Adaptive index, ANY WITHIN",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE NOT (ANY s WITHIN p SATISFIES s.low = '[\"a\", 1]' END)"
+        },
+        "statements": "SELECT RAW META(d).id FROM orders AS d WHERE META(d).id LIKE \"adp%\" AND (ANY v WITHIN d.a SATISFIES v = 1 END) ORDER BY META(d).id",
+        "results": [
+            "adp1",
+            "adp2",
+            "adp4",
+            "adp5"
+        ]
+    },
+    {
+        "testcase": "MB-76690, part 2, Adaptive index, ANY over a constant list",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE NOT (ANY s WITHIN p SATISFIES s.low = '[\"a\", [1, 2]]' END)"
+        },
+        "statements": "SELECT RAW META(d).id FROM orders AS d WHERE META(d).id LIKE \"adp%\" AND (ANY v IN [1, 2] SATISFIES d.a = v END) ORDER BY META(d).id",
+        "results": [
+            "adp3"
+        ]
+    },
+    {
+        "testcase": "MB-76690, part 3, Adaptive index, ANY over a parameter",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "use_args": true,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE NOT (ANY s WITHIN p SATISFIES s.low = '[\"a\", [1, 2]]' END)"
+        },
+        "namedArgs": {
+            "list": [
+                1,
+                2
+            ]
+        },
+        "statements": "SELECT RAW META(d).id FROM orders AS d WHERE META(d).id LIKE \"adp%\" AND (ANY v IN $list SATISFIES d.a = v END) ORDER BY META(d).id",
+        "results": [
+            "adp3"
+        ]
+    },
+    {
+        "testcase": "MB-76690, part 4, Adaptive index, ANY name:value over an object",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE NOT (ANY s WITHIN p SATISFIES s.low = '[\"a\", 1]' END)"
+        },
+        "statements": "SELECT RAW META(d).id FROM orders AS d WHERE META(d).id LIKE \"adp%\" AND (ANY n:v IN d.a SATISFIES v = 1 END) ORDER BY META(d).id",
+        "results": [
+            "adp2",
+            "adp4"
+        ]
+    },
+    {
+        "testcase": "MB-76690, part 5, Adaptive index, nested ANY over an array of arrays",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE NOT (ANY s WITHIN p SATISFIES s.low = '[\"a\", 1]' END)"
+        },
+        "statements": "SELECT RAW META(d).id FROM orders AS d WHERE META(d).id LIKE \"adp%\" AND (ANY v IN d.a SATISFIES ANY w IN v SATISFIES w = 1 END END) ORDER BY META(d).id",
+        "results": [
+            "adp5"
+        ]
+    },
+    {
+        "testcase": "MB-76690, part 6, Adaptive index, ANY AND EVERY WITHIN",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE NOT (ANY s WITHIN p SATISFIES s.low = '[\"a\", 1]' END)"
+        },
+        "statements": "SELECT RAW META(d).id FROM orders AS d WHERE META(d).id LIKE \"adp%\" AND (ANY AND EVERY v WITHIN d.a SATISFIES v = 1 END) ORDER BY META(d).id",
+        "results": [
+            "adp4"
+        ]
+    },
+    {
+        "testcase": "MB-76690, part 7, Adaptive index, field is still pushed down",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iadix1' AND (ANY s WITHIN v.spans SATISFIES s.low = '[\"a\", 1]' END) END"
+        },
+        "statements": "SELECT RAW META(d).id FROM orders AS d WHERE META(d).id LIKE \"adp%\" AND (d.a = 1) ORDER BY META(d).id",
+        "results": [
+            "adp3"
+        ]
+    },
+    {
+        "testcase": "MB-76690, part 8, Adaptive index, ANY over an array field is still pushed down",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iadix1' AND (ANY s WITHIN v.spans SATISFIES s.low = '[\"a\", 1]' END) END"
+        },
+        "statements": "SELECT RAW META(d).id FROM orders AS d WHERE META(d).id LIKE \"adp%\" AND (ANY v IN d.a SATISFIES v = 1 END) ORDER BY META(d).id",
+        "results": [
+            "adp2"
+        ]
+    },
+    {
+        "testcase": "MB-76690, part 9, Adaptive index, ANY over a field of the elements is still pushed down",
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "present": true
+                }
+            ],
+            "statement": "SELECT true AS present FROM $explan AS p WHERE ANY v WITHIN p SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'iadix1' AND (ANY s WITHIN v.spans SATISFIES s.low = '[\"x\", 1]' END) END"
+        },
+        "statements": "SELECT RAW META(d).id FROM orders AS d WHERE META(d).id LIKE \"adp%\" AND (ANY v IN d.a SATISFIES v.x = 1 END) ORDER BY META(d).id",
+        "results": [
+            "adp1"
+        ]
+    }
+]

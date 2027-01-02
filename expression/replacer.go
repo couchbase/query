@@ -27,6 +27,11 @@ func ReplaceExpr(origExpr, oldExpr, newExpr Expression) (Expression, bool, error
 	return replaceExpr, replacer.replaced, nil
 }
 
+// Subquery.Copy() doesn't copy, thus a replacement in the subquery would change the statement
+func (this *Replacer) VisitSubquery(expr Subquery) (interface{}, error) {
+	return expr, nil
+}
+
 type Replacer struct {
 	MapperBase
 
