@@ -55,9 +55,7 @@ func (this *sarg) VisitAny(pred *expression.Any) (interface{}, error) {
 	array, ok := all.Array().(*expression.Array)
 	if !ok {
 		bindings := pred.Bindings()
-		if len(bindings) != 1 ||
-			bindings[0].Descend() ||
-			!bindings[0].Expression().EquivalentTo(all.Array()) {
+		if !matchSimpleArrayKey(bindings, all) {
 			return sp, nil
 		}
 
@@ -69,7 +67,7 @@ func (this *sarg) VisitAny(pred *expression.Any) (interface{}, error) {
 			this.keyPos, this.aliases, arrayId, this.context)
 	}
 
-	if !pred.Bindings().SubsetOf(array.Bindings()) {
+	if !pred.Bindings().SubsetOf(array.Bindings()) || expression.CapturesOuterName(pred, array.Bindings()) {
 		return sp, nil
 	}
 
@@ -87,7 +85,9 @@ func (this *sarg) VisitAny(pred *expression.Any) (interface{}, error) {
 		this.doSelec, this.baseKeyspace, this.keyspaceNames, array.Bindings()[0].Variable(),
 		selec, true, this.advisorValidate, all.IsDerivedFromFlatten(), this.isMissing,
 		this.isVector, this.vectorType, this.isInclude, this.keyPos, this.aliases, arrayId, this.context)
-	if err == nil && sp != nil && sp.Exact() && !pred.Bindings().SameElements(array.Bindings()) {
+	if err == nil && sp != nil && sp.Exact() && (!pred.Bindings().SameElements(array.Bindings()) ||
+		expression.ShadowsName(pred, array.Bindings())) {
+
 		sp.SetExact(false)
 	}
 	return sp, err
@@ -141,6 +141,58 @@ func exactNestedArrayKey(expr expression.Expression, all *expression.All, aliase
 	return true
 }
 
+// Whether each term of the SATISFIES clause only uses the index key, or follows from the WHEN condition
+func impliedByArrayCond(pred, key, cond expression.Expression, alias string, context *PrepareContext) (bool, error) {
+	pred, err := context.ReplaceParameters(pred, false)
+	if err != nil {
+		return false, err
+	}
+	fc := cond.FilterExpressionCovers(make(map[expression.Expression]value.Value, 4))
+	keys := expression.Expressions{key}
+	if fk, ok := key.(*expression.FlattenKeys); ok {
+		keys = fk.Operands()
+	}
+	return termImpliedByCond(pred, cond, keys, fc), nil
+}
+
+func termImpliedByCond(term, cond expression.Expression, keys expression.Expressions,
+	fc map[expression.Expression]value.Value) bool {
+
+	switch term.(type) {
+	case *expression.And, *expression.Or:
+		for _, op := range term.Children() {
+			if !termImpliedByCond(op, cond, keys, fc) {
+				return false
+			}
+		}
+		return true
+	}
+	for c, _ := range fc {
+		if usesExpr(term, c, keys) {
+			return base.SubsetOf(cond, term) || trueForCondValues(term, fc)
+		}
+	}
+	return true
+}
+
+// whether expr has c, other than as a part of an index key
+func usesExpr(expr, c expression.Expression, keys expression.Expressions) bool {
+	for _, key := range keys {
+		if expr.EquivalentTo(key) {
+			return false
+		}
+	}
+	if expr.EquivalentTo(c) {
+		return true
+	}
+	for _, child := range expr.Children() {
+		if child != nil && usesExpr(child, c, keys) {
+			return true
+		}
+	}
+	return false
+}
+
 func anySargFor(pred, key, cond expression.Expression, index datastore.Index, isJoin, doSelec bool,
 	baseKeyspace *base.BaseKeyspace, keyspaceNames map[string]string, alias string,
 	selec float64, any, advisorValidate, flatten, isMissing, isVector bool, vectorType string, isInclude bool, keyPos int,
@@ -186,6 +238,14 @@ func anySargFor(pred, key, cond expression.Expression, index datastore.Index, is
 
 	exprs := expression.Expressions{key}
 	if cond != nil {
+		// the WHEN condition has the value of an expression, but doesn't check another condition on it
+		implied, err := impliedByArrayCond(pred, key, cond, alias, context)
+		if err != nil {
+			return nil, err
+		} else if !implied {
+			sp.SetExact(false)
+			return sp, nil
+		}
 		fc := make(map[expression.Expression]value.Value, 4)
 		fc = cond.FilterExpressionCovers(fc)
 		filterCovers := mapFilterCovers(fc, true)

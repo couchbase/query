@@ -44,7 +44,28 @@ func TestImplicitAnyFilterSafe(t *testing.T) {
 		{flat, `ANY i IN o.items SATISFIES i.sku = "A1" END OR ANY i IN o.items SATISFIES i.qty > 2 END`, true},
 		{flat, `(ANY i IN o.items SATISFIES i.sku = "A1" END OR o.x = 1) AND o.y = 2`, true},
 		{flat, `ANY v IN o.items SATISFIES v.sku = "A1" END`, true},
-		{flat, `ANY i IN o.other SATISFIES i.sku = "A1" END AND ANY i IN o.other SATISFIES i.qty > 2 END`, true},
+		{flat, `ANY g IN o.other SATISFIES g.sku = "A1" END AND ANY g IN o.other SATISFIES g.qty > 2 END`, true},
+
+		// MB-77091: the variable name of the index key is used for something else
+		{flat, `ANY i IN o.other SATISFIES i.sku = "A1" END AND ANY i IN o.other SATISFIES i.qty > 2 END`, false},
+		{flat, `ANY i IN o.items SATISFIES i.sku = "A1" END AND ANY i IN o.other SATISFIES i.sku = "B1" END`, false},
+		{flat, `ANY x IN o.items SATISFIES x.sku = "A1" END AND ANY i IN o.other SATISFIES i.sku = "B1" END`, false},
+		{flat, `ANY x IN o.items SATISFIES x.sku = "A1" END AND ANY g IN o.other SATISFIES g.sku = "B1" END`, true},
+		{flat, `ANY i IN o.items SATISFIES i.sku = "A1" END AND ANY i WITHIN o.items SATISFIES i.qty > 2 END`, false},
+		{flat, `ANY i IN o.items SATISFIES i.sku = "A1" AND i.qty IN ARRAY i.qty FOR i IN o.other END END`, false},
+		{flat, `ANY i IN o.items SATISFIES i.sku = "A1" AND i.qty < ARRAY_LENGTH(o.items) END`, false},
+		{flat, `ANY i IN o.items SATISFIES i.sku = "A1" END AND i.sku = 1`, false},
+		{flat, `ANY x IN o.items SATISFIES x.sku = i END`, false},
+		{flat, `ANY i IN o.items SATISFIES i.sku = x END`, true},
+		{flat, `ANY i IN o.items SATISFIES i.sku = "A1" END AND EVERY i IN o.other SATISFIES i.qty > 2 END`, false},
+		// the array itself is replaced by [true]
+		{flat, `ANY i IN o.items SATISFIES i.sku = "A1" END AND ARRAY_LENGTH(o.items) > 1`, false},
+		{flat, `ANY i IN o.items SATISFIES i.sku = "A1" END AND EVERY j IN o.items SATISFIES j.x > 1 END`, false},
+		{flat, `ANY i IN o.items SATISFIES i.sku = "A1" END AND o.items IS NOT MISSING`, true},
+		// not a flattened key, thus not replaced
+		{flat, `ANY i IN o.items SATISFIES i.sku = "A1" END AND i.x = 1`, true},
+		{flat, `ANY i IN o.items SATISFIES i.sku = "A1" END AND ANY i IN o.other SATISFIES i.color = "red" END`, true},
+		{flat, `ANY i IN o.items SATISFIES i.sku = "A1" END AND ARRAY_LENGTH(ARRAY i FOR i IN o.other END) > 1`, true},
 
 		// MB-75771
 		{flat, `ANY i IN o.items SATISFIES i.sku = "A1" END AND ANY i IN o.items SATISFIES i.qty > 2 END`, false},

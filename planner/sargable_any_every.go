@@ -29,8 +29,7 @@ func (this *sargable) VisitAnyEvery(pred *expression.AnyEvery) (interface{}, err
 	bindings := pred.Bindings()
 	array, ok := all.Array().(*expression.Array)
 	if !ok {
-		if len(bindings) != 1 || bindings[0].Descend() ||
-			!bindings[0].Expression().EquivalentTo(all.Array()) {
+		if !matchSimpleArrayKey(bindings, all) {
 			return false, nil
 		}
 		bindVar := expression.NewIdentifier(bindings[0].Variable())
@@ -38,7 +37,7 @@ func (this *sargable) VisitAnyEvery(pred *expression.AnyEvery) (interface{}, err
 		mapping = bindVar
 		satisfies = pred.Satisfies()
 	} else {
-		if !bindings.SubsetOf(array.Bindings()) {
+		if !bindings.SubsetOf(array.Bindings()) || expression.CapturesOuterName(pred, array.Bindings()) {
 			return false, nil
 		}
 		mapping = array.ValueMapping()

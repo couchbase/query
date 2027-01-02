@@ -639,8 +639,13 @@ func LogRequest(request_time, service_time, transactionElapsedTime time.Duration
 	}
 	errs := request.Errors()
 	re.Errors = make([]map[string]interface{}, 0, len(errs))
+	redactErrors := len(errs) > 0 && request.notParsed() && request.Sensitive()
 	for _, e := range errs {
-		re.Errors = append(re.Errors, e.Object())
+		obj := e.Object()
+		if redactErrors {
+			redactSyntaxError(obj)
+		}
+		re.Errors = append(re.Errors, obj)
 	}
 	if !request.TransactionStartTime().IsZero() {
 		re.TransactionElapsedTime = transactionElapsedTime

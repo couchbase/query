@@ -301,6 +301,7 @@
     },
     {
         "testcase": "Clear prepared cache",
+        "userArgs": { "testAdmin": "testAdminpass" },
         "statements":"DELETE FROM system:prepareds"
     }
 ]

@@ -602,12 +602,32 @@ func (this *BaseRequest) RedactedStatement() string {
 	if len(this.statement) == 0 || !this.Sensitive() {
 		return this.statement
 	}
+	if this.notParsed() {
+		return util.RedactUnparsedStatement(this.statement) // not kept: it may still be parsed
+	}
 	if len(this.redactedStatement) > 0 {
 		return this.redactedStatement
 	}
 
 	this.redactedStatement = redactUserStatement(this.reqType, this.statement)
 	return this.redactedStatement
+}
+
+// Whether the statement could not be parsed, or isn't parsed yet. The type is set later, and never for
+// a PREPARE; the audit type is set once it is parsed.
+func (this *BaseRequest) notParsed() bool {
+	return this.reqType == "" && this.auditType == "" && this.Prepared() == nil
+}
+
+// A syntax error quotes the text of the statement where it was found
+var _SYNTAX_ERROR_TEXT = regexp.MustCompile(`(?s), (near '|at: ).*`)
+
+func redactSyntaxError(obj map[string]interface{}) {
+	for k, v := range obj {
+		if text, ok := v.(string); ok && k != "caller" {
+			obj[k] = _SYNTAX_ERROR_TEXT.ReplaceAllString(text, ", near ****")
+		}
+	}
 }
 
 // For the text of a sensitive request. It isn't known where the password is if the statement could not be parsed, or if the
@@ -1670,6 +1690,9 @@ func (this *BaseRequest) EventStatement() string {
 	// MB-77038: no passwords in the audit log. The type does not tell for EXPLAIN, PREPARE or a statement
 	// that could not be parsed.
 	if this.Sensitive() {
+		if this.notParsed() {
+			return util.RedactUnparsedStatement(statement)
+		}
 		return redactUserStatement(this.reqType, statement)
 	}
 	return statement

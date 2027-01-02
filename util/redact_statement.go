@@ -156,6 +156,23 @@ func RedactSensitivePrepared(reqType string, statement string) string {
 	return RedactSensitiveStatement(statement, !isSecretType(reqType))
 }
 
+// For a statement that can't be parsed: a missing quote or a wrong keyword may leave the secret anywhere, so all the text after
+// the USER or CREDENTIALSTORE keyword is redacted.
+func RedactUnparsedStatement(statement string) string {
+	end := -1
+	for _, re := range []*regexp.Regexp{_USER_STATEMENT, _CREDENTIALSTORE_STATEMENT} {
+		if loc := re.FindStringIndex(statement); loc != nil && (end == -1 || loc[1] < end) {
+			end = loc[1]
+		}
+	}
+	if end == -1 {
+		return redactPasswords(statement, true)
+	} else if strings.TrimSpace(statement[end:]) == "" {
+		return statement
+	}
+	return statement[:end] + " " + _REDACTED_STRING
+}
+
 // All strings are redacted with all, and if the text is not that of the user statement (EXECUTE ... USING)
 func RedactSensitiveStatement(statement string, all bool) string {
 	return redactPasswords(statement, all || !_USER_STATEMENT.MatchString(statement) ||
