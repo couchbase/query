@@ -189,15 +189,18 @@ func (this *KeyspaceTerm) String() string {
 	var sb strings.Builder
 
 	if this.path != nil {
-		sb.WriteString(this.path.ProtectedString())
+		if name := this.path.Keyspace(); strings.ContainsAny(name, "`\\") {
+			sb.WriteString(expression.QuoteName(name)) // not valid in a keyspace: the name of a WITH expression
+		} else {
+			sb.WriteString(this.path.ProtectedString())
+		}
 	} else {
 		sb.WriteString(this.fromExpr.String())
 	}
 
 	if this.as != "" {
-		sb.WriteString(" as `")
-		sb.WriteString(this.as)
-		sb.WriteString("`")
+		sb.WriteString(" as ")
+		sb.WriteString(expression.QuoteName(this.as))
 	}
 
 	v := ""

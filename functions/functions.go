@@ -437,14 +437,31 @@ func preLoad(name FunctionName) *FunctionEntry {
 
 func checkDelete(name FunctionName, context Context) (*FunctionEntry, errors.Error) {
 	f := preLoad(name)
+	privs := auth.NewPrivileges()
 	if f != nil {
-		priv := GetPrivilege(name, f.FunctionBody)
-		privs := auth.NewPrivileges()
-		privs.Add(f.Key(), priv, auth.PRIV_PROPS_NONE)
-		err := Authorize(privs, context.Credentials())
-		if err != nil {
-			return nil, err
+		privs.Add(f.Key(), GetPrivilege(name, f.FunctionBody), auth.PRIV_PROPS_NONE)
+	} else {
+
+		// a function with a definition that can't be decoded exists, and it must be possible to drop it (MB-77079)
+		name = getFunctionName(name)
+		_, err := name.Load()
+		if err == nil || (err.Code() != errors.E_FUNCTION_ENCODING && err.Code() != errors.E_INTERNAL_FUNCTION) {
+			return nil, nil
 		}
+		f = &FunctionEntry{FunctionName: name}
+
+		// it isn't known if it is external
+		if name.IsGlobal() {
+			privs.Add(f.Key(), auth.PRIV_QUERY_MANAGE_FUNCTIONS, auth.PRIV_PROPS_NONE)
+			privs.Add(f.Key(), auth.PRIV_QUERY_MANAGE_FUNCTIONS_EXTERNAL, auth.PRIV_PROPS_NONE)
+		} else {
+			privs.Add(f.Key(), auth.PRIV_QUERY_MANAGE_SCOPE_FUNCTIONS, auth.PRIV_PROPS_NONE)
+			privs.Add(f.Key(), auth.PRIV_QUERY_MANAGE_SCOPE_FUNCTIONS_EXTERNAL, auth.PRIV_PROPS_NONE)
+		}
+	}
+	err := Authorize(privs, context.Credentials())
+	if err != nil {
+		return nil, err
 	}
 	return f, nil
 }
@@ -454,7 +471,11 @@ func PreLoad(name FunctionName) bool {
 	return (f != nil)
 }
 
+// For CREATE OR REPLACE. The privilege for the new function is enough to replace one that can't be decoded.
 func CheckDelete(name FunctionName, context Context) errors.Error {
+	if preLoad(name) == nil {
+		return nil
+	}
 	_, e := checkDelete(name, context)
 	return e
 }

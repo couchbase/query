@@ -63,8 +63,16 @@ func (this *Collect) processItem(item value.AnnotatedValue, context *Context) bo
 		this.values = values
 	}
 
-	this.values = append(this.values, item.Actual())
+	this.values = append(this.values, collectActual(item))
 	return true
+}
+
+// Actual() of an integer is a float64, which rounds integers above 2^53 (MB-77059)
+func collectActual(item value.Value) interface{} {
+	if item.Type() == value.NUMBER {
+		return item.ActualForIndex()
+	}
+	return item.Actual()
 }
 
 func (this *Collect) ValuesOnce() value.Value {

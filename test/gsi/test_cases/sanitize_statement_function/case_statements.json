@@ -81,7 +81,7 @@
                         "$_n1": "user",
                         "$_n2": 10
                     },
-                    "statement": "delete from `default`:`orders`.`_default`.`col1` as col1 where ((`col1`.`type`) = $_n1) limit $_n2"
+                    "statement": "delete from `default`:`orders`.`_default`.`col1` as `col1` where ((`col1`.`type`) = $_n1) limit $_n2"
                 }
             }
         ]
@@ -98,7 +98,7 @@
                             "2"
                         ]
                     },
-                    "statement": "delete from `default`:`orders` as orders use keys $_n1"
+                    "statement": "delete from `default`:`orders` as `orders` use keys $_n1"
                 }
             }
         ]
@@ -113,7 +113,7 @@
                         "$_n1": 10,
                         "$_n2": 2
                     },
-                    "statement": "delete from `default`:`orders` as orders use index(ix1) offset $_n2 limit $_n1"
+                    "statement": "delete from `default`:`orders` as `orders` use index(`ix1`) offset $_n2 limit $_n1"
                 }
             }
         ]
@@ -127,7 +127,7 @@
                     "parametersMap": {
                         "$_n1": "delete"
                     },
-                    "statement": "delete from `default`:`orders` as orders use index(ix1) returning {\"doc\": `orders`, \"doc-t\": $_n1}"
+                    "statement": "delete from `default`:`orders` as `orders` use index(`ix1`) returning {\"doc\": `orders`, \"doc-t\": $_n1}"
                 }
             }
         ]
@@ -596,7 +596,7 @@
                             "doc_key": 1
                         }
                     },
-                    "statement": "merge /*+ USE_HASH(`d2`) */ into `default`:`orders` as `d1` use index(ix1, ix2 using gsi, ix3) using `default`:`orders` as `d2` on ((`d1`.`a`) = (`d2`.`a`)) when matched then update set `d1`.`i` = $_n1, `x` = $_n2 for x in (`d1`.`j`) end when matched then delete where (((`d2`.`x`) = $_n3) and ((`d1`.`y`) = $_n4)) when not matched then insert(key uuid(), value $_n5) returning `d1`.*, (`d2`.`b`)"
+                    "statement": "merge /*+ USE_HASH(`d2`) */ into `default`:`orders` as `d1` use index(`ix1`, `ix2` using gsi, `ix3`) using `default`:`orders` as `d2` on ((`d1`.`a`) = (`d2`.`a`)) when matched then update set `d1`.`i` = $_n1, `x` = $_n2 for x in (`d1`.`j`) end when matched then delete where (((`d2`.`x`) = $_n3) and ((`d1`.`y`) = $_n4)) when not matched then insert(key uuid(), value $_n5) returning `d1`.*, (`d2`.`b`)"
                 }
             }
         ]
@@ -611,7 +611,7 @@
                         "$_n1": 2,
                         "$_n2": 10
                     },
-                    "statement": "merge into `default`:`orders` as `orders` using (select (`orders`.`fld1`), (`orders`.`fld2`) from `default`:`orders`) as b on key (`b`.`fld2`) when matched then update set `orders`.`i` = (`b`.`fld1`) when not matched then insert `b` where (((`b`.`orders`).`fld3`) = $_n1) limit $_n2"
+                    "statement": "merge into `default`:`orders` as `orders` using (select (`orders`.`fld1`), (`orders`.`fld2`) from `default`:`orders`) as `b` on key (`b`.`fld2`) when matched then update set `orders`.`i` = (`b`.`fld1`) when not matched then insert `b` where (((`b`.`orders`).`fld3`) = $_n1) limit $_n2"
                 }
             }
         ]
@@ -760,7 +760,7 @@
                     "parametersMap": {
                         "$_n1": 1
                     },
-                    "statement": "WITH RECURSIVE `x1` AS ( (select (`orders`.`t`) from `default`:`orders`) UNION select ((`x1`.`t`) + $_n1) as `t` from (`x1`) ) select `x1`"
+                    "statement": "WITH RECURSIVE `x1` AS ( (select (`orders`.`t`) from `default`:`orders`) UNION (select ((`x1`.`t`) + $_n1) as `t` from (`x1`)) ) select `x1`"
                 }
             }
         ]
@@ -1079,7 +1079,7 @@
                         "$_n3": 1,
                         "$_n4": 10
                     },
-                    "statement": "update `default`:`orders` as `orders` use index(ix1) set meta(`orders`).`xattrs`.`a` = $_n1, `x` = $_n2 for x in (`orders`.`t`) when (`x` = $_n3) end limit $_n4"
+                    "statement": "update `default`:`orders` as `orders` use index(`ix1`) set meta(`orders`).`xattrs`.`a` = $_n1, `x` = $_n2 for x in (`orders`.`t`) when (`x` = $_n3) end limit $_n4"
                 }
             }
         ]

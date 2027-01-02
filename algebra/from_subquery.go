@@ -79,7 +79,7 @@ func (this *SubqueryTerm) String() string {
 		s += "correlated "
 	}
 
-	s += "(" + this.subquery.String() + ") as " + this.as
+	s += "(" + this.subquery.String() + ") as " + expression.QuoteName(this.as)
 	if js := this.joinHint.String(); len(js) > 0 {
 		s += " use " + js + " "
 	}
