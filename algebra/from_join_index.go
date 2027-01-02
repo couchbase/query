@@ -86,7 +86,7 @@ func (this *IndexJoin) String() string {
 	}
 	buf.WriteString(this.right.String())
 	buf.WriteString(" for ")
-	buf.WriteString(this.keyFor)
+	buf.WriteString(expression.QuoteName(this.keyFor))
 	return buf.String()
 }
 

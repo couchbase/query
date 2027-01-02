@@ -104,7 +104,7 @@ func (this *Delete) String() string {
 	alias := this.keyspace.Alias()
 	if len(alias) > 0 {
 		buf.WriteString(" as ")
-		buf.WriteString(alias)
+		buf.WriteString(expression.QuoteName(alias))
 	}
 	if this.keys != nil {
 		if this.validateKeys {

@@ -128,6 +128,7 @@ func (this *WindowTerm) RewriteToNewWindowTerm(wterms WindowTerms) (err error) {
 	if err = wterm.ValidateWindowTerm(wterms, len(wterms)-1, 0); err != nil {
 		return err
 	}
+	name := wterm.WindowName()
 
 	for _, w := range slices.Backward(wterms) {
 		if wterm.WindowName() == w.AsWindowName() {
@@ -144,13 +145,15 @@ func (this *WindowTerm) RewriteToNewWindowTerm(wterms WindowTerms) (err error) {
 			}
 
 			if w.WindowName() == "" {
+				// the term no longer needs the WINDOW clause: it must not be translated again in another scope
+				rv.windowName = ""
 				return nil
 			}
 			wterm = w
 		}
 	}
 
-	return fmt.Errorf("Not able to translate window %s", rv.WindowName())
+	return fmt.Errorf("Not able to translate window %s", name)
 }
 
 func (this *WindowTerm) ValidateWindowTerm(wterms WindowTerms, start, end int) (err error) {
@@ -249,15 +252,20 @@ func (this *WindowTerm) wnameString(flag bool) string {
 	var sb strings.Builder
 	if flag {
 		sb.WriteRune(' ')
-		sb.WriteString(this.AsWindowName())
+		sb.WriteString(expression.QuoteName(this.AsWindowName()))
 		sb.WriteString(" AS")
 	} else {
 		sb.WriteString(" OVER")
+		if this.flag && this.WindowName() != "" {
+			sb.WriteRune(' ')
+			sb.WriteString(expression.QuoteName(this.WindowName()))
+			return sb.String()
+		}
 	}
 	sb.WriteString(" (")
-	if flag && this.WindowName() != "" {
+	if this.WindowName() != "" {
 		sb.WriteRune(' ')
-		sb.WriteString(this.WindowName())
+		sb.WriteString(expression.QuoteName(this.WindowName()))
 		sb.WriteRune(' ')
 	}
 

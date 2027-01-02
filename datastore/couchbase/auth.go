@@ -182,7 +182,12 @@ func namespaceKeyspaceTypeFromPrivPair(pair auth.PrivilegePair) (string, string,
 	var target string
 	var obj string
 
-	elems := algebra.ParsePath(pair.Target)
+	var elems []string
+	if pair.Priv == auth.PRIV_QUERY_USE_SEQUENCES || pair.Priv == auth.PRIV_QUERY_MANAGE_SEQUENCES {
+		elems = algebra.ParseSequenceName(pair.Target) // the name of a sequence can have a backtick
+	} else {
+		elems = algebra.ParsePath(pair.Target)
+	}
 	namespace := elems[0]
 	if namespace == "" {
 		namespace = "default"

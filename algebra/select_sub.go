@@ -424,9 +424,8 @@ func stringBindingsForSyntaxString(bindings expression.Bindings, s *strings.Buil
 			s.WriteString(", ")
 		}
 
-		s.WriteString("`")
-		s.WriteString(b.Variable())
-		s.WriteString("` = ")
+		s.WriteString(expression.QuoteName(b.Variable()))
+		s.WriteString(" = ")
 		s.WriteString(b.Expression().String())
 	}
 }

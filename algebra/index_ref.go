@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/couchbase/query/datastore"
+	"github.com/couchbase/query/expression"
 )
 
 type IndexRefs []*IndexRef
@@ -45,7 +46,7 @@ func (this IndexRefs) writeSyntaxString(s *strings.Builder) {
 			if i > 0 {
 				s.WriteString(", ")
 			}
-			s.WriteString(idx.name)
+			s.WriteString(expression.QuoteName(idx.name))
 		}
 		if idx.using == datastore.GSI || idx.using == datastore.FTS {
 			s.WriteString(" using ")

@@ -93,7 +93,7 @@ func (this *ExpressionTerm) String() string {
 		}
 
 		if this.as != "" {
-			s += " as `" + this.as + "`"
+			s += " as " + expression.QuoteName(this.as)
 		}
 		if jhs := this.joinHint.String(); len(jhs) > 0 {
 			s += " use " + jhs

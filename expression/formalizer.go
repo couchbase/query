@@ -961,6 +961,10 @@ func (this *Formalizer) AddCorrelatedIdentifiers(correlation map[string]uint32) 
 			if !ok1 {
 				if this.IsCheckCorrelation() {
 					v = value.NewValue(uint32(IDENT_IS_CORRELATED | identFlags))
+				} else if this.IsCheckSubquery() {
+					// as VisitIdentifier() does: the text doesn't have CORRELATED if this is an arm of a set
+					// operation, the subquery around it does (MB-77061)
+					continue
 				} else if this.FuncVariable(k) {
 					v = value.NewValue(uint32(IDENT_IS_FUNC_VAR | identFlags))
 				} else if this.WithAlias(k) {

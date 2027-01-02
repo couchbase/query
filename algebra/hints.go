@@ -1292,7 +1292,7 @@ func (this *HintHash) FormatHint(jsonStyle bool) string {
 		bytes, _ := json.Marshal(hint)
 		return string(bytes)
 	}
-	s := "`" + this.keyspace + "`"
+	s := expression.QuoteName(this.keyspace)
 	switch this.option {
 	case HASH_OPTION_BUILD:
 		s += "/BUILD"
@@ -1840,9 +1840,7 @@ func formatHint(hint_name string, hint_args []string) string {
 			if i > 0 {
 				s.WriteString(" ")
 			}
-			s.WriteByte('`')
-			s.WriteString(arg)
-			s.WriteByte('`')
+			s.WriteString(expression.QuoteName(arg))
 		}
 		s.WriteString(")")
 	}

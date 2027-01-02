@@ -2140,6 +2140,13 @@ func (this *Server) getPrepared(request Request, context *execution.Context) (*p
 			allow = isPrepare && !autoExecute
 		}
 
+		// the type is only set once there is a plan, and a statement that fails before that is audited too
+		if isPrepare && !autoExecute {
+			request.SetAuditType("PREPARE")
+		} else {
+			request.SetAuditType(stmt.Type())
+		}
+
 		if ok, msg := transactions.IsValidStatement(request.TxId(), stype, request.TxImplicit(), allow); !ok {
 			return nil, errors.NewTranStatementNotSupportedError(stype, msg)
 		}

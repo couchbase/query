@@ -90,7 +90,7 @@ func (this *IndexNest) String() string {
 	}
 
 	s += this.right.String()
-	s += " for " + this.keyFor
+	s += " for " + expression.QuoteName(this.keyFor)
 	return s
 }
 

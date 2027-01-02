@@ -13,27 +13,31 @@ import (
 )
 
 func (this *Rewrite) VisitSelect(stmt *algebra.Select) (r any, err error) {
+	if this.selects[stmt] {
+		return stmt, nil
+	}
+
 	windowTerms := this.windowTerms
 
 	defer func() {
 		this.windowTerms = windowTerms
 	}()
 
-	sel, ok := stmt.Subresult().(*algebra.Subselect)
-	if ok {
-		this.windowTerms = sel.Window()
-	} else {
-		this.windowTerms = nil
-	}
+	// the names of a WINDOW clause are only known in their own subselect and its ORDER BY
+	this.windowTerms = nil
 
-	if this.windowTerms != nil {
-		if err = this.windowTerms.ValidateWindowTerms(); err != nil {
+	if stmt.With() != nil {
+		if err = stmt.With().MapExpressions(this); err != nil {
 			return stmt, err
 		}
 	}
 
 	if r, err = stmt.Subresult().Accept(this); err != nil {
 		return r, err
+	}
+
+	if sel, ok := stmt.Subresult().(*algebra.Subselect); ok {
+		this.windowTerms = sel.Window()
 	}
 
 	if stmt.Order() != nil {
@@ -54,9 +58,14 @@ func (this *Rewrite) VisitSelect(stmt *algebra.Select) (r any, err error) {
 		}
 	}
 
-	if ok {
+	for _, sel := range stmt.Subresult().Subselects() {
 		sel.ResetWindow()
 	}
+
+	if this.selects == nil {
+		this.selects = make(map[*algebra.Select]bool)
+	}
+	this.selects[stmt] = true
 
 	return stmt, nil
 }

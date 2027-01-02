@@ -94,7 +94,8 @@ func (this *SequenceOperation) FullName() string {
 }
 
 func quoteIfNecessary(s string) string {
-	if strings.IndexByte(s, '.') >= 0 {
+	// MB-77045: as sequences.FullName()
+	if strings.IndexByte(s, '.') >= 0 || (len(s) > 2 && s[0] == '`' && s[len(s)-1] == '`') {
 		return "`" + s + "`"
 	}
 	return s

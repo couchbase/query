@@ -120,7 +120,7 @@ func (this *With) String() string {
 }
 
 func (this *With) WriteSyntaxString(s *strings.Builder) {
-	s.WriteString("`" + this.alias + "`" + " AS ( ")
+	s.WriteString(expression.QuoteName(this.alias) + " AS ( ")
 	s.WriteString(this.expr.String())
 	// MB-76689: the recursive part, CYCLE and OPTIONS too, e.g. for the body of an inline
 	// function, which is saved as a string. The recursive part is in parentheses, as it can
@@ -244,6 +244,8 @@ func (this *With) SplitRecursive() error {
 
 	firstSubq := NewSubquery(firstSelect)
 	secondSubq := NewSubquery(secondSelect)
+	firstSubq.withPart = true
+	secondSubq.withPart = true
 
 	this.SetExpression(firstSubq)
 	this.SetRecursiveExpression(secondSubq)

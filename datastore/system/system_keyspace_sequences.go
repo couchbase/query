@@ -131,7 +131,7 @@ func (b *sequenceKeyspace) Fetch(keys []string, keysMap map[string]value.Annotat
 	// keys do not always come from a scan, e.g. USE KEYS
 	canAccess := sequenceAccess(context, b.store)
 	for _, key := range keys {
-		if elements := algebra.ParsePath(key); len(elements) >= 3 && !canAccess(elements) {
+		if elements := sequences.ParseName(key); len(elements) >= 3 && !canAccess(elements) {
 			context.Warning(errors.NewSystemFilteredRowsWarning("system:" + b.Name()))
 			continue
 		}
@@ -422,7 +422,7 @@ func (pi *sequenceIndex) doScanEntries(span *datastore.Span, limit int64, conn *
 				return true
 			}
 			dedup[name] = true
-			elements := algebra.ParsePath(name)
+			elements := sequences.ParseName(name)
 			if pi.primary {
 				if !spanEvaluator.evaluate(name) {
 					return true

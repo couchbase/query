@@ -18,6 +18,27 @@ func (this *Rewrite) VisitSelectTerm(node *algebra.SelectTerm) (any, error) {
 }
 
 func (this *Rewrite) VisitSubselect(node *algebra.Subselect) (r any, err error) {
+	windowTerms := this.windowTerms
+	defer func() {
+		this.windowTerms = windowTerms
+	}()
+
+	// MapExpressions() of a subquery in FROM doesn't come back here for its subselects: visit those first, so that each
+	// uses its own WINDOW clause
+	this.windowTerms = nil
+	if node.From() != nil {
+		if _, err = node.From().Accept(this); err != nil {
+			return node, err
+		}
+	}
+
+	this.windowTerms = node.Window()
+	if this.windowTerms != nil {
+		if err = this.windowTerms.ValidateWindowTerms(); err != nil {
+			return node, err
+		}
+	}
+
 	return node, node.MapExpressions(this)
 }
 

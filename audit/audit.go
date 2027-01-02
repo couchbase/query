@@ -426,7 +426,7 @@ func (this *n1qlCancelRequestEvent) describe() string {
 	return stringifyCancelAR(*this)
 }
 
-// the ...INDEX... events are there for completeness as they are used internally and not currently audited
+// the ...INDEX... endpoints are also used internally: requests from other query nodes are not audited
 const (
 	API_DO_NOT_AUDIT                     = 0
 	API_STMT_SELECT                      = 28672

@@ -95,9 +95,8 @@ func (this *Update) String() string {
 	buf.WriteString(this.keyspace.Path().ProtectedString())
 	alias := this.keyspace.Alias()
 	if len(alias) > 0 {
-		buf.WriteString(" as `")
-		buf.WriteString(alias)
-		buf.WriteString("`")
+		buf.WriteString(" as ")
+		buf.WriteString(expression.QuoteName(alias))
 	}
 	if this.keys != nil {
 		if this.validateKeys {

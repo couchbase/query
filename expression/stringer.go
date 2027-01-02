@@ -28,6 +28,20 @@ func (this *Stringer) WriteString(s string) {
 	this.buf.WriteString(s)
 }
 
+/*
+A name as an escaped identifier. The text of expressions and statements is parsed again (inline functions, index keys, encoded
+plans), so a backslash and a backtick in the name have to be escaped (MB-77075).
+*/
+func QuoteName(name string) string {
+	if strings.IndexByte(name, '\\') >= 0 {
+		name = strings.ReplaceAll(name, "\\", "\\\\")
+	}
+	if strings.IndexByte(name, '`') >= 0 {
+		name = strings.ReplaceAll(name, "`", "``")
+	}
+	return "`" + name + "`"
+}
+
 func (this *Stringer) String() string {
 	s := this.buf.String()
 	this.buf.Reset()
@@ -368,9 +382,7 @@ func (this *Stringer) VisitConstant(expr *Constant) (any, error) {
 // Identifier
 func (this *Stringer) VisitIdentifier(expr *Identifier) (any, error) {
 	identifier := expr.identifier
-	this.WriteString("`")
-	this.WriteString(identifier)
-	this.WriteString("`")
+	this.WriteString(QuoteName(identifier))
 	if expr.CaseInsensitive() {
 		this.WriteString("i")
 	}
@@ -489,9 +501,7 @@ func (this *Stringer) VisitField(expr *Field) (any, error) {
 }
 
 func (this *Stringer) VisitFieldName(expr *FieldName) (any, error) {
-	this.WriteString("`")
-	this.WriteString(expr.name)
-	this.WriteString("`")
+	this.WriteString(QuoteName(expr.name))
 	if expr.CaseInsensitive() {
 		this.WriteString("i")
 	}
@@ -533,8 +543,12 @@ func (this *Stringer) VisitFunction(expr Function) (any, error) {
 	case *FlattenKeys:
 		return this.visitFlattenKeys(t)
 	case *SequenceOperation:
-		this.WriteString("(")
-		this.WriteString(t.Operator())
+		if t.next {
+			this.WriteString("(next value for ")
+		} else {
+			this.WriteString("(prev value for ")
+		}
+		this.writeSequenceName(t)
 		this.WriteString(")")
 		return nil, nil
 	case *CurrentUser:
@@ -567,7 +581,7 @@ func (this *Stringer) VisitFunction(expr Function) (any, error) {
 	}
 
 	if udf, ok := expr.(*UserDefinedFunction); ok {
-		this.WriteString(udf.ProtectedName())
+		this.WriteString(functionName(udf))
 	} else {
 		this.WriteString(expr.Name())
 	}
@@ -649,13 +663,10 @@ func (this *Stringer) visitBindings(bindings Bindings, in string, within string)
 			this.WriteString(", ")
 		}
 		if b.nameVariable != "" {
-			this.WriteString("`")
-			this.WriteString(b.nameVariable)
-			this.WriteString("` : ")
+			this.WriteString(QuoteName(b.nameVariable))
+			this.WriteString(" : ")
 		}
-		this.WriteString("`")
-		this.WriteString(b.variable)
-		this.WriteString("`")
+		this.WriteString(QuoteName(b.variable))
 		if b.descend {
 			this.WriteString(within)
 		} else {
@@ -677,6 +688,40 @@ func (this *Stringer) visitFlattenKeys(fk *FlattenKeys) (any, error) {
 	}
 	this.WriteString(")")
 	return nil, nil
+}
+
+// The name can have a backslash or a backtick, which ProtectedName() doesn't escape
+func functionName(udf *UserDefinedFunction) string {
+	path := udf.FunctionName().Path()
+	if strings.IndexAny(strings.Join(path, ""), "\\`") < 0 {
+		return udf.ProtectedName()
+	}
+	res := ""
+	if path[0] != "" {
+		res = QuoteName(path[0]) + ":"
+	}
+	for i, name := range path[1:] {
+		if i > 0 {
+			res += "."
+		}
+		res += QuoteName(name)
+	}
+	return res
+}
+
+// As FullName(), but with names that can be parsed again
+func (this *Stringer) writeSequenceName(so *SequenceOperation) {
+	names := append([]string{}, so.defaults[:util.MinInt(4-len(so.elems), len(so.defaults))]...)
+	names = append(names, so.elems...)
+	this.WriteString(names[0])
+	for i, name := range names[1:] {
+		if i == 0 {
+			this.WriteString(":")
+		} else {
+			this.WriteString(".")
+		}
+		this.WriteString(QuoteName(name))
+	}
 }
 
 type PathToString struct {

@@ -289,15 +289,19 @@ func (this *HttpEndpoint) registerAccountingHandlers() {
 func doStats(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Request, af *audit.ApiAuditFields) (
 	any, errors.Error) {
 
+	af.EventTypeId = audit.API_ADMIN_STATS
+
 	switch req.Method {
 	case "GET":
-		err, _ := endpoint.verifyCredentialsFromRequest(getPrivileges("system:stats", auth.PRIV_SYSTEM_READ), req, af)
+		err, isInternal := endpoint.verifyCredentialsFromRequest(getPrivileges("system:stats", auth.PRIV_SYSTEM_READ), req, af)
 		if err != nil {
 			return nil, err
 		}
+		if isInternal {
+			af.EventTypeId = audit.API_DO_NOT_AUDIT
+		}
 		acctStore := endpoint.server.AccountingStore()
 		reg := acctStore.MetricRegistry()
-		af.EventTypeId = audit.API_DO_NOT_AUDIT
 		stats := make(map[string]any)
 		for name, metric := range reg.Counters() {
 			addMetricData(name, stats, getMetricData(metric, true))
@@ -319,7 +323,6 @@ func doStats(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Request, a
 		}
 		return stats, nil
 	default:
-		af.EventTypeId = audit.API_ADMIN_STATS
 		return nil, errors.NewServiceErrorHttpMethod(req.Method)
 	}
 }
@@ -344,12 +347,14 @@ func doStat(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Request, af
 
 	switch req.Method {
 	case "GET":
-		err, _ := endpoint.verifyCredentialsFromRequest(getPrivileges("system:stats", auth.PRIV_SYSTEM_READ), req, af)
+		err, isInternal := endpoint.verifyCredentialsFromRequest(getPrivileges("system:stats", auth.PRIV_SYSTEM_READ), req, af)
 		if err != nil {
 			return nil, err
 		}
+		if isInternal {
+			af.EventTypeId = audit.API_DO_NOT_AUDIT
+		}
 
-		af.EventTypeId = audit.API_DO_NOT_AUDIT
 		if isLocal(name) {
 			return getLocalData(endpoint.server, name), nil
 		} else {
@@ -1444,7 +1449,7 @@ func doBucketBackup(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Req
 		}
 
 		seqs, err := sequences.BackupSequences("default", bucket, func(name string) bool {
-			path := algebra.ParsePath(name)
+			path := sequences.ParseName(name)
 			return filterEval(path, include, exclude, false)
 		})
 		if err != nil {
@@ -2297,13 +2302,15 @@ func doFunctionRestore(v []byte, l int, b string, include, exclude matcher, rema
 	}
 
 	if l == 2 || filterEval(path, include, exclude, false) {
+		source := algebra.NewPathFromElements(path).QueryContext()
 		remap.remap(b, path, false)
 
 		name, err1 := functionsBridge.NewFunctionName(path, path[0], "")
 		if err1 != nil {
 			return errors.NewServiceErrorBadValue(err1, "UDF restore")
 		}
-		body, err1 := functionsResolver.MakeBody(name.Name(), definition)
+		// a function moved to another scope uses the objects of its new scope, unless its text has their full path
+		body, err1 := functionsResolver.MakeBodyForScope(name.Name(), definition, path[0], source, name.QueryContext())
 		if err1 != nil {
 			return errors.NewServiceErrorBadValue(err1, "UDF restore")
 		}
@@ -2669,10 +2676,14 @@ func CaptureCompletedRequests(w io.Writer) error {
 func doPreparedIndex(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Request, af *audit.ApiAuditFields) (
 	any, errors.Error) {
 
-	af.EventTypeId = audit.API_DO_NOT_AUDIT
-	err, _ := endpoint.verifyCredentialsFromRequest(getPrivileges("system:prepareds", auth.PRIV_SYSTEM_READ), req, af)
+	af.EventTypeId = audit.API_ADMIN_INDEXES_PREPAREDS
+	err, isInternal := endpoint.verifyCredentialsFromRequest(getPrivileges("system:prepareds", auth.PRIV_SYSTEM_READ), req, af)
 	if err != nil {
 		return nil, err
+	}
+	if isInternal {
+		// sent by another query node for a query on the system keyspace
+		af.EventTypeId = audit.API_DO_NOT_AUDIT
 	}
 	userName, tenantName, err := endpoint.getImpersonateBucket(req)
 	if err != nil {
@@ -2702,8 +2713,12 @@ func doPreparedIndex(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Re
 func doRequestIndex(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Request, af *audit.ApiAuditFields) (
 	any, errors.Error) {
 
-	af.EventTypeId = audit.API_DO_NOT_AUDIT
-	userName, _, err := endpoint.activeRequestsUser(req, af)
+	af.EventTypeId = audit.API_ADMIN_INDEXES_ACTIVE_REQUESTS
+	userName, isInternal, err := endpoint.activeRequestsUser(req, af)
+	if isInternal {
+		// sent by another query node for a query on the system keyspace
+		af.EventTypeId = audit.API_DO_NOT_AUDIT
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -2724,10 +2739,14 @@ func doRequestIndex(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Req
 func doCompletedIndex(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Request, af *audit.ApiAuditFields) (
 	any, errors.Error) {
 
-	af.EventTypeId = audit.API_DO_NOT_AUDIT
-	err, _ := endpoint.verifyCredentialsFromRequest(getPrivileges("system:completed_requests", auth.PRIV_SYSTEM_READ), req, af)
+	af.EventTypeId = audit.API_ADMIN_INDEXES_COMPLETED_REQUESTS
+	err, isInternal := endpoint.verifyCredentialsFromRequest(getPrivileges("system:completed_requests", auth.PRIV_SYSTEM_READ), req, af)
 	if err != nil {
 		return nil, err
+	}
+	if isInternal {
+		// sent by another query node for a query on the system keyspace
+		af.EventTypeId = audit.API_DO_NOT_AUDIT
 	}
 	userName, err := endpoint.getImpersonate(req)
 	if err != nil {
@@ -2759,10 +2778,14 @@ func doCompletedIndex(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.R
 func doFunctionsIndex(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Request, af *audit.ApiAuditFields) (
 	any, errors.Error) {
 
-	af.EventTypeId = audit.API_DO_NOT_AUDIT
-	err, _ := endpoint.verifyCredentialsFromRequest(getPrivileges("system:functions_cache", auth.PRIV_SYSTEM_READ), req, af)
+	af.EventTypeId = audit.API_ADMIN_INDEXES_FUNCTIONS
+	err, isInternal := endpoint.verifyCredentialsFromRequest(getPrivileges("system:functions_cache", auth.PRIV_SYSTEM_READ), req, af)
 	if err != nil {
 		return nil, err
+	}
+	if isInternal {
+		// sent by another query node for a query on the system keyspace
+		af.EventTypeId = audit.API_DO_NOT_AUDIT
 	}
 	return functions.NameFunctions(), nil
 }
@@ -2770,10 +2793,14 @@ func doFunctionsIndex(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.R
 func doDictionaryIndex(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Request, af *audit.ApiAuditFields) (
 	any, errors.Error) {
 
-	af.EventTypeId = audit.API_DO_NOT_AUDIT
-	err, _ := endpoint.verifyCredentialsFromRequest(getPrivileges("system:dictionary_cache", auth.PRIV_SYSTEM_READ), req, af)
+	af.EventTypeId = audit.API_ADMIN_INDEXES_DICTIONARY
+	err, isInternal := endpoint.verifyCredentialsFromRequest(getPrivileges("system:dictionary_cache", auth.PRIV_SYSTEM_READ), req, af)
 	if err != nil {
 		return nil, err
+	}
+	if isInternal {
+		// sent by another query node for a query on the system keyspace
+		af.EventTypeId = audit.API_DO_NOT_AUDIT
 	}
 	return dictionary.NameDictCacheEntries(), nil
 }
@@ -2781,20 +2808,28 @@ func doDictionaryIndex(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.
 func doTasksIndex(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Request, af *audit.ApiAuditFields) (
 	any, errors.Error) {
 
-	af.EventTypeId = audit.API_DO_NOT_AUDIT
-	err, _ := endpoint.verifyCredentialsFromRequest(getPrivileges("system:tasks", auth.PRIV_SYSTEM_READ), req, af)
+	af.EventTypeId = audit.API_ADMIN_INDEXES_TASKS
+	err, isInternal := endpoint.verifyCredentialsFromRequest(getPrivileges("system:tasks", auth.PRIV_SYSTEM_READ), req, af)
 	if err != nil {
 		return nil, err
+	}
+	if isInternal {
+		// sent by another query node for a query on the system keyspace
+		af.EventTypeId = audit.API_DO_NOT_AUDIT
 	}
 	return scheduler.NameTasks(), nil
 }
 
 func doTransactionsIndex(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Request,
 	af *audit.ApiAuditFields) (any, errors.Error) {
-	af.EventTypeId = audit.API_DO_NOT_AUDIT
-	err, _ := endpoint.verifyCredentialsFromRequest(getPrivileges("system:transactions", auth.PRIV_SYSTEM_READ), req, af)
+	af.EventTypeId = audit.API_ADMIN_INDEXES_TRANSACTIONS
+	err, isInternal := endpoint.verifyCredentialsFromRequest(getPrivileges("system:transactions", auth.PRIV_SYSTEM_READ), req, af)
 	if err != nil {
 		return nil, err
+	}
+	if isInternal {
+		// sent by another query node for a query on the system keyspace
+		af.EventTypeId = audit.API_DO_NOT_AUDIT
 	}
 	return transactions.NameTransactions(), nil
 }
@@ -3225,9 +3260,13 @@ func doSequenceIndex(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Re
 	any, errors.Error) {
 
 	af.EventTypeId = audit.API_ADMIN_SEQUENCES
-	err, _ := endpoint.verifyCredentialsFromRequest(getPrivileges("system:sequences", auth.PRIV_SYSTEM_READ), req, af)
+	err, isInternal := endpoint.verifyCredentialsFromRequest(getPrivileges("system:sequences", auth.PRIV_SYSTEM_READ), req, af)
 	if err != nil {
 		return nil, err
+	}
+	if isInternal {
+		// sent by another query node for a query on the system keyspace
+		af.EventTypeId = audit.API_DO_NOT_AUDIT
 	}
 	return sequences.ListCachedSequences(), nil
 }
@@ -3240,9 +3279,13 @@ func doSequence(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Request
 	af.Name = name
 
 	if req.Method == "GET" {
-		err, _ := endpoint.verifyCredentialsFromRequest(getPrivileges("system:sequences", auth.PRIV_SYSTEM_READ), req, af)
+		err, isInternal := endpoint.verifyCredentialsFromRequest(getPrivileges("system:sequences", auth.PRIV_SYSTEM_READ), req, af)
 		if err != nil {
 			return nil, err
+		}
+		if isInternal {
+			// sent by another query node for a query on the system keyspace
+			af.EventTypeId = audit.API_DO_NOT_AUDIT
 		}
 		var res any
 		av, err := sequences.FetchSequence(name, true)
@@ -3322,7 +3365,7 @@ func doSequenceRestore(v []byte, b string, include, exclude matcher, remap remap
 	if name == "" {
 		return errors.NewServiceErrorBadValue(err, "sequence restore: name invalid")
 	}
-	path := algebra.ParsePath(name)
+	path := sequences.ParseName(name)
 	start, err := strconv.ParseInt(strings.Trim(string(bstart), "\""), 10, 64)
 	if err != nil {
 		return errors.NewServiceErrorBadValue(err, "sequence restore: start invalid")

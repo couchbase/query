@@ -312,7 +312,7 @@ func NewTimeSeriesData(alias string, tsPaths map[string]string, tsKeep bool, tsR
 	rv.tsKeep = tsKeep
 	rv.tsPathsExpr = make(map[string]Expression)
 	for f, p := range tsPaths {
-		p = "`" + alias + "`" + "." + p
+		p = QuoteName(alias) + "." + p
 		expr, err := parsePath(context, p)
 		if err != nil {
 			return nil, err
