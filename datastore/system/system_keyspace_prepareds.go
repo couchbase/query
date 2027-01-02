@@ -113,6 +113,12 @@ func (b *preparedsKeyspace) Fetch(keys []string, keysMap map[string]value.Annota
 		if len(nodeName) != 0 && nodeName != whoAmI {
 			distributed.RemoteAccess().GetRemoteDoc(nodeName, localKey, "prepareds", "POST",
 				func(doc map[string]interface{}) {
+					// a node of an older version does not redact, nor send the type
+					reqType, _ := doc["reqType"].(string)
+					delete(doc, "reqType")
+					if text, ok := doc["statement"].(string); ok {
+						prepareds.RedactSensitive(doc, reqType, text, false)
+					}
 					remoteValue := value.NewAnnotatedValue(doc)
 					remoteValue.SetField("node", node)
 
@@ -163,10 +169,15 @@ func (b *preparedsKeyspace) Fetch(keys []string, keysMap map[string]value.Annota
 				itemMap, txPlans := formatPrepared(entry, localKey, node, context)
 				item := value.NewAnnotatedValue(itemMap)
 				item.SetMetaField(value.META_KEYSPACE, b.fullName)
-				if _, ok := itemMap["txPrepareds"]; ok {
-					item.SetMetaField(value.META_TXPLANS, txPlans)
+				sensitive := entry.Prepared.Sensitive()
+				if sensitive {
+					prepareds.RedactSensitive(itemMap, entry.Prepared.Type(), entry.Prepared.Text(), false)
+				} else {
+					if _, ok := itemMap["txPrepareds"]; ok {
+						item.SetMetaField(value.META_TXPLANS, txPlans)
+					}
+					item.SetMetaField(value.META_PLAN, value.NewMarshalledValue(entry.Prepared.Operator))
 				}
-				item.SetMetaField(value.META_PLAN, value.NewMarshalledValue(entry.Prepared.Operator))
 				planVersion := entry.Prepared.PlanVersion()
 				if planVersion >= util.MIN_PLAN_VERSION {
 					item.SetMetaField(value.META_PLAN_VERSION, int32(planVersion))
@@ -176,7 +187,7 @@ func (b *preparedsKeyspace) Fetch(keys []string, keysMap map[string]value.Annota
 
 				// Subquery plans
 				sqPlans := entry.Prepared.GetSubqueryPlansEntry()
-				if len(sqPlans) > 0 {
+				if len(sqPlans) > 0 && !sensitive {
 					item.SetMetaField(value.META_SUBQUERY_PLANS, sqPlans)
 				}
 

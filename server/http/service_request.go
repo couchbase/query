@@ -15,6 +15,7 @@ import (
 	"io/ioutil"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -251,20 +252,27 @@ func newHttpRequest(rv *httpRequest, resp http.ResponseWriter, req *http.Request
 		data["statement"] = rv.EventStatement()
 		data["natural"] = rv.Natural()
 		data["query_context"] = rv.QueryContext()
-		data["named_args"] = httpArgs.getFormattedNamedArgs()
+		sensitive := rv.Sensitive()
+		namedArgs := httpArgs.getFormattedNamedArgs()
+		for k, v := range namedArgs {
+			if sensitive || server.SensitiveArg(v) {
+				namedArgs[k] = server.REDACTED_VALUE
+			}
+		}
+		data["named_args"] = namedArgs
 		data["client_context_id"] = rv.ClientContextId()
 		// only include fields not already processed in args
 		a := make(map[string]interface{})
 		if rv.jsonArgs.req != nil {
 			for i := 0; i < rv.jsonArgs.args.count; i++ {
 				if _, ok := data[rv.jsonArgs.args.parms[i].name]; !ok && rv.jsonArgs.args.parms[i].name != "creds" {
-					a[rv.jsonArgs.args.parms[i].name] = rv.jsonArgs.args.parms[i].val
+					a[rv.jsonArgs.args.parms[i].name] = logArg(rv.jsonArgs.args.parms[i].val, sensitive)
 				}
 			}
 		} else {
 			for param, val := range req.Form {
 				if _, ok := data[param]; !ok && param != "creds" {
-					a[param] = val
+					a[param] = logArg(val, sensitive)
 				}
 			}
 		}
@@ -280,6 +288,28 @@ func newHttpRequest(rv *httpRequest, resp http.ResponseWriter, req *http.Request
 	rv.jsonArgs = jsonArgs{}
 	rv.urlArgs = urlArgs{}
 	rv.Output().AddPhaseTime(execution.SETUP, time.Since(reqTime))
+}
+
+// a parameter may be the text of a statement with a secret
+func logArg(val any, sensitive bool) any {
+	switch val := val.(type) {
+	case string:
+		sensitive = sensitive || util.IsSensitiveStatement(val)
+	case []string:
+		sensitive = sensitive || slices.ContainsFunc(val, util.IsSensitiveStatement)
+	case []any:
+		rv := make([]any, len(val))
+		for i := range val {
+			rv[i] = logArg(val[i], sensitive)
+		}
+		return rv
+	case value.Value:
+		sensitive = sensitive || server.SensitiveArg(val)
+	}
+	if sensitive {
+		return server.REDACTED_VALUE
+	}
+	return val
 }
 
 // For audit.Auditable interface.
@@ -1153,7 +1183,8 @@ func getPrepared(a httpRequestArgs, queryContext string, parm string, val interf
 		return prepared_name, nil, err
 	}
 
-	log.Debugf("%v: %v", prepared_name, prepared.Text())
+	// built only if it is logged: the redaction scans the text
+	log.Debuga(func() string { return fmt.Sprintf("%v: %v", prepared_name, prepared.RedactedText()) })
 	return prepared_name, prepared, err
 }
 

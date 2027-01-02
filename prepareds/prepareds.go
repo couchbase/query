@@ -512,8 +512,8 @@ func AddAutoPreparePlan(stmt algebra.Statement, prepared *plan.Prepared) bool {
 	prepareds.add(prepared, false, true, func(ce *CacheEntry) bool {
 		added = ce.Prepared.Text() == prepared.Text()
 		if !added {
-			logging.Infof("Auto Prepare found mismatching name and statement %v <ud>%v</ud> <ud>%v</ud>", prepared.Name(), prepared.Text(),
-				ce.Prepared.Text())
+			logging.Infof("Auto Prepare found mismatching name and statement %v <ud>%v</ud> <ud>%v</ud>", prepared.Name(),
+				prepared.RedactedText(), ce.Prepared.RedactedText())
 		}
 		return added
 	})
@@ -535,6 +535,21 @@ func PreparedsForeach(nonBlocking func(string, *CacheEntry) bool,
 		return nonBlocking(id, r.(*CacheEntry))
 	}
 	prepareds.cache.ForEach(dummyF, blocking)
+}
+
+// For the system keyspace and the admin endpoint: the secrets of a sensitive statement (e.g. ALTER USER) are also in its plans
+func RedactSensitive(doc map[string]any, reqType string, text string, redact bool) {
+	if !util.IsSensitivePrepared(reqType, text) {
+		return
+	}
+	delete(doc, "sanitized_statement")
+	doc["statement"] = util.Redacted(util.RedactSensitivePrepared(reqType, text), redact)
+	for _, f := range []string{"encoded_plan", "subqueryPlans", "txPlans"} {
+		delete(doc, f)
+	}
+	if _, ok := doc["plan"]; ok {
+		doc["plan"] = map[string]any{}
+	}
 }
 
 func PreparedDo(name string, f func(*CacheEntry)) {

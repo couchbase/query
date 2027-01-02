@@ -3335,6 +3335,144 @@
         },
         "userAgent": ""
       }
+    },
+    {
+      "id": 28754,
+      "name": "CREATE GROUP statement",
+      "description": "An SQL++ create group statement was executed",
+      "sync": false,
+      "enabled": false,
+      "filtering_permitted": true,
+      "mandatory_fields": {
+        "timestamp": "",
+        "real_userid": {
+          "domain": "",
+          "user": ""
+        },
+        "remote": {
+          "ip": "",
+          "port": 1
+        },
+        "local": {
+          "ip": "",
+          "port": 1
+        },
+        "requestId": "",
+        "statement": "",
+        "isAdHoc": true,
+        "userAgent": "",
+        "node": "",
+        "status": "",
+        "metrics": {
+          "elapsedTime": "1.0s",
+          "executionTime": "0.75s",
+          "resultCount": 1,
+          "resultSize": 18,
+          "mutationCount": 0,
+          "sortCount": 1,
+          "errorCount": 0,
+          "warningCount": 1
+        }
+      },
+      "optional_fields": {
+        "clientContextId": "",
+        "queryContext": "",
+        "namedArgs": {},
+        "positionalArgs": [],
+        "errors": []
+      }
+    },
+    {
+      "id": 28755,
+      "name": "ALTER GROUP statement",
+      "description": "An SQL++ alter group statement was executed",
+      "sync": false,
+      "enabled": false,
+      "filtering_permitted": true,
+      "mandatory_fields": {
+        "timestamp": "",
+        "real_userid": {
+          "domain": "",
+          "user": ""
+        },
+        "remote": {
+          "ip": "",
+          "port": 1
+        },
+        "local": {
+          "ip": "",
+          "port": 1
+        },
+        "requestId": "",
+        "statement": "",
+        "isAdHoc": true,
+        "userAgent": "",
+        "node": "",
+        "status": "",
+        "metrics": {
+          "elapsedTime": "1.0s",
+          "executionTime": "0.75s",
+          "resultCount": 1,
+          "resultSize": 18,
+          "mutationCount": 0,
+          "sortCount": 1,
+          "errorCount": 0,
+          "warningCount": 1
+        }
+      },
+      "optional_fields": {
+        "clientContextId": "",
+        "queryContext": "",
+        "namedArgs": {},
+        "positionalArgs": [],
+        "errors": []
+      }
+    },
+    {
+      "id": 28756,
+      "name": "DROP GROUP statement",
+      "description": "An SQL++ drop group statement was executed",
+      "sync": false,
+      "enabled": false,
+      "filtering_permitted": true,
+      "mandatory_fields": {
+        "timestamp": "",
+        "real_userid": {
+          "domain": "",
+          "user": ""
+        },
+        "remote": {
+          "ip": "",
+          "port": 1
+        },
+        "local": {
+          "ip": "",
+          "port": 1
+        },
+        "requestId": "",
+        "statement": "",
+        "isAdHoc": true,
+        "userAgent": "",
+        "node": "",
+        "status": "",
+        "metrics": {
+          "elapsedTime": "1.0s",
+          "executionTime": "0.75s",
+          "resultCount": 1,
+          "resultSize": 18,
+          "mutationCount": 0,
+          "sortCount": 1,
+          "errorCount": 0,
+          "warningCount": 1
+        }
+      },
+      "optional_fields": {
+        "clientContextId": "",
+        "queryContext": "",
+        "namedArgs": {},
+        "positionalArgs": [],
+        "errors": []
+      }
     }
   ]
 }

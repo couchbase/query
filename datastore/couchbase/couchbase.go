@@ -700,6 +700,7 @@ func cbRoleTarget(bucketName, scopeName, collectionName string) string {
 // as one of the user's own roles; the groups a role comes from go to RoleGroups.
 func cbUser(u *cb.User) datastore.User {
 	ret := datastore.User{Name: u.Name, Id: u.Id, Domain: u.Domain, Groups: u.Groups,
+		Locked: u.Locked, TemporaryPassword: u.TemporaryPassword,
 		Roles: make([]datastore.Role, len(u.Roles))}
 	for i, r := range u.Roles {
 		role := datastore.Role{Name: r.Role, Target: cbRoleTarget(r.BucketName, r.ScopeName, r.CollectionName)}
@@ -757,6 +758,8 @@ func (s *store) PutUserInfo(u *datastore.User) errors.Error {
 	outputUser.Domain = u.Domain
 	outputUser.Password = u.Password
 	outputUser.Groups = u.Groups
+	outputUser.Locked = u.Locked
+	outputUser.TemporaryPassword = u.TemporaryPassword
 	err := s.client.PutUserInfo(&outputUser)
 	if err != nil {
 		return errors.NewSystemUnableToUpdateError(err, "user")
@@ -810,6 +813,7 @@ func (s *store) GetGroupInfo(g *datastore.Group) errors.Error {
 	}
 	g.Id = outputGroup.Id
 	g.Desc = outputGroup.Desc
+	g.LdapGroupRef = outputGroup.LdapGroupRef
 	if len(outputGroup.Roles) > 0 {
 		g.Roles = make([]datastore.Role, len(outputGroup.Roles))
 		for i := range outputGroup.Roles {
@@ -834,6 +838,7 @@ func (s *store) PutGroupInfo(g *datastore.Group) errors.Error {
 	var outputGroup cb.Group
 	outputGroup.Id = g.Id
 	outputGroup.Desc = g.Desc
+	outputGroup.LdapGroupRef = g.LdapGroupRef
 	if len(g.Roles) > 0 {
 		outputGroup.Roles = make([]cb.Role, len(g.Roles))
 		for i := range g.Roles {
@@ -884,6 +889,7 @@ func (s *store) GetGroupInfoAll() ([]datastore.Group, errors.Error) {
 	for i, g := range sourceGroups {
 		resultGroups[i].Id = g.Id
 		resultGroups[i].Desc = g.Desc
+		resultGroups[i].LdapGroupRef = g.LdapGroupRef
 		roles := make([]datastore.Role, len(g.Roles))
 		for j, r := range g.Roles {
 			roles[j].Name = r.Role

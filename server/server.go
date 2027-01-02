@@ -1655,7 +1655,7 @@ func (this *Server) serviceRequest(request Request) {
 			buf := make([]byte, 1<<16)
 			n := runtime.Stack(buf, false)
 			s := string(buf[0:n])
-			stmt := "<ud>" + request.Statement() + "</ud>"
+			stmt := "<ud>" + request.RedactedStatement() + "</ud>"
 			qc := "<ud>" + request.QueryContext() + "</ud>"
 			logging.Severef("panic: %v ", err, request.ExecutionContext())
 			logging.Severef("request text: %v", stmt, request.ExecutionContext())

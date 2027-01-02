@@ -798,6 +798,9 @@ type User struct {
 	Password string
 	Groups   []string
 
+	Locked            bool
+	TemporaryPassword bool // has to be changed at the next login
+
 	// RoleGroups lists, for a role the user holds through groups, the groups it comes from.
 	// The key is the role with Inherited false.
 	RoleGroups map[Role][]string
@@ -814,6 +817,8 @@ type Group struct {
 	Id    string
 	Desc  string
 	Roles []Role
+
+	LdapGroupRef string // the LDAP group mapped to it: kept when the group is changed
 }
 
 var NO_STRINGS = make([]string, 0)

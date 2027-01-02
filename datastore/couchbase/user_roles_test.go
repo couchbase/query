@@ -21,7 +21,7 @@ import (
 )
 
 // The user as ns_server returns it: its own roles merged with the roles of its groups.
-const _ROLES_TEST_USER = `{"id":"u1","domain":"local","name":"User One","groups":["g1","g2"],"roles":[` +
+const _ROLES_TEST_USER = `{"id":"u1","domain":"local","name":"User One","locked":true,"temporary_password":true,"groups":["g1","g2"],"roles":[` +
 	`{"role":"query_select","bucket_name":"b","scope_name":"*","collection_name":"*","origins":[{"type":"group","name":"g1"}]},` +
 	`{"role":"query_insert","bucket_name":"b","scope_name":"*","collection_name":"*","origins":[{"type":"group","name":"g1"},{"type":"user"}]},` +
 	`{"role":"data_reader","bucket_name":"b","scope_name":"s","collection_name":"c","origins":[{"type":"user"}]},` +
@@ -98,6 +98,10 @@ func checkRolesTestPut(t *testing.T, how string, put url.Values) {
 	}
 	if got, want := put.Get("groups"), "g1,g2"; got != want {
 		t.Errorf("%s: groups written %q, want %q", how, got, want)
+	}
+	// MB-77037
+	if put.Get("locked") != "true" || put.Get("temporaryPassword") != "true" {
+		t.Errorf("%s: locked written %q, temporaryPassword %q", how, put.Get("locked"), put.Get("temporaryPassword"))
 	}
 }
 

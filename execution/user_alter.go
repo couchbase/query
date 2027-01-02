@@ -81,6 +81,7 @@ func (this *AlterUser) RunOnce(context *Context, parent value.Value) {
 					return
 				}
 				u.Password = v.ToString()
+				u.TemporaryPassword = false // a new password is not temporary
 			} else {
 				u.Password = string([]byte{0})
 			}
@@ -89,9 +90,9 @@ func (this *AlterUser) RunOnce(context *Context, parent value.Value) {
 			}
 			if n, ok := this.plan.Node().Name(); ok {
 				u.Name = n
-			} else {
+			} else if u.Name == "" {
 				u.Name = string([]byte{0})
-			}
+			} // else send the current name: ns_server removes it otherwise
 
 			err := context.datastore.PutUserInfo(&u)
 			if err != nil {

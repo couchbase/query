@@ -21,6 +21,9 @@ type User struct {
 	Roles    []Role `json:"roles"`
 	Password string
 	Groups   []string `json:"groups"`
+
+	Locked            bool `json:"locked"`
+	TemporaryPassword bool `json:"temporary_password"`
 }
 
 type Role struct {
@@ -42,6 +45,8 @@ type Group struct {
 	Id    string `json:"id"`
 	Desc  string `json:"description"`
 	Roles []Role `json:"roles"`
+
+	LdapGroupRef string `json:"ldap_group_ref"`
 }
 
 // Sample:
@@ -145,6 +150,14 @@ func (c *Client) PutUserInfo(u *User) error {
 		}
 		params["groups"] = s
 	}
+	// Without these, ns_server unlocks the user and no longer asks for a new password at the next login (MB-77037). They
+	// are sent only when set: ns_server does not accept them for external users or before the cluster is fully upgraded.
+	if u.Locked {
+		params["locked"] = true
+	}
+	if u.TemporaryPassword {
+		params["temporaryPassword"] = true
+	}
 	var target string
 	switch u.Domain {
 	case "external":
@@ -204,9 +217,20 @@ func (c *Client) GetGroupInfo(g *Group) error {
 }
 
 func (c *Client) PutGroupInfo(g *Group) error {
+	target := fmt.Sprintf("/settings/rbac/groups/%s", g.Id)
+	var ret string // PUT returns an empty string. We ignore it.
+	err := c.parsePutURLResponseTerse(target, groupParams(g), &ret)
+	return err
+}
+
+func groupParams(g *Group) map[string]interface{} {
 	params := make(map[string]interface{})
 	if g.Desc != string([]byte{0}) {
 		params["description"] = g.Desc
+	}
+	// without it, ns_server removes the LDAP group mapping
+	if g.LdapGroupRef != "" {
+		params["ldap_group_ref"] = g.LdapGroupRef
 	}
 	var s string
 	first := true
@@ -228,10 +252,7 @@ func (c *Client) PutGroupInfo(g *Group) error {
 		first = false
 	}
 	params["roles"] = s
-	target := fmt.Sprintf("/settings/rbac/groups/%s", g.Id)
-	var ret string // PUT returns an empty string. We ignore it.
-	err := c.parsePutURLResponseTerse(target, params, &ret)
-	return err
+	return params
 }
 
 func (c *Client) DeleteGroup(g *Group) error {

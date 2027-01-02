@@ -83,7 +83,8 @@ func (this *AlterGroup) RunOnce(context *Context, parent value.Value) {
 			}
 			if d, ok := this.plan.Node().Desc(); ok {
 				g.Desc = d
-			} else {
+			} else if g.Desc == "" {
+				// none to keep: not sent
 				g.Desc = string([]byte{0})
 			}
 

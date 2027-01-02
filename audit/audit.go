@@ -500,6 +500,9 @@ const (
 	API_STMT_ALTER_BUCKET                = 28742
 	API_STMT_DROP_BUCKET                 = 28743
 	API_CANCEL_ACTIVE_REQUEST            = 28753
+	API_STMT_CREATE_GROUP                = 28754
+	API_STMT_ALTER_GROUP                 = 28755
+	API_STMT_DROP_GROUP                  = 28756
 )
 
 // Event types are described in /query/etc/audit_descriptor.json
@@ -542,6 +545,9 @@ var _EVENT_TYPE_MAP = map[string]uint32{
 	"CREATE_USER":               API_STMT_CREATE_USER,
 	"ALTER_USER":                API_STMT_ALTER_USER,
 	"DROP_USER":                 API_STMT_DROP_USER,
+	"CREATE_GROUP":              API_STMT_CREATE_GROUP,
+	"ALTER_GROUP":               API_STMT_ALTER_GROUP,
+	"DROP_GROUP":                API_STMT_DROP_GROUP,
 	"CREATE_BUCKET":             API_STMT_CREATE_BUCKET,
 	"ALTER_BUCKET":              API_STMT_ALTER_BUCKET,
 	"DROP_BUCKET":               API_STMT_DROP_BUCKET,
