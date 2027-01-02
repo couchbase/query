@@ -10,6 +10,10 @@ package expression
 
 import (
 	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/couchbase/query/value"
 )
 
 // Given exprs and arrayKey collect (top level) original and replaced binding varaible ANY expressions.
@@ -317,6 +321,8 @@ through AND/OR alone, and at most one operand of each AND holds such an ANY:
 
 For nested array keys, the same rule is applied to the ANY's SATISFIES clause
 against the inner array key.
+
+Nothing else in pred may have the flattened keys of arrayKey, see UsesArrayKeyVariable.
 */
 func ImplicitAnyFilterSafe(pred Expression, arrayKey *All) bool {
 	if pred == nil || arrayKey == nil {
@@ -377,21 +383,295 @@ func implicitAnySafe(expr Expression, arrayKey *All) (bool, bool) {
 	case *Any:
 		if isImplicitAny(expr, arrayKey) {
 			array, _ := arrayKey.Array().(*Array)
-			inner, ok := array.valueMapping.(*All)
-			if !ok {
-				return true, true
+			if CapturesName(expr, array.Bindings()) {
+				return false, true
+			}
+			// the subquery isn't renamed, and can use more of the element than the index has
+			if HasSubqueryCorrelatedWith(expr.Satisfies(), appendVariables(nil, expr.Bindings())...) {
+				return false, true
 			}
 			cnflict, _, nExpr := renameBindings(expr, arrayKey, true)
 			any, ok := nExpr.(*Any)
-			if cnflict || !ok {
+			if cnflict || !ok || redefinesBindings(any.Satisfies(), array.Bindings()) {
 				return false, true
+			}
+			inner, ok := array.valueMapping.(*All)
+			if !ok {
+				return true, true
 			}
 			safe, _ := implicitAnySafe(any.Satisfies(), inner)
 			return safe, true
 		}
 	}
-	if HasImplicitAny(expr, arrayKey) {
+	if HasImplicitAny(expr, arrayKey) || UsesArrayKeyVariable(expr, arrayKey) {
 		return false, true
 	}
 	return true, false
+}
+
+/*
+UsesArrayKeyVariable reports whether expr has an expression that an implicit cover
+would replace although it isn't part of an ANY over arrayKey. The flattened keys,
+such as i.name, and the WHEN conditions are replaced by the values of the index entry
+wherever they appear in the query, also if i is the variable of another array, a WITH
+or LET variable, or an alias in a subquery (MB-77091). The array is replaced by [true].
+Other uses of the name, such as i.color, are not replaced.
+*/
+func UsesArrayKeyVariable(expr Expression, arrayKey *All) bool {
+	if expr == nil || arrayKey == nil {
+		return false
+	}
+	var names []string
+	var terms, arrays Expressions
+	for all := arrayKey; all != nil; {
+		array, ok := all.Array().(*Array)
+		if !ok {
+			break
+		}
+		names = appendVariables(names, array.Bindings())
+		for _, b := range array.Bindings() {
+			arrays = append(arrays, b.Expression())
+		}
+		if array.When() != nil {
+			for e, _ := range array.When().FilterExpressionCovers(make(map[Expression]value.Value, 4)) {
+				terms = append(terms, e)
+			}
+		}
+		all = nil
+		switch mapping := array.valueMapping.(type) {
+		case *All:
+			all = mapping
+		case *FlattenKeys:
+			terms = append(terms, mapping.Operands()...)
+		default:
+			terms = append(terms, mapping)
+		}
+	}
+
+	replaced := arrays
+	for _, term := range terms {
+		// a term without a variable has the same value everywhere
+		if usesName(term, names) {
+			replaced = append(replaced, term)
+		}
+	}
+	return hasTerm(expr, replaced, names)
+}
+
+func hasTerm(expr Expression, terms Expressions, names []string) bool {
+	if slices.ContainsFunc(terms, expr.EquivalentTo) {
+		return true
+	}
+	switch e := expr.(type) {
+	case *IsNotMissing, *IsNotNull, *IsValued:
+		// [true] gives the right answer for the array of the index key
+		for _, term := range terms {
+			if e.Children()[0].EquivalentTo(term) && !usesName(term, names) {
+				return false
+			}
+		}
+	case Subquery:
+		// see Coverer.ForSubquery(): only what the subquery is correlated with is replaced
+		if !e.IsCorrelated() {
+			return false
+		}
+		if correlation := e.GetCorrelation(); len(correlation) > 0 {
+			correlated := make(Expressions, 0, len(terms))
+			for _, term := range terms {
+				if refersTo(term, correlation) {
+					correlated = append(correlated, term)
+				}
+			}
+			terms = correlated
+		}
+	}
+	for _, child := range expr.Children() {
+		if child != nil && hasTerm(child, terms, names) {
+			return true
+		}
+	}
+	return false
+}
+
+// Whether expr has a subquery that is correlated with one of the names
+func HasSubqueryCorrelatedWith(expr Expression, names ...string) bool {
+	if subq, ok := expr.(Subquery); ok {
+		return correlatedWith(subq, names)
+	}
+	for _, child := range expr.Children() {
+		if child != nil && HasSubqueryCorrelatedWith(child, names...) {
+			return true
+		}
+	}
+	return false
+}
+
+func correlatedWith(subq Subquery, names []string) bool {
+	if !subq.IsCorrelated() {
+		return false
+	}
+	correlation := subq.GetCorrelation()
+	if len(correlation) == 0 {
+		return true
+	}
+	for _, n := range names {
+		if _, ok := correlation[n]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func appendVariables(names []string, bindings Bindings) []string {
+	for _, b := range bindings {
+		names = append(names, b.variable)
+		if b.nameVariable != "" {
+			names = append(names, b.nameVariable)
+		}
+	}
+	return names
+}
+
+func isName(ident *Identifier, names []string) bool {
+	for _, n := range names {
+		if ident.identifier == n || (ident.caseInsensitive && strings.EqualFold(ident.identifier, n)) {
+			return true
+		}
+	}
+	return false
+}
+
+func usesName(expr Expression, names []string) bool {
+	switch expr := expr.(type) {
+	case *Identifier:
+		return isName(expr, names)
+	case Subquery:
+		return correlatedWith(expr, names)
+	}
+	for _, child := range expr.Children() {
+		if child != nil && usesName(child, names) {
+			return true
+		}
+	}
+	return false
+}
+
+// Whether the SATISFIES clause uses a name of bindings that isn't a variable of the predicate, such as
+// a WITH variable: it would get another meaning when the variables of the predicate are renamed
+func CapturesName(pred CollPredicate, bindings Bindings) bool {
+	names := capturableNames(pred.Bindings(), bindings)
+	return len(names) > 0 && usesName(pred.Satisfies(), names)
+}
+
+// Whether a nested expression in the SATISFIES clause has its own variable with a name of bindings
+func ShadowsName(pred CollPredicate, bindings Bindings) bool {
+	return shadowsName(pred.Satisfies(), appendVariables(nil, bindings))
+}
+
+func shadowsName(expr Expression, names []string) bool {
+	if coll, ok := expr.(interface{ Bindings() Bindings }); ok && len(otherNames(names, coll.Bindings())) < len(names) {
+		return true
+	}
+	for _, child := range expr.Children() {
+		if child != nil && shadowsName(child, names) {
+			return true
+		}
+	}
+	return false
+}
+
+// the names that aren't a variable of bindings
+func otherNames(names []string, bindings Bindings) []string {
+	var rv []string
+	own := appendVariables(nil, bindings)
+outer:
+	for _, n := range names {
+		for _, o := range own {
+			if n == o {
+				continue outer
+			}
+		}
+		rv = append(rv, n)
+	}
+	return rv
+}
+
+// the variables of bindings that aren't the same variable in own: ANY v:u has another v than FOR n:v
+func capturableNames(own, bindings Bindings) []string {
+	var rv []string
+	for i, b := range bindings {
+		if i >= len(own) || own[i].variable != b.variable {
+			rv = append(rv, b.variable)
+		}
+		if b.nameVariable != "" && (i >= len(own) || own[i].nameVariable != b.nameVariable) {
+			rv = append(rv, b.nameVariable)
+		}
+	}
+	return rv
+}
+
+// Like CapturesName, but a nested expression can have its own variable with such a name. The index can be
+// used then, but doesn't answer the predicate (see ShadowsName).
+func CapturesOuterName(pred CollPredicate, bindings Bindings) bool {
+	return usesOuterName(pred.Satisfies(), capturableNames(pred.Bindings(), bindings))
+}
+
+func usesOuterName(expr Expression, names []string) bool {
+	if len(names) == 0 {
+		return false
+	}
+	if coll, ok := expr.(interface{ Bindings() Bindings }); ok {
+		for _, b := range coll.Bindings() {
+			if usesOuterName(b.expr, names) {
+				return true
+			}
+		}
+		names = otherNames(names, coll.Bindings())
+		if len(names) == 0 {
+			return false
+		}
+	}
+	switch expr := expr.(type) {
+	case *Identifier:
+		return isName(expr, names)
+	case Subquery:
+		return correlatedWith(expr, names)
+	}
+	for _, child := range expr.Children() {
+		if child != nil && usesOuterName(child, names) {
+			return true
+		}
+	}
+	return false
+}
+
+// Whether expr (part of the SATISFIES clause of an ANY with these bindings) gives another meaning
+// to one of the variables, or uses the whole array, which an index entry doesn't have.
+func redefinesBindings(expr Expression, bindings Bindings) bool {
+	names := appendVariables(nil, bindings)
+	var redefines func(expr Expression) bool
+	redefines = func(expr Expression) bool {
+		if ident, ok := expr.(*Identifier); ok {
+			return ident.IsKeyspaceAlias() && isName(ident, names)
+		}
+		for _, b := range bindings {
+			if _, ok := b.expr.(*Identifier); !ok && expr.EquivalentTo(b.expr) {
+				return true
+			}
+		}
+		if coll, ok := expr.(interface{ Bindings() Bindings }); ok {
+			for _, n := range appendVariables(nil, coll.Bindings()) {
+				if slices.Contains(names, n) {
+					return true
+				}
+			}
+		}
+		for _, child := range expr.Children() {
+			if child != nil && redefines(child) {
+				return true
+			}
+		}
+		return false
+	}
+	return redefines(expr)
 }

@@ -25,8 +25,8 @@ func (this *subset) VisitEvery(expr *expression.Every) (any, error) {
 	}
 }
 
-// Whether both bindings go over the same elements. SubsetOf() is enough for ANY, which IN implies for WITHIN.
-// It isn't for EVERY: WITHIN has more elements, and the condition may not be TRUE for those.
+// Unlike Bindings.SameElements() for the match with an array index key, both must have the same kind of
+// bindings: a condition that holds for the elements of one doesn't have to for those of the other
 func sameElements(bindings, bindings2 expression.Bindings) bool {
 	return bindings.SubsetOf(bindings2) && bindings2.SubsetOf(bindings)
 }

@@ -77,7 +77,24 @@ func UpdatePersistPlanStabilitySetting(requestId string, val any) errors.Error {
 	// order they are made
 	settingsUpdateLock.Lock()
 	defer settingsUpdateLock.Unlock()
+	return updatePersistPlanStabilitySetting(requestId, val)
+}
 
+// RestorePlanStabilitySetting sets the setting of a backup, only if this cluster has the default setting: a setting made
+// on this cluster is kept, as changing it affects all of the cluster (e.g. turning plan stability off deletes the saved
+// plans). Returns whether the setting of the backup is used.
+func RestorePlanStabilitySetting(requestId string, val any) (bool, errors.Error) {
+	settingsUpdateLock.Lock()
+	defer settingsUpdateLock.Unlock()
+	if !IsDefaultPlanStabilitySetting() {
+		return false, nil
+	}
+	err := updatePersistPlanStabilitySetting(requestId, val)
+	return err == nil, err
+}
+
+// the caller holds settingsUpdateLock
+func updatePersistPlanStabilitySetting(requestId string, val any) errors.Error {
 	old := globalSettings.getAllSettings()
 	oldMode := GetPlanStabilityMode()
 	err := updatePlanStabilitySetting(requestId, val)

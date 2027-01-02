@@ -1,0 +1,1006 @@
+[
+    {
+        "testcase": "MB-77087 name:value over an object, simple array key",
+        "statements": "SELECT RAW s.name FROM shellTest AS s WHERE s.test_id = 'arrkey' AND ANY subject:mark IN s.marks SATISFIES mark > 80 END ORDER BY s.name",
+        "ordered": true,
+        "results": [
+            "Asha",
+            "Ravi"
+        ]
+    },
+    {
+        "testcase": "MB-77087 with the name",
+        "statements": "SELECT RAW s.name FROM shellTest AS s WHERE s.test_id = 'arrkey' AND ANY subject:mark IN s.marks SATISFIES subject = 'maths' AND mark > 80 END ORDER BY s.name",
+        "ordered": true,
+        "results": [
+            "Asha"
+        ]
+    },
+    {
+        "testcase": "MB-77087 ANY AND EVERY",
+        "statements": "SELECT RAW s.name FROM shellTest AS s WHERE s.test_id = 'arrkey' AND ANY AND EVERY subject:mark IN s.marks SATISFIES mark > 50 END ORDER BY s.name",
+        "ordered": true,
+        "results": [
+            "Asha",
+            "Meera"
+        ]
+    },
+    {
+        "testcase": "MB-77087 COUNT",
+        "statements": "SELECT RAW COUNT(*) FROM shellTest AS s WHERE s.test_id = 'arrkey' AND ANY subject:mark IN s.marks SATISFIES mark > 80 END",
+        "ordered": true,
+        "results": [
+            2
+        ]
+    },
+    {
+        "testcase": "MB-77090 UNNEST of an object",
+        "statements": "SELECT s.name, mark FROM shellTest AS s UNNEST s.marks2 AS mark WHERE mark > 80 ORDER BY s.name, mark",
+        "ordered": true,
+        "results": [
+            {
+                "name": "Dev",
+                "mark": 90
+            }
+        ]
+    },
+    {
+        "testcase": "MB-77090 not covered",
+        "statements": "SELECT s.name, mark, s.class FROM shellTest AS s UNNEST s.marks2 AS mark WHERE mark > 80 ORDER BY s.name, mark",
+        "ordered": true,
+        "results": [
+            {
+                "name": "Dev",
+                "mark": 90
+            }
+        ]
+    },
+    {
+        "testcase": "MB-77090 LIMIT",
+        "statements": "SELECT s.name, mark, s.class FROM shellTest AS s UNNEST s.marks2 AS mark WHERE mark > 80 LIMIT 1",
+        "ordered": true,
+        "results": [
+            {
+                "name": "Dev",
+                "mark": 90
+            }
+        ]
+    },
+    {
+        "testcase": "MB-77090 COUNT",
+        "statements": "SELECT RAW COUNT(*) FROM shellTest AS s UNNEST s.marks2 AS mark WHERE mark > 80",
+        "ordered": true,
+        "results": [
+            1
+        ]
+    },
+    {
+        "testcase": "MB-77088 WHEN and the whole array",
+        "statements": "SELECT b.customer, i.name, i.qty FROM shellTest AS b UNNEST b.items1 AS i WHERE i.qty > 10 ORDER BY b.customer, i.name",
+        "ordered": true,
+        "results": [
+            {
+                "customer": "Asha",
+                "name": "pen",
+                "qty": 20
+            },
+            {
+                "customer": "Meera",
+                "name": "lamp",
+                "qty": 12
+            },
+            {
+                "customer": "Meera",
+                "name": "pen",
+                "qty": 30
+            }
+        ]
+    },
+    {
+        "testcase": "MB-77088 other alias",
+        "statements": "SELECT b.customer, x.name, x.qty FROM shellTest AS b UNNEST b.items1 AS x WHERE x.qty > 10 ORDER BY b.customer, x.name",
+        "ordered": true,
+        "results": [
+            {
+                "customer": "Asha",
+                "name": "pen",
+                "qty": 20
+            },
+            {
+                "customer": "Meera",
+                "name": "lamp",
+                "qty": 12
+            },
+            {
+                "customer": "Meera",
+                "name": "pen",
+                "qty": 30
+            }
+        ]
+    },
+    {
+        "testcase": "MB-77088 SUM",
+        "statements": "SELECT RAW SUM(i.qty) FROM shellTest AS b UNNEST b.items1 AS i WHERE i.qty > 10",
+        "ordered": true,
+        "results": [
+            62
+        ]
+    },
+    {
+        "testcase": "MB-77088 WHEN on another field",
+        "statements": "SELECT b.customer, i.name, i.qty FROM shellTest AS b UNNEST b.items2 AS i WHERE i.name = 'pen' AND i.qty > 0 ORDER BY b.customer, i.qty",
+        "ordered": true,
+        "results": [
+            {
+                "customer": "Asha",
+                "name": "pen",
+                "qty": 20
+            },
+            {
+                "customer": "Meera",
+                "name": "pen",
+                "qty": 30
+            },
+            {
+                "customer": "Ravi",
+                "name": "pen",
+                "qty": 5
+            }
+        ]
+    },
+    {
+        "testcase": "MB-77089 IS NOT MISSING",
+        "statements": "SELECT b.customer, i.name FROM shellTest AS b UNNEST b.items3 AS i WHERE i.name = 'cup' AND i IS NOT MISSING ORDER BY b.customer",
+        "ordered": true,
+        "results": [
+            {
+                "customer": "Asha",
+                "name": "cup"
+            },
+            {
+                "customer": "Meera",
+                "name": "cup"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-77089 IS VALUED",
+        "statements": "SELECT b.customer, i.name FROM shellTest AS b UNNEST b.items3 AS i WHERE i.name = 'cup' AND i IS VALUED ORDER BY b.customer",
+        "ordered": true,
+        "results": [
+            {
+                "customer": "Asha",
+                "name": "cup"
+            },
+            {
+                "customer": "Meera",
+                "name": "cup"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-77089 in the projection",
+        "statements": "SELECT RAW i IS NOT MISSING FROM shellTest AS b UNNEST b.items3 AS i WHERE i.name = 'cup'",
+        "ordered": true,
+        "results": [
+            true,
+            true
+        ]
+    },
+    {
+        "testcase": "MB-77089 two levels",
+        "statements": "SELECT c.customer, i.name FROM shellTest AS c UNNEST c.boxes AS x UNNEST x.items AS i WHERE i.name = 'pen' AND x IS NOT MISSING",
+        "ordered": true,
+        "results": [
+            {
+                "customer": "Asha",
+                "name": "pen"
+            },
+            {
+                "customer": "Asha",
+                "name": "pen"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-77089 two levels, COUNT",
+        "statements": "SELECT RAW COUNT(*) FROM shellTest AS c UNNEST c.boxes AS x UNNEST x.items AS i WHERE i.name = 'pen' AND x IS NOT MISSING",
+        "ordered": true,
+        "results": [
+            2
+        ]
+    },
+    {
+        "testcase": "MB-77091 ARRAY with the variable name of the index",
+        "statements": "SELECT p.customer, ARRAY i.name FOR i IN p.gifts END AS gifts FROM shellTest AS p WHERE ANY x IN p.items4 SATISFIES x.name = 'pen' END ORDER BY p.customer",
+        "ordered": true,
+        "results": [
+            {
+                "customer": "Asha",
+                "gifts": [
+                    "bag"
+                ]
+            },
+            {
+                "customer": "Meera",
+                "gifts": []
+            },
+            {
+                "customer": "Ravi",
+                "gifts": [
+                    "cup"
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-77091 other name, still covered",
+        "statements": "SELECT p.customer, ARRAY g.name FOR g IN p.gifts END AS gifts FROM shellTest AS p WHERE ANY x IN p.items4 SATISFIES x.name = 'pen' END ORDER BY p.customer",
+        "ordered": true,
+        "results": [
+            {
+                "customer": "Asha",
+                "gifts": [
+                    "bag"
+                ]
+            },
+            {
+                "customer": "Meera",
+                "gifts": []
+            },
+            {
+                "customer": "Ravi",
+                "gifts": [
+                    "cup"
+                ]
+            }
+        ],
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "covered": true
+                }
+            ],
+            "statement": "SELECT true AS covered FROM $explan AS p WHERE ANY v WITHIN p.plan SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ixak6' AND v.covers IS NOT MISSING END"
+        },
+        "ignore": "index_id"
+    },
+    {
+        "testcase": "MB-77091 ANY on another array",
+        "statements": "SELECT RAW p.customer FROM shellTest AS p WHERE ANY i IN p.items4 SATISFIES i.name = 'pen' END AND ANY i IN p.gifts SATISFIES i.name = 'cup' END ORDER BY p.customer",
+        "ordered": true,
+        "results": [
+            "Ravi"
+        ]
+    },
+    {
+        "testcase": "MB-77091 NOT ANY on another array",
+        "statements": "SELECT RAW p.customer FROM shellTest AS p WHERE ANY i IN p.items4 SATISFIES i.name = 'pen' END AND NOT (ANY i IN p.gifts SATISFIES i.qty > 10 END) ORDER BY p.customer",
+        "ordered": true,
+        "results": [
+            "Asha",
+            "Meera"
+        ]
+    },
+    {
+        "testcase": "MB-77091 WITH variable",
+        "statements": "WITH i AS ({'name':'July'}) SELECT p.customer, i.name AS month FROM shellTest AS p WHERE ANY x IN p.items4 SATISFIES x.name = 'pen' END ORDER BY p.customer",
+        "ordered": true,
+        "results": [
+            {
+                "customer": "Asha",
+                "month": "July"
+            },
+            {
+                "customer": "Meera",
+                "month": "July"
+            },
+            {
+                "customer": "Ravi",
+                "month": "July"
+            }
+        ]
+    },
+    {
+        "testcase": "MB-77091 LET variable",
+        "statements": "SELECT RAW i.name FROM shellTest AS p LET i = p.gifts[0] WHERE ANY x IN p.items4 SATISFIES x.name = 'pen' END AND p.gifts[0] IS NOT MISSING ORDER BY p.customer",
+        "ordered": true,
+        "results": [
+            "bag",
+            "cup"
+        ]
+    },
+    {
+        "testcase": "MB-77091 subquery",
+        "statements": "SELECT p.customer, (SELECT RAW i.name FROM p.gifts AS i) AS gifts FROM shellTest AS p WHERE ANY x IN p.items4 SATISFIES x.name = 'pen' END ORDER BY p.customer",
+        "ordered": true,
+        "results": [
+            {
+                "customer": "Asha",
+                "gifts": [
+                    "bag"
+                ]
+            },
+            {
+                "customer": "Meera",
+                "gifts": []
+            },
+            {
+                "customer": "Ravi",
+                "gifts": [
+                    "cup"
+                ]
+            }
+        ]
+    },
+    {
+        "testcase": "MB-77091 WITHIN",
+        "statements": "SELECT RAW p.customer FROM shellTest AS p WHERE ANY i IN p.items4 SATISFIES i.name = 'pen' END AND ANY i WITHIN p.items4 SATISFIES i.qty > 10 END ORDER BY p.customer",
+        "ordered": true,
+        "results": [
+            "Asha",
+            "Meera"
+        ]
+    },
+    {
+        "testcase": "MB-77091 WITHIN, other name",
+        "statements": "SELECT RAW p.customer FROM shellTest AS p WHERE ANY i IN p.items4 SATISFIES i.name = 'pen' END AND ANY z WITHIN p.items4 SATISFIES z.qty > 10 END ORDER BY p.customer",
+        "ordered": true,
+        "results": [
+            "Asha",
+            "Meera"
+        ]
+    },
+    {
+        "testcase": "MB-77088 MB-77090 name:value key and the object that holds the array",
+        "statements": "SELECT RAW i.name FROM shellTest AS d UNNEST d.ob1.items AS i WHERE i.name = 'a'",
+        "ordered": true,
+        "results": [
+            "a"
+        ]
+    },
+    {
+        "testcase": "MB-77088 MB-77090 the same, COUNT",
+        "statements": "SELECT RAW COUNT(*) FROM shellTest AS d UNNEST d.ob1.items AS i WHERE i.name > 'a'",
+        "ordered": true,
+        "results": [
+            2
+        ]
+    },
+    {
+        "testcase": "MB-77088 MB-77090 WHEN, two UNNESTs, object as key",
+        "statements": "SELECT i.name, i.qty, t FROM shellTest AS d UNNEST d.ob2.items AS i UNNEST d.ob2.tags AS t WHERE i.name > 'a' AND i.qty > 0",
+        "ordered": true,
+        "results": [
+            {
+                "name": "b",
+                "qty": 5,
+                "t": 1
+            }
+        ]
+    },
+    {
+        "testcase": "MB-77088 MB-77090 DISTINCT key, object as key",
+        "statements": "SELECT RAW i FROM shellTest AS d UNNEST d.ob3.items AS i WHERE i > 5",
+        "ordered": true,
+        "results": [
+            6
+        ]
+    },
+    {
+        "testcase": "MB-77088 MB-77090 WITHIN key, object as key",
+        "statements": "SELECT RAW i.name FROM shellTest AS d UNNEST d.ob4.items AS i WHERE i.name = 'a'",
+        "ordered": true,
+        "results": [
+            "a"
+        ]
+    },
+    {
+        "testcase": "MB-77088 MB-77090 plain key, object as key, still covered",
+        "statements": "SELECT RAW i.name FROM shellTest AS d UNNEST d.ob5.items AS i WHERE i.name > 'a' ORDER BY i.name",
+        "ordered": true,
+        "results": [
+            "b",
+            "c"
+        ]
+    },
+    {
+        "testcase": "MB-77088 MB-77090 WHEN, plain key, object as key",
+        "statements": "SELECT i.name, i.qty FROM shellTest AS d UNNEST d.ob2.items AS i WHERE i.name > 'a' AND i.qty > 0",
+        "ordered": true,
+        "results": [
+            {
+                "name": "b",
+                "qty": 5
+            }
+        ]
+    },
+    {
+        "testcase": "MB-77091 same name, not a flattened key, still covered",
+        "statements": "SELECT p.customer, ARRAY i.color FOR i IN p.gifts END AS colors FROM shellTest AS p WHERE ANY i IN p.items4 SATISFIES i.name = 'pen' END ORDER BY p.customer",
+        "ordered": true,
+        "results": [
+            {
+                "customer": "Asha",
+                "colors": []
+            },
+            {
+                "customer": "Meera",
+                "colors": []
+            },
+            {
+                "customer": "Ravi",
+                "colors": []
+            }
+        ],
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "covered": true
+                }
+            ],
+            "statement": "SELECT (ANY v WITHIN p.plan SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ixak6' AND v.covers IS NOT MISSING END) AS covered FROM $explan AS p"
+        }
+    },
+    {
+        "testcase": "MB-77091 whole elements, still covered",
+        "statements": "SELECT RAW ARRAY i FOR i IN p.gifts END FROM shellTest AS p WHERE ANY i IN p.items4 SATISFIES i.name = 'pen' END ORDER BY p.customer",
+        "ordered": true,
+        "results": [
+            [
+                {
+                    "name": "bag",
+                    "qty": 3
+                }
+            ],
+            [],
+            [
+                {
+                    "name": "cup",
+                    "qty": 12
+                }
+            ]
+        ],
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "covered": true
+                }
+            ],
+            "statement": "SELECT (ANY v WITHIN p.plan SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ixak6' AND v.covers IS NOT MISSING END) AS covered FROM $explan AS p"
+        }
+    },
+    {
+        "testcase": "MB-77091 alias, still covered",
+        "statements": "SELECT p.customer AS i FROM shellTest AS p WHERE ANY x IN p.items4 SATISFIES x.name = 'pen' END ORDER BY i",
+        "ordered": true,
+        "results": [
+            {
+                "i": "Asha"
+            },
+            {
+                "i": "Meera"
+            },
+            {
+                "i": "Ravi"
+            }
+        ],
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "covered": true
+                }
+            ],
+            "statement": "SELECT (ANY v WITHIN p.plan SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ixak6' AND v.covers IS NOT MISSING END) AS covered FROM $explan AS p"
+        }
+    },
+    {
+        "testcase": "MB-77091 uncorrelated subquery, still covered",
+        "statements": "SELECT RAW p.customer FROM shellTest AS p WHERE ANY x IN p.items4 SATISFIES x.name = 'pen' END AND p.customer IN (SELECT RAW i.name FROM shellTest AS i USE KEYS ['arrkey_1','arrkey_2']) ORDER BY p.customer",
+        "ordered": true,
+        "results": [
+            "Asha",
+            "Ravi"
+        ],
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "covered": true
+                }
+            ],
+            "statement": "SELECT (ANY v WITHIN p.plan SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ixak6' AND v.covers IS NOT MISSING END) AS covered FROM $explan AS p"
+        }
+    },
+    {
+        "testcase": "MB-77091 WITH variable in SATISFIES",
+        "statements": "WITH i AS ('pen') SELECT RAW p.customer FROM shellTest AS p WHERE ANY x IN p.items4 SATISFIES x.name = i END ORDER BY p.customer",
+        "ordered": true,
+        "results": [
+            "Asha",
+            "Meera",
+            "Ravi"
+        ]
+    },
+    {
+        "testcase": "MB-77091 EVERY on another array",
+        "statements": "SELECT RAW p.customer FROM shellTest AS p WHERE ANY i IN p.items4 SATISFIES i.name = 'pen' END AND EVERY i IN p.gifts SATISFIES i.qty > 10 END ORDER BY p.customer",
+        "ordered": true,
+        "results": [
+            "Meera",
+            "Ravi"
+        ]
+    },
+    {
+        "testcase": "MB-76690 PAIRS name:value [index]",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE ANY n:v IN c.pobj SATISFIES v = 1 END ORDER BY META(c).id",
+        "ordered": true,
+        "results": [
+            "old1"
+        ]
+    },
+    {
+        "testcase": "MB-76690 PAIRS name:value [use keys]",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c USE KEYS ['old1','old2','old3'] WHERE ANY n:v IN c.pobj SATISFIES v = 1 END ORDER BY META(c).id",
+        "ordered": true,
+        "results": [
+            "old1"
+        ]
+    },
+    {
+        "testcase": "MB-76690 PAIRS WITHIN [index]",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE ANY v WITHIN c.pobj SATISFIES v = 1 END ORDER BY META(c).id",
+        "ordered": true,
+        "results": [
+            "old1"
+        ]
+    },
+    {
+        "testcase": "MB-76690 PAIRS WITHIN [use keys]",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c USE KEYS ['old1','old2','old3'] WHERE ANY v WITHIN c.pobj SATISFIES v = 1 END ORDER BY META(c).id",
+        "ordered": true,
+        "results": [
+            "old1"
+        ]
+    },
+    {
+        "testcase": "MB-76699 partial ANY AND EVERY from ANY [index]",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE c.pc = 1 AND ANY v IN c.pa SATISFIES v = 1 END ORDER BY META(c).id",
+        "ordered": true,
+        "results": [
+            "old2"
+        ]
+    },
+    {
+        "testcase": "MB-76699 partial ANY AND EVERY from ANY [use keys]",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c USE KEYS ['old1','old2','old3'] WHERE c.pc = 1 AND ANY v IN c.pa SATISFIES v = 1 END ORDER BY META(c).id",
+        "ordered": true,
+        "results": [
+            "old2"
+        ]
+    },
+    {
+        "testcase": "MB-76699 partial ANY AND EVERY from EVERY [index]",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE c.pc = 2 AND EVERY v IN c.pa SATISFIES v = 1 END ORDER BY META(c).id",
+        "ordered": true,
+        "results": [
+            "old3"
+        ]
+    },
+    {
+        "testcase": "MB-76699 partial ANY AND EVERY from EVERY [use keys]",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c USE KEYS ['old1','old2','old3'] WHERE c.pc = 2 AND EVERY v IN c.pa SATISFIES v = 1 END ORDER BY META(c).id",
+        "ordered": true,
+        "results": [
+            "old3"
+        ]
+    },
+    {
+        "testcase": "MB-77087 subquery in SATISFIES, other variable name [index]",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE ANY v IN c.sitems SATISFIES v.name = 'a' AND EXISTS (SELECT 1 FROM shellTest AS t USE KEYS 'old2' WHERE t.sx = v.qty) END ORDER BY META(c).id",
+        "ordered": true,
+        "results": [
+            "old1"
+        ]
+    },
+    {
+        "testcase": "MB-77087 subquery in SATISFIES, other variable name [use keys]",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c USE KEYS ['old1','old2','old3'] WHERE ANY v IN c.sitems SATISFIES v.name = 'a' AND EXISTS (SELECT 1 FROM shellTest AS t USE KEYS 'old2' WHERE t.sx = v.qty) END ORDER BY META(c).id",
+        "ordered": true,
+        "results": [
+            "old1"
+        ]
+    },
+    {
+        "testcase": "MB-77087 subquery in SATISFIES, variable name of the index [index]",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE ANY i IN c.sitems SATISFIES i.name = 'a' AND EXISTS (SELECT 1 FROM shellTest AS t USE KEYS 'old2' WHERE t.sx = i.qty) END ORDER BY META(c).id",
+        "ordered": true,
+        "results": [
+            "old1"
+        ]
+    },
+    {
+        "testcase": "MB-77087 subquery in SATISFIES, variable name of the index [use keys]",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c USE KEYS ['old1','old2','old3'] WHERE ANY i IN c.sitems SATISFIES i.name = 'a' AND EXISTS (SELECT 1 FROM shellTest AS t USE KEYS 'old2' WHERE t.sx = i.qty) END ORDER BY META(c).id",
+        "ordered": true,
+        "results": [
+            "old1"
+        ]
+    },
+    {
+        "testcase": "MB-76690 correlated subquery in SATISFIES, adaptive index",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE ANY v IN c.pobj2 SATISFIES v = 1 AND EXISTS (SELECT 1 FROM shellTest AS t USE KEYS 'old2' WHERE t.pc = v) END ORDER BY META(c).id",
+        "ordered": true,
+        "results": [
+            "old1"
+        ]
+    },
+    {
+        "testcase": "MB-77091 length of the array, parent object as key",
+        "statements": "SELECT RAW ARRAY_LENGTH(p.ft.items) FROM shellTest AS p WHERE ANY i IN p.ft.items SATISFIES i.name = 'pen' END",
+        "ordered": true,
+        "results": [
+            3
+        ]
+    },
+    {
+        "testcase": "MB-77091 condition on the array, parent object as key",
+        "statements": "SELECT RAW META(p).id FROM shellTest AS p WHERE ANY i IN p.ft.items SATISFIES i.name = 'pen' END AND ARRAY_LENGTH(p.ft.items) > 1",
+        "ordered": true,
+        "results": [
+            "arrkey_6"
+        ]
+    },
+    {
+        "testcase": "MB-77091 array IS NOT MISSING, still covered",
+        "statements": "SELECT RAW META(p).id FROM shellTest AS p WHERE ANY i IN p.ft.items SATISFIES i.name = 'pen' END AND p.ft.items IS NOT MISSING",
+        "ordered": true,
+        "results": [
+            "arrkey_6"
+        ],
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "covered": true
+                }
+            ],
+            "statement": "SELECT (ANY v WITHIN p.plan SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ixft1' AND v.covers IS NOT MISSING END) AS covered FROM $explan AS p"
+        }
+    },
+    {
+        "testcase": "MB-77091 flattened key with a field, in a subquery",
+        "statements": "SELECT RAW (SELECT RAW i.qty * p.fr FROM p.fg AS i) FROM shellTest AS p WHERE ANY i IN p.fi SATISFIES i.name = 'pen' END",
+        "ordered": true,
+        "results": [
+            [
+                21
+            ]
+        ]
+    },
+    {
+        "testcase": "MB-77091 nested key, inner array of another array",
+        "statements": "SELECT RAW ARRAY x.items FOR x IN p.fg END FROM shellTest AS p WHERE ANY x IN p.fb SATISFIES ANY i IN x.items SATISFIES i.name = 'pen' END END",
+        "ordered": true,
+        "results": [
+            [
+                [
+                    7,
+                    8
+                ]
+            ]
+        ]
+    },
+    {
+        "testcase": "MB-77091 nested key, condition on the inner array of another array",
+        "statements": "SELECT RAW META(p).id FROM shellTest AS p WHERE ANY x IN p.fb SATISFIES ANY i IN x.items SATISFIES i.name = 'pen' END END AND ANY x IN p.fg SATISFIES ARRAY_LENGTH(x.items) = 1 END",
+        "ordered": true,
+        "results": []
+    },
+    {
+        "testcase": "MB-77091 correlated subquery in SATISFIES",
+        "statements": "SELECT RAW META(p).id FROM shellTest AS p WHERE ANY v IN p.fj SATISFIES v.name = 'pen' AND EXISTS (SELECT 1 FROM shellTest AS t USE KEYS 'arrkey_6' WHERE t.fk = v.qty) END",
+        "ordered": true,
+        "results": [
+            "arrkey_6"
+        ]
+    },
+    {
+        "testcase": "MB-77091 correlated subquery in SATISFIES, COUNT",
+        "statements": "SELECT RAW COUNT(1) FROM shellTest AS p WHERE ANY i IN p.fj SATISFIES i.name = 'pen' AND i.qty = 5 AND EXISTS (SELECT 1 FROM shellTest AS t USE KEYS 'arrkey_6' WHERE t.fcol = i.color) END",
+        "ordered": true,
+        "results": [
+            0
+        ]
+    },
+    {
+        "testcase": "MB-76690 subquery correlated with the keyspace, adaptive index",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE ANY v IN c.pobj2 SATISFIES v = 1 AND EXISTS (SELECT 1 FROM shellTest AS t USE KEYS 'old2' WHERE t.pc = c.pobj.a) END",
+        "ordered": true,
+        "results": [
+            "old1"
+        ]
+    },
+    {
+        "testcase": "MB-77091 WITH variable with the name of a flattened key's variable",
+        "statements": "WITH i AS ({'qty':99}) SELECT RAW META(p).id FROM shellTest AS p WHERE ANY v IN p.fj SATISFIES v.name = 'pen' AND i.qty = 99 END",
+        "ordered": true,
+        "results": [
+            "arrkey_6"
+        ]
+    },
+    {
+        "testcase": "MB-76690 adaptive index with the array as another key",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE ANY v IN c.pobj3 SATISFIES v = 1 END",
+        "ordered": true,
+        "results": [
+            "old1"
+        ]
+    },
+    {
+        "testcase": "EVERY nested in ANY, array index",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE ANY i IN c.zi SATISFIES i.name = 'a' AND EVERY w IN i.tags SATISFIES w = 1 END END ORDER BY META(c).id",
+        "ordered": true,
+        "results": [
+            "old5"
+        ]
+    },
+    {
+        "testcase": "ANY AND EVERY nested in ANY, array index",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE ANY i IN c.zi SATISFIES i.name = 'a' AND ANY AND EVERY w IN i.tags SATISFIES w = 1 END END ORDER BY META(c).id",
+        "ordered": true,
+        "results": [
+            "old5"
+        ]
+    },
+    {
+        "testcase": "COUNT with EVERY nested in ANY, array index",
+        "statements": "SELECT RAW COUNT(1) FROM shellTest AS c WHERE ANY i IN c.zi SATISFIES i.name = 'a' AND EVERY w IN i.tags SATISFIES w = 1 END END",
+        "ordered": true,
+        "results": [
+            1
+        ]
+    },
+    {
+        "testcase": "LIMIT with EVERY nested in ANY, array index",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE ANY i IN c.zi SATISFIES i.name = 'a' AND EVERY w IN i.tags SATISFIES w = 1 END END LIMIT 1",
+        "ordered": true,
+        "results": [
+            "old5"
+        ]
+    },
+    {
+        "testcase": "nested variable with the name of the index key's variable, array index",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE ANY v IN c.zi SATISFIES v.name = 'a' AND FIRST i FOR i IN v.tags WHEN i > 1 END = 2 END",
+        "ordered": true,
+        "results": [
+            "old4"
+        ]
+    },
+    {
+        "testcase": "EVERY nested in ANY, FLATTEN_KEYS index",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE ANY i IN c.zf SATISFIES i.name = 'a' AND EVERY w IN i.tags SATISFIES w = 1 END END ORDER BY META(c).id",
+        "ordered": true,
+        "results": [
+            "old5"
+        ]
+    },
+    {
+        "testcase": "ANY AND EVERY nested in ANY, FLATTEN_KEYS index",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE ANY i IN c.zf SATISFIES i.name = 'a' AND ANY AND EVERY w IN i.tags SATISFIES w = 1 END END ORDER BY META(c).id",
+        "ordered": true,
+        "results": [
+            "old5"
+        ]
+    },
+    {
+        "testcase": "COUNT with EVERY nested in ANY, FLATTEN_KEYS index",
+        "statements": "SELECT RAW COUNT(1) FROM shellTest AS c WHERE ANY i IN c.zf SATISFIES i.name = 'a' AND EVERY w IN i.tags SATISFIES w = 1 END END",
+        "ordered": true,
+        "results": [
+            1
+        ]
+    },
+    {
+        "testcase": "LIMIT with EVERY nested in ANY, FLATTEN_KEYS index",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE ANY i IN c.zf SATISFIES i.name = 'a' AND EVERY w IN i.tags SATISFIES w = 1 END END LIMIT 1",
+        "ordered": true,
+        "results": [
+            "old5"
+        ]
+    },
+    {
+        "testcase": "nested variable with the name of the index key's variable, FLATTEN_KEYS index",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE ANY v IN c.zf SATISFIES v.name = 'a' AND FIRST i FOR i IN v.tags WHEN i > 1 END = 2 END",
+        "ordered": true,
+        "results": [
+            "old4"
+        ]
+    },
+    {
+        "testcase": "ANY AND EVERY nested in ANY, nested array index",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE ANY x IN c.zn SATISFIES ANY AND EVERY t IN x.tags SATISFIES t = 1 END END",
+        "ordered": true,
+        "results": [
+            "old5"
+        ]
+    },
+    {
+        "testcase": "MB-77087 name variable with the name of the index key's variable",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE ANY v:u IN c.zm SATISFIES v = 'b' END",
+        "ordered": true,
+        "results": [
+            "old4"
+        ]
+    },
+    {
+        "testcase": "LIMIT with a filter on the alias of a LEFT UNNEST",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c LEFT UNNEST c.zl AS u WHERE u = 9 LIMIT 1",
+        "ordered": true,
+        "results": [
+            "old5"
+        ]
+    },
+    {
+        "testcase": "LIMIT with a FLATTEN_KEYS key that has no range",
+        "statements": "SELECT RAW c.zl[0] FROM shellTest AS c WHERE c.zu = 1 AND ANY i IN c.zg SATISFIES i.name IS NOT NULL AND i.qty IS MISSING END LIMIT 1",
+        "ordered": true,
+        "results": [
+            9
+        ]
+    },
+    {
+        "testcase": "another condition on a field of the WHEN condition",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE ANY i IN c.zh SATISFIES i.name = 'a' AND i.qty = 1 AND i.qty > 5 END",
+        "ordered": true,
+        "results": []
+    },
+    {
+        "testcase": "condition of the WHEN condition",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE ANY i IN c.zh SATISFIES i.name = 'a' AND i.qty = 1 END",
+        "ordered": true,
+        "results": [
+            "old4"
+        ]
+    },
+    {
+        "testcase": "LIMIT with an expression on a FLATTEN_KEYS key",
+        "statements": "SELECT RAW c.zl[0] FROM shellTest AS c WHERE c.zu = 1 AND ANY i IN c.zg SATISFIES i.name = 'a' AND i.qty + 1 = 9 END LIMIT 1",
+        "ordered": true,
+        "results": [
+            9
+        ]
+    },
+    {
+        "testcase": "COUNT with UNNEST and OR on a FLATTEN_KEYS key",
+        "statements": "SELECT RAW COUNT(1) FROM shellTest AS c UNNEST c.zg AS i WHERE i.name >= 'a' AND (i.qty = 3 OR i.qty IS MISSING)",
+        "ordered": true,
+        "results": [
+            2
+        ]
+    },
+    {
+        "testcase": "OFFSET with LEFT UNNEST",
+        "statements": "SELECT RAW (SELECT RAW COUNT(1) FROM (SELECT 1 AS x FROM shellTest AS c LEFT UNNEST [1,2] AS u OFFSET 3) AS s)[0] = (SELECT RAW COUNT(1) * 2 - 3 FROM shellTest AS d)[0]",
+        "ordered": true,
+        "results": [
+            true
+        ]
+    },
+    {
+        "testcase": "nested EVERY with the name of the index key's variable",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE ANY v IN c.zw SATISFIES v.qty = 1 AND EVERY i IN v.tags SATISFIES v.qty = 1 END END",
+        "ordered": true,
+        "results": [
+            "old5"
+        ]
+    },
+    {
+        "testcase": "condition of the WHEN condition in each arm of OR",
+        "statements": "SELECT RAW META(c).id FROM shellTest AS c WHERE ANY i IN c.zh SATISFIES (i.name = 'a' AND i.qty = 1) OR (i.name = 'b' AND i.qty = 1) END",
+        "ordered": true,
+        "results": [
+            "old4"
+        ]
+    },
+    {
+        "testcase": "implicit cover, inner side of an outer join",
+        "statements": "SELECT RAW p.customer FROM [{'x':1}] AS o LEFT JOIN shellTest AS p ON p.customer = 'Asha' AND ANY i IN p.items4 SATISFIES i.name LIKE '%en' END",
+        "ordered": true,
+        "results": [
+            "Asha"
+        ]
+    },
+    {
+        "testcase": "implicit cover, outer join with exact spans, still covered",
+        "statements": "SELECT RAW p.customer FROM [{'x':1}] AS o LEFT JOIN shellTest AS p ON p.customer = 'Asha' AND ANY i IN p.items4 SATISFIES i.name = 'pen' END",
+        "ordered": true,
+        "results": [
+            "Asha"
+        ],
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "covered": true
+                }
+            ],
+            "statement": "SELECT (ANY v WITHIN p.plan SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ixak6' AND v.covers IS NOT MISSING END) AS covered FROM $explan AS p"
+        }
+    },
+    {
+        "testcase": "implicit cover, subquery in the ANY",
+        "statements": "SELECT RAW p.customer FROM shellTest AS p WHERE ANY i IN p.items4 SATISFIES i.name LIKE '%en' AND 1 IN (SELECT RAW 1) END ORDER BY p.customer",
+        "ordered": true,
+        "results": [
+            "Asha",
+            "Meera",
+            "Ravi"
+        ]
+    },
+    {
+        "testcase": "implicit cover, volatile function in the ANY",
+        "statements": "SELECT RAW p.customer FROM shellTest AS p WHERE ANY i IN p.items4 SATISFIES i.name LIKE '%en' AND RANDOM() < 2 END ORDER BY p.customer",
+        "ordered": true,
+        "results": [
+            "Asha",
+            "Meera",
+            "Ravi"
+        ]
+    },
+    {
+        "testcase": "implicit cover, in the filter of the index scan, still covered",
+        "statements": "SELECT RAW p.customer FROM shellTest AS p WHERE ANY i IN p.items4 SATISFIES i.name LIKE '%en' END ORDER BY p.customer",
+        "ordered": true,
+        "results": [
+            "Asha",
+            "Meera",
+            "Ravi"
+        ],
+        "ignore": "index_id",
+        "explain": {
+            "disabled": false,
+            "results": [
+                {
+                    "covered": true
+                }
+            ],
+            "statement": "SELECT (ANY v WITHIN p.plan SATISFIES v.`#operator` LIKE 'IndexScan%' AND v.`index` = 'ixak6' AND v.covers IS NOT MISSING END) AS covered FROM $explan AS p"
+        }
+    },
+    {
+        "testcase": "implicit cover, ANY in WHERE and ON",
+        "statements": "SELECT p.customer, o.x FROM shellTest AS p LEFT JOIN [{'x':1}] AS o ON o.x = 1 AND ANY i IN p.items4 SATISFIES i.qty = 1 END WHERE ANY i IN p.items4 SATISFIES i.name = 'pen' END ORDER BY p.customer",
+        "ordered": true,
+        "results": [
+            {
+                "customer": "Asha",
+                "x": 1
+            },
+            {
+                "customer": "Meera"
+            },
+            {
+                "customer": "Ravi"
+            }
+        ]
+    },
+    {
+        "testcase": "implicit cover, ANY with the other side of the join",
+        "statements": "SELECT RAW p.customer FROM [2] AS o JOIN shellTest AS p ON p.customer = 'Asha' AND ANY i IN p.items4 SATISFIES i.name LIKE '%en' AND i.qty > o END",
+        "ordered": true,
+        "results": [
+            "Asha"
+        ]
+    }
+]

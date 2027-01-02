@@ -1382,10 +1382,15 @@ func doGlobalBackup(endpoint *HttpEndpoint, w http.ResponseWriter, req *http.Req
 					return nil, errors.NewServiceErrorBadValue(err2, "restore Plan Stability Settings")
 				}
 				// requestId is only needed if we need to create QUERY_METADATA
-				err1 := settings.UpdatePersistPlanStabilitySetting("", psSetting)
+				restored, err1 := settings.RestorePlanStabilitySetting("", psSetting)
 				if err1 != nil {
 					logging.Errorf("Error updating Plan Stability Setting: %v", err1)
 					return nil, errors.NewServiceErrorBadValue(err1, "restore Plan Stability")
+				}
+				if !restored {
+					// with the error policy: that alone may be what is not the default
+					logging.Infof("Plan Stability: the setting in the backup is not restored as this cluster has its own setting"+
+						" (mode: %v, error policy: %v)", settings.GetPlanStabilityMode(), settings.GetPlanStabilityErrorPolicy())
 				}
 			}
 		}

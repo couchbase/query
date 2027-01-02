@@ -29,8 +29,7 @@ func (this *sargable) VisitAny(pred *expression.Any) (any, error) {
 	bindings := pred.Bindings()
 	array, ok := all.Array().(*expression.Array)
 	if !ok {
-		if len(bindings) != 1 || bindings[0].Descend() ||
-			!bindings[0].Expression().EquivalentTo(all.Array()) {
+		if !matchSimpleArrayKey(bindings, all) {
 			return false, nil
 		}
 		bindVar := expression.NewIdentifier(bindings[0].Variable())
@@ -38,7 +37,7 @@ func (this *sargable) VisitAny(pred *expression.Any) (any, error) {
 		mapping = bindVar
 		satisfies = pred.Satisfies()
 	} else {
-		if !bindings.SubsetOf(array.Bindings()) {
+		if !bindings.SubsetOf(array.Bindings()) || expression.CapturesOuterName(pred, array.Bindings()) {
 			return false, nil
 		}
 		mapping = array.ValueMapping()
@@ -76,4 +75,12 @@ func getSatisfies(pred, key expression.Expression, array *expression.Array, alia
 		return renamer.Map(satisfies.Copy())
 	}
 	return satisfies, nil
+}
+
+// Whether the bindings of an ANY or ANY AND EVERY can use a simple array index key such as
+// DISTINCT marks. The key has no entries for an object, but name:value bindings also range over
+// the fields of an object, and WITHIN over nested values (MB-77087).
+func matchSimpleArrayKey(bindings expression.Bindings, all *expression.All) bool {
+	return len(bindings) == 1 && !bindings[0].Descend() && bindings[0].NameVariable() == "" &&
+		bindings[0].Expression().EquivalentTo(all.Array())
 }

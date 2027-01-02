@@ -936,6 +936,7 @@ func (this *ExtractDDL) Evaluate(item value.Value, context Context) (value.Value
 							sb.WriteString(scope)
 							sb.WriteString("`.`")
 							sb.WriteString(name.ToString())
+							sb.WriteRune('`')
 							if maxTTL, ok := cv.Field("maxTTL"); ok {
 								sb.WriteString(" WITH {'maxTTL':")
 								sb.WriteString(maxTTL.ToString())
@@ -950,14 +951,14 @@ func (this *ExtractDDL) Evaluate(item value.Value, context Context) (value.Value
 		}
 
 		if flags&_INDEX_INFO != 0 {
-			stmt = "SELECT RAW CONCAT('CREATE INDEX `', s.name, '` ON ', k, ks, p, w, ';')" +
+			stmt = "SELECT RAW CONCAT('CREATE ', CASE WHEN s.`is_primary` THEN 'PRIMARY ' ELSE '' END, 'INDEX `', s.name, '` ON ', k, ks, p, w, ';')" +
 				" FROM system:indexes AS s" +
 				" LET bid = CONCAT('`',s.bucket_id, '`')," +
 				" sid = CONCAT('`', s.scope_id, '`')," +
 				" kid = CONCAT('`', s.keyspace_id, '`')," +
 				" k = NVL2(bid, CONCAT2('.', bid, sid, kid), kid)," +
 				" ks = CASE WHEN s.`is_primary` THEN '' ELSE '(' || CONCAT2(',',s.`index_key`) || ') ' END," +
-				" w = CASE WHEN s.`condition` IS VALUED THEN ' WHERE ' || REPLACE(s.`condition`, '\"','''') ELSE '' END," +
+				" w = CASE WHEN s.`condition` IS VALUED THEN ' WHERE ' || s.`condition` ELSE '' END," +
 				" p = CASE WHEN s.`partition` IS VALUED THEN ' PARTITION BY ' || s.`partition` ELSE '' END" +
 				" WHERE s.namespace_id = 'default'" +
 				" AND s.`using` = 'gsi'" +

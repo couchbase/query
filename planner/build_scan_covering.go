@@ -141,7 +141,8 @@ outer:
 			if anyFilters == nil {
 				anyFilters = this.implicitAnyFilters()
 			}
-			implicitAny = implicitAnyCoverSafe(exprs, anyFilters, entry.arrayKey)
+			implicitAny = implicitAnyCoverSafe(exprs, anyFilters, entry.arrayKey) &&
+				this.implicitAnyInScan(entry, baseKeyspace, anyFilters, pred, origPred)
 		}
 
 		// Skip non-covering index
@@ -1230,7 +1231,8 @@ func (this *builder) implicitAnyFilters() expression.Expressions {
 /*
 Covering scan: an ANY over the array key in a filter (see implicitAnyFilters)
 must be element-safe. Anywhere else (projection, ORDER BY, LET, GROUP BY, ...)
-the ANY's value depends on the whole array, so it cannot be covered.
+the ANY's value depends on the whole array, so it cannot be covered. Nothing else
+in the query may have the flattened keys, such as i.name of another i (MB-77091).
 */
 func implicitAnyCoverSafe(exprs, filters expression.Expressions, arrayKey *expression.All) bool {
 	if arrayKey == nil {
@@ -1246,11 +1248,66 @@ func implicitAnyCoverSafe(exprs, filters expression.Expressions, arrayKey *expre
 			if !expression.ImplicitAnyFilterSafe(expr, arrayKey) {
 				return false
 			}
-		} else if expression.HasImplicitAny(expr, arrayKey) {
+		} else if expression.HasImplicitAny(expr, arrayKey) || expression.UsesArrayKeyVariable(expr, arrayKey) {
 			return false
 		}
 	}
 	return true
+}
+
+/*
+The DISTINCT scan keeps one element of a document, the first one that passes the spans and
+the filter of the index scan. An implicit cover gives the right answer only if this element
+satisfies the ANY: either the spans are exact, or the ANY is in the filter of the index scan.
+It isn't in that filter on the inner side of an outer join, with a subquery or a volatile
+function, and if it uses another keyspace (see getFilter). Two different ANYs, e.g. of a
+WHERE and an ON clause, can need two elements.
+*/
+func (this *builder) implicitAnyInScan(entry *indexEntry, baseKeyspace *base.BaseKeyspace,
+	clauses expression.Expressions, pred, origPred expression.Expression) bool {
+
+	var any expression.Expression
+	for _, clause := range clauses {
+		terms := expression.Expressions{clause}
+		if and, ok := clause.(*expression.And); ok {
+			if fand, _ := expression.FlattenAndNoDedup(and); fand != nil {
+				terms = fand.Operands()
+			}
+		}
+		for _, term := range terms {
+			if !expression.HasImplicitAny(term, entry.arrayKey) {
+				continue
+			}
+			if any != nil && !any.EquivalentTo(term) {
+				return false
+			}
+			any = term
+		}
+	}
+	if any == nil {
+		return true
+	}
+
+	inFilter := baseKeyspace.Outerlevel() == 0
+	for _, filters := range []base.Filters{baseKeyspace.Filters(), baseKeyspace.JoinFilters()} {
+		for _, fl := range filters {
+			if !expression.HasImplicitAny(fl.FltrExpr(), entry.arrayKey) &&
+				(fl.OrigExpr() == nil || !expression.HasImplicitAny(fl.OrigExpr(), entry.arrayKey)) {
+				continue
+			}
+			if fl.IsJoin() {
+				// the spans of an OR can be for the part of this keyspace only
+				if _, ok := fl.FltrExpr().(*expression.Or); ok {
+					return false
+				}
+				inFilter = false
+			} else if fl.IsUnnest() || fl.HasSubq() || fl.HasNonNowVolatileExpr() {
+				inFilter = false
+			}
+		}
+	}
+
+	return inFilter || this.checkExactSpans(entry, pred, origPred, baseKeyspace.Name(), nil, nil, true)
 }
 
 func bindingExpressionInIndexKeys(entry *indexEntry) bool {

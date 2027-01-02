@@ -394,6 +394,25 @@ func ExecShellCmd(line string, liner *liner.State) (errors.ErrorCode, string) {
 	return 0, ""
 }
 
+// Returns a statement without the comments before it
+func skipComments(stmt string) string {
+	for {
+		end := -1
+		if strings.HasPrefix(stmt, "--") {
+			end = strings.IndexByte(stmt, '\n')
+		} else if strings.HasPrefix(stmt, "/*") {
+			end = strings.Index(stmt[2:], "*/")
+			if end != -1 {
+				end += 3
+			}
+		}
+		if end == -1 {
+			return stmt
+		}
+		stmt = strings.TrimSpace(stmt[end+1:])
+	}
+}
+
 // Helper function to read file based input. Run all the commands as
 // seen in the file given by FILE_INPUT and then return the prompt.
 // Note: if adviseFlag is set but inputFlag is unset - stdin is the file to read from instead of FILE_INPUT
@@ -449,13 +468,27 @@ func readAndExec(liner *liner.State) (errors.ErrorCode, string) {
 		content := false
 		lineStart := 0
 		lineContent := false
+		escaped := false
+		escapes := true
+		firstQuote := true
+		prEndsComment := false
 		for done := false; !done; {
 			r, _, err := input.ReadRune()
 			if err != nil && err != io.EOF {
 				return errors.E_SHELL_READ_FILE, err.Error()
-			} else if err == io.EOF {
+			}
+			// pr is not in content and lineContent yet: it can be all there is, e.g. \;
+			prText := pr != rune(0) && !unicode.IsSpace(pr) && !prEndsComment
+			prEndsComment = false
+			if err == io.EOF {
 				eof = true
 				done = true
+				if prText && comment == rune(0) && !adviseFlag {
+					content = true
+				}
+				if pr != rune(0) {
+					sb.WriteRune(pr) // the last character of a file without a newline or semicolon at the end
+				}
 				continue
 			}
 			switch {
@@ -463,16 +496,26 @@ func readAndExec(liner *liner.State) (errors.ErrorCode, string) {
 				if r == '\n' {
 					comment = rune(0)
 				}
-				r = rune(0)
+				// keep the newline after text, it can be all that is between two words
+				if r != '\n' || sb.Len() == 0 || sb.Bytes()[sb.Len()-1] == '\n' {
+					r = rune(0)
+				}
 			case comment == '*':
 				if lastStar && r == '/' {
 					comment = rune(0)
+					prEndsComment = true
+					if !adviseFlag {
+						lineContent = true
+					}
 				}
 				// as pr will be rune(0) when the adviseFlag is set, we must independently track seeing a '*' character
 				// specifically for this comment style since it needs the two characters for the terminator
 				lastStar = (r == '*')
 				if adviseFlag {
 					r = rune(0)
+					if comment == rune(0) {
+						r = ' ' // the comment can be all that is between two words
+					}
 				}
 			case comment == '-':
 				if r == '\n' {
@@ -484,12 +527,25 @@ func readAndExec(liner *liner.State) (errors.ErrorCode, string) {
 				if adviseFlag && r != '\n' {
 					r = rune(0)
 				}
-			case r == quote:
-				quote = rune(0)
-			case quote != rune(0):
+			case quote != rune(0): // text in quotes, ends with the same quote unless that is escaped (MB-77025)
+				if escaped {
+					escaped = false
+				} else if r == '\\' && escapes {
+					escaped = true
+				} else if r == quote {
+					quote = rune(0)
+				}
 			case r == '`' || r == '\'' || r == '"':
 				quote = r
-			case pr == '/' && r == '*':
+				content = true
+				lineContent = true // MB-77017
+				if firstQuote {
+					// a backslash is no escape in the quotes of a shell command, e.g. \REDIRECT "C:\out\";
+					firstQuote = false
+					cmd := skipComments(strings.TrimSpace(sb.String() + string(pr)))
+					escapes = !strings.HasPrefix(cmd, "\\")
+				}
+			case prText && pr == '/' && r == '*':
 				comment = r
 				lastStar = false
 				if adviseFlag {
@@ -503,11 +559,18 @@ func readAndExec(liner *liner.State) (errors.ErrorCode, string) {
 					r = rune(0)
 				}
 			case r == '#':
+				if prText {
+					content = true
+					lineContent = true
+				}
 				comment = r
 				r = rune(0)
 			case r == ';':
-				if !lineContent {
+				if !lineContent && !prText {
 					sb.Truncate(lineStart)
+				}
+				if prText && !adviseFlag {
+					content = true
 				}
 				done = true
 			case pr == '\n':
@@ -517,7 +580,7 @@ func readAndExec(liner *liner.State) (errors.ErrorCode, string) {
 				lineStart = sb.Len()
 				lineContent = false
 			default:
-				if pr != rune(0) && !unicode.IsSpace(pr) {
+				if prText {
 					content = true
 					lineContent = true
 				}
@@ -529,6 +592,11 @@ func readAndExec(liner *liner.State) (errors.ErrorCode, string) {
 		}
 
 		stmt := strings.TrimSpace(sb.String())
+		if !adviseFlag {
+			if cmd := skipComments(stmt); strings.HasPrefix(cmd, "\\") {
+				stmt = cmd // a shell command is recognised by its first character (MB-77018)
+			}
+		}
 		if eof && !adviseFlag && (stmt == "" || !content) {
 			break
 		} else if !eof && !adviseFlag && (stmt == "" || !content) {

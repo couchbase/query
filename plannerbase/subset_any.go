@@ -28,7 +28,8 @@ func (this *subset) VisitAny(expr *expression.Any) (any, error) {
 func (this *subset) visitCollPredicate(expr, expr2 expression.CollPredicate) (
 	any, error) {
 
-	if !expr.Bindings().SubsetOf(expr2.Bindings()) {
+	if !expr.Bindings().SubsetOf(expr2.Bindings()) || expression.CapturesName(expr, expr2.Bindings()) ||
+		(!expr.Bindings().EquivalentTo(expr2.Bindings()) && expression.ShadowsName(expr, expr2.Bindings())) {
 		return false, nil
 	}
 

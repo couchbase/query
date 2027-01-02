@@ -1238,7 +1238,8 @@ func getPrepared(a httpRequestArgs, queryContext string, parm string, val any,
 		return prepared_name, nil, err
 	}
 
-	log.Debugf("%v: %v", prepared_name, prepared.RedactedText())
+	// built only if it is logged: the redaction scans the text
+	log.Debuga(func() string { return fmt.Sprintf("%v: %v", prepared_name, prepared.RedactedText()) })
 	return prepared_name, prepared, err
 }
 

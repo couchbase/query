@@ -12,9 +12,10 @@ import (
 	"github.com/couchbase/query/expression"
 )
 
-// Converts the predicate to use a dynamic index of the keyspace alias
-func DynamicFor(pred expression.Expression, alias string, variable *expression.Identifier, pairs *expression.Pairs) (
-	expr expression.Expression, err error) {
+// Converts the predicate to use a dynamic index. aliases are the keyspace and the UNNESTs of its arrays,
+// otherKeys the other keys of the index
+func DynamicFor(pred expression.Expression, aliases map[string]bool, variable *expression.Identifier,
+	pairs *expression.Pairs, otherKeys expression.Expressions) (expr expression.Expression, err error) {
 
 	pred = pred.Copy()
 	pred, err = Fold(pred)
@@ -22,7 +23,7 @@ func DynamicFor(pred expression.Expression, alias string, variable *expression.I
 		return nil, err
 	}
 
-	dyn := newDynamic(alias, variable, pairs)
+	dyn := newDynamic(aliases, variable, pairs, otherKeys)
 	rv, err := pred.Accept(dyn)
 	if err != nil {
 		return nil, err
@@ -34,16 +35,19 @@ func DynamicFor(pred expression.Expression, alias string, variable *expression.I
 type dynamic struct {
 	expression.MapperBase
 
-	alias    string // keyspace alias
-	variable *expression.Identifier
-	pairs    *expression.Pairs
+	aliases   map[string]bool // keyspace alias and UNNEST aliases
+	variable  *expression.Identifier
+	pairs     *expression.Pairs
+	otherKeys expression.Expressions
 }
 
-func newDynamic(alias string, variable *expression.Identifier, pairs *expression.Pairs) *dynamic {
+func newDynamic(aliases map[string]bool, variable *expression.Identifier, pairs *expression.Pairs,
+	otherKeys expression.Expressions) *dynamic {
 	rv := &dynamic{
-		alias:    alias,
-		variable: variable,
-		pairs:    pairs,
+		aliases:   aliases,
+		variable:  variable,
+		pairs:     pairs,
+		otherKeys: otherKeys,
 	}
 
 	rv.SetMapper(rv)
@@ -505,7 +509,7 @@ func (this *dynamic) fieldName(expr expression.Expression) string {
 
 	// must be a path of the indexed keyspace
 	alias, _, err := expression.PathString(expr)
-	if err != nil || alias != this.alias {
+	if err != nil || !this.aliases[alias] {
 		return ""
 	}
 
@@ -518,13 +522,21 @@ func (this *dynamic) fieldName(expr expression.Expression) string {
 }
 
 // PAIRS() has [name, element] only for the direct elements of an array field. The variable can be
-// replaced with the binding expression only when it ranges over those.
+// replaced with the binding expression only when it ranges over those. A subquery is not copied, thus
+// a replacement would change the one of the statement. After the replacement the elements of the array
+// look like the array itself: with v = 1 as c.a = 1, a key on a would only be scanned for a = 1.
 func (this *dynamic) canReplaceBindings(pred expression.CollPredicate) bool {
 	for _, binding := range pred.Bindings() {
 		if binding.Descend() || binding.NameVariable() != "" ||
 			this.fieldName(binding.Expression()) == "" ||
+			expression.HasSubqueryCorrelatedWith(pred.Satisfies(), binding.Variable()) ||
 			rangesOver(pred.Satisfies(), binding.Variable()) {
 			return false
+		}
+		for _, key := range this.otherKeys {
+			if key.DependsOn(binding.Expression()) {
+				return false
+			}
 		}
 	}
 

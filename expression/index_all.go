@@ -219,6 +219,22 @@ func (this *All) HasDescend() bool {
 	return false
 }
 
+// Whether a binding at any level has a name variable (name:value). Such an index key also has
+// entries for the field values of an object, which UNNEST does not return.
+func (this *All) HasNameVariable() bool {
+	if array, ok := this.Array().(*Array); ok {
+		for _, b := range array.Bindings() {
+			if b.NameVariable() != "" {
+				return true
+			}
+		}
+		if all, ok := array.ValueMapping().(*All); ok {
+			return all.HasNameVariable()
+		}
+	}
+	return false
+}
+
 func (this *All) Flatten() bool {
 	return this.flatten_keys != nil
 }

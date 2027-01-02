@@ -97,7 +97,15 @@ func (this *Any) CoveredBy(keyspace string, exprs Expressions, options CoveredOp
 		}
 	}
 
-	if options.hasCoverImplicitArrayKey() && all != nil && all.Flatten() {
+	// MB-77091: an ANY on another array, or with WITHIN, has nothing to do with the array index key
+	implicit := options.hasCoverImplicitArrayKey() && all != nil && all.Flatten()
+	if implicit {
+		if array, ok := all.array.(*Array); ok && !this.bindings.SubsetOf(array.bindings) {
+			implicit = false
+		}
+	}
+
+	if implicit {
 		// MB-76687: the ANY is not covered by an index key with a WITHIN or name:value
 		// binding if it has an IN binding, since the index key holds a superset of its values
 		if array, ok := all.array.(*Array); ok && this.bindings.SubsetOf(array.bindings) &&
