@@ -21,6 +21,7 @@ import (
 	"github.com/couchbase/query/functions"
 	functionsBridge "github.com/couchbase/query/functions/bridge"
 	"github.com/couchbase/query/logging"
+	"github.com/couchbase/query/rewrite"
 	"github.com/couchbase/query/settings"
 	"github.com/couchbase/query/value"
 )
@@ -304,6 +305,15 @@ func (this *inlineBody) GetSubqueryPlans(lock bool) (expression.Expression, []st
 	return this.expr, this.varNames, this.subqueryPlans
 }
 
+// Parse the body again, for a copy to plan. The subqueries need the same rewrite as a statement (named windows).
+func parseBody(udfExpr expression.Expression) (expression.Expression, error) {
+	expr, err := parser.ParseUdf(udfExpr.String())
+	if err != nil {
+		return nil, err
+	}
+	return rewrite.NewRewrite(rewrite.REWRITE_PHASE1).Map(expr)
+}
+
 // Generate or Setup Plans UDF when expression changed. Copy into local context by refrence once per statement execution.
 
 func (this *inlineBody) GetPlans(udfName string, fcontext functions.Context) (expression.Expression, []string, error) {
@@ -334,7 +344,7 @@ func (this *inlineBody) GetPlans(udfName string, fcontext functions.Context) (ex
 		// If no plans or not valid
 		this.mutex.Lock()
 		if this.subqueryPlans == nil || subqueryPlans == this.subqueryPlans {
-			expr, err = parser.ParseUdf(udfExpr.String())
+			expr, err = parseBody(udfExpr)
 			if err == nil {
 				err = setVarNames(expr, varNames)
 			}
@@ -369,7 +379,7 @@ func (this *inlineBody) GetPlans(udfName string, fcontext functions.Context) (ex
 	}
 	if trans {
 		// In transaction context regenerate algebra tree
-		expr, err = parser.ParseUdf(udfExpr.String())
+		expr, err = parseBody(udfExpr)
 		if err == nil {
 			err = setVarNames(expr, varNames)
 		}

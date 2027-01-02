@@ -90,7 +90,25 @@ func getStorageKey(path *algebra.Path) string {
 }
 
 func getCacheKey(namespace string, bucket string, key string) string {
-	return namespace + ":" + bucket + "." + trimPrefixAndScopeUid(key)
+	elements := append([]string{namespace, bucket}, strings.SplitN(trimPrefixAndScopeUid(key), ".", 2)...)
+	return FullName(algebra.NewPathFromElements(elements))
+}
+
+// Path.SimpleString(), but a name that itself starts and ends with a backtick is quoted too, else it would be taken for a
+// quoted name. expression.SequenceOperation.FullName() has to give the same.
+func FullName(path *algebra.Path) string {
+	parts := path.Parts()
+	if last := len(parts) - 1; last == 3 && len(parts[last]) > 2 && parts[last][0] == '`' &&
+		parts[last][len(parts[last])-1] == '`' {
+
+		return algebra.PathFromParts(parts[:last]...) + ".`" + parts[last] + "`"
+	}
+	return path.SimpleString()
+}
+
+// Split a sequence name built by FullName() or Path.ProtectedString()
+func ParseName(name string) []string {
+	return algebra.ParseSequenceName(name)
 }
 
 func trimPrefixAndScopeUid(key string) string {
@@ -162,9 +180,9 @@ func getSpan(prefix string) datastore.Spans2 {
 func CreateSequence(path *algebra.Path, with value.Value) errors.Error {
 
 	if path.Scope() == "" {
-		return errors.NewSequenceError(errors.E_SEQUENCE_INVALID_NAME, path.SimpleString())
+		return errors.NewSequenceError(errors.E_SEQUENCE_INVALID_NAME, FullName(path))
 	}
-	name := path.SimpleString()
+	name := FullName(path)
 
 	var w errors.Error
 	start := int64(0)
@@ -278,7 +296,7 @@ func CreateSequence(path *algebra.Path, with value.Value) errors.Error {
 		return err
 	}
 	if b.ScopeId() == path.Scope() {
-		return errors.NewSequenceError(errors.E_SEQUENCE_INVALID_NAME, path.SimpleString())
+		return errors.NewSequenceError(errors.E_SEQUENCE_INVALID_NAME, FullName(path))
 	}
 
 	pairs := make([]value.Pair, 1)
@@ -310,9 +328,9 @@ func CreateSequence(path *algebra.Path, with value.Value) errors.Error {
 func DropSequence(path *algebra.Path, force bool) errors.Error {
 
 	if path.Scope() == "" {
-		return errors.NewSequenceError(errors.E_SEQUENCE_INVALID_NAME, path.SimpleString())
+		return errors.NewSequenceError(errors.E_SEQUENCE_INVALID_NAME, FullName(path))
 	}
-	name := path.SimpleString()
+	name := FullName(path)
 
 	// it must be possible to drop a sequence with invalid data
 	seq, err := getLockedSequence(name)
@@ -350,9 +368,9 @@ func DropSequence(path *algebra.Path, force bool) errors.Error {
 func AlterSequence(path *algebra.Path, with value.Value) errors.Error {
 
 	if path.Scope() == "" {
-		return errors.NewSequenceError(errors.E_SEQUENCE_INVALID_NAME, path.SimpleString())
+		return errors.NewSequenceError(errors.E_SEQUENCE_INVALID_NAME, FullName(path))
 	}
-	name := path.SimpleString()
+	name := FullName(path)
 
 	restart := int64(0)
 	setRestart := false
@@ -650,7 +668,7 @@ func isInvalid(err errors.Error) bool {
 }
 
 func loadSequence(name string) errors.Error {
-	elements := algebra.ParsePath(name)
+	elements := ParseName(name)
 	if len(elements) < 3 {
 		return errors.NewSequenceError(errors.E_SEQUENCE, fmt.Errorf("%v", name))
 	}
@@ -670,9 +688,9 @@ func loadSequence(name string) errors.Error {
 func DropAllSequences(namespace string, bucket string, scope string, uid string, cacheOnly bool) errors.Error {
 
 	var del string
-	keyPrefix := namespace + ":" + bucket
+	keyPrefix := algebra.PathFromParts(namespace, bucket) + "."
 	if scope != "" {
-		keyPrefix += "." + scope + "."
+		keyPrefix = algebra.PathFromParts(namespace, bucket, scope) + "."
 	}
 
 	// clear the cache entries
@@ -910,12 +928,12 @@ func (seq *sequence) load() errors.Error {
 		if !errors.IsNotFoundError("", errs[0]) && !errs[0].HasCause(errors.E_CB_BULK_GET) {
 			return errs[0]
 		}
-		return errors.NewSequenceError(errors.E_SEQUENCE_NOT_FOUND, seq.name.SimpleString())
+		return errors.NewSequenceError(errors.E_SEQUENCE_NOT_FOUND, FullName(seq.name))
 	}
 
 	av, ok := res[keys[0]]
 	if !ok {
-		return errors.NewSequenceError(errors.E_SEQUENCE_NOT_FOUND, seq.name.SimpleString())
+		return errors.NewSequenceError(errors.E_SEQUENCE_NOT_FOUND, FullName(seq.name))
 	}
 	def, err := parseDefinition(av)
 	if err != nil {
@@ -988,7 +1006,7 @@ func (seq *sequence) next() (int64, errors.Error) {
 	}
 	if !ok {
 		if !seq.cycle || seq.min > seq.max {
-			return 0, errors.NewSequenceError(errors.E_SEQUENCE_EXHAUSTED, seq.name.SimpleString())
+			return 0, errors.NewSequenceError(errors.E_SEQUENCE_EXHAUSTED, FullName(seq.name))
 		}
 		if seq.remaining > 0 {
 			// Another node may have restarted the cycle already, or changed the sequence. The next block, that is not cached,
@@ -1037,13 +1055,13 @@ func (seq *sequence) nextAvailableBlock() (int64, bool, errors.Error) {
 		res, err = b.SetSubDoc(seq.key, blockCmd, datastore.GetDurableQueryContextFor(b))
 		if err != nil {
 			if err.Code() == errors.E_KEY_NOT_FOUND {
-				return 0, false, errors.NewSequenceError(errors.E_SEQUENCE_NOT_FOUND, seq.name.SimpleString())
+				return 0, false, errors.NewSequenceError(errors.E_SEQUENCE_NOT_FOUND, FullName(seq.name))
 			}
 			return 0, false, err
 		}
 		n := len(blockCmd)
 		if len(res) != n || res[1].Name != blockCmd[1].Name || res[n-1].Name != blockCmd[n-1].Name {
-			return 0, false, errors.NewSequenceError(errors.E_SEQUENCE_INVALID_DATA, fmt.Errorf("%v", seq.name.SimpleString()))
+			return 0, false, errors.NewSequenceError(errors.E_SEQUENCE_INVALID_DATA, fmt.Errorf("%v", FullName(seq.name)))
 		}
 		iv := value.AsNumberValue(res[1].Value).Int64()
 		if seq.version != iv {
@@ -1086,12 +1104,12 @@ func (seq *sequence) restartCycle() errors.Error {
 	res, err = b.SetSubDoc(seq.key, vals, datastore.GetDurableQueryContextFor(b))
 	if err != nil {
 		if err.Code() == errors.E_KEY_NOT_FOUND {
-			return errors.NewSequenceError(errors.E_SEQUENCE_NOT_FOUND, seq.name.SimpleString())
+			return errors.NewSequenceError(errors.E_SEQUENCE_NOT_FOUND, FullName(seq.name))
 		}
 		return err
 	}
 	if len(res) < 1 || res[0].Name != vals[0].Name {
-		return errors.NewSequenceError(errors.E_SEQUENCE_INVALID_DATA, fmt.Errorf("%v", seq.name.SimpleString()))
+		return errors.NewSequenceError(errors.E_SEQUENCE_INVALID_DATA, fmt.Errorf("%v", FullName(seq.name)))
 	}
 	nextRevision()
 	return nil
@@ -1184,7 +1202,7 @@ func ListSequenceKeys(namespace string, bucket string, scope string, cachedOnly 
 	if cachedOnly {
 		listWalkMutex.Lock()
 		sequences.ForEach(func(k string, s interface{}) bool {
-			elements := algebra.ParsePath(k)
+			elements := ParseName(k)
 			if strings.HasPrefix(k, filter) && len(elements) == 4 {
 				res = append(res, k)
 				limit--
@@ -1226,7 +1244,7 @@ func ListSequenceKeys(namespace string, bucket string, scope string, cachedOnly 
 
 func FetchSequence(name string, cacheOnly bool) (value.AnnotatedValue, errors.Error) {
 
-	elements := algebra.ParsePath(name)
+	elements := ParseName(name)
 	if len(elements) < 3 {
 		return nil, errors.NewSequenceError(errors.E_SEQUENCE_INVALID_NAME, name)
 	}
@@ -1336,11 +1354,9 @@ func BackupSequences(namespace string, bucket string, filter func(string) bool) 
 	res := make(map[string]value.AnnotatedValue, 1)
 	keys := make([]string, 1)
 
-	namePrefix := namespace + ":" + bucket + "."
-
 	err := datastore.ScanSystemCollection(bucket, _SEQUENCE, nil,
 		func(key string, systemCollection datastore.Keyspace) errors.Error {
-			name := namePrefix + trimPrefixAndScopeUid(key)
+			name := getCacheKey(namespace, bucket, key)
 			if filter == nil || filter(name) {
 				keys[0] = key
 				errs := systemCollection.Fetch(keys, res, datastore.NULL_QUERY_CONTEXT, nil, nil, false)

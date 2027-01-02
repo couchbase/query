@@ -22,6 +22,10 @@ type Rewrite struct {
 
 	rewriteFlag uint32
 	windowTerms algebra.WindowTerms
+
+	// A select in a FROM clause can be reached again through the MapExpressions() of the outer one. Without this, the time
+	// doubles with each level.
+	selects map[*algebra.Select]bool
 }
 
 func NewRewrite(flags uint32) *Rewrite {

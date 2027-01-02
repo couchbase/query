@@ -84,6 +84,7 @@ func (this *checkRecursion) VisitExpressionTerm(node *ExpressionTerm) (interface
 					return nil, errors.NewMoreThanOneRecursiveRefError(this.alias)
 				}
 				this.found = true
+				node.isKeyspace = false // it is the WITH alias, also without parentheses in the text of an expression
 				return nil, nil
 			}
 		}

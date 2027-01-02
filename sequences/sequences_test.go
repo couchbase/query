@@ -19,6 +19,7 @@ import (
 	"github.com/couchbase/query/algebra"
 	"github.com/couchbase/query/datastore"
 	"github.com/couchbase/query/errors"
+	"github.com/couchbase/query/expression"
 	"github.com/couchbase/query/util"
 	"github.com/couchbase/query/value"
 )
@@ -644,4 +645,42 @@ func TestRestartValue(t *testing.T) {
 	c.next(0, int64(math.MaxInt64-2))
 	c.ddl(0, AlterSequence, true, "increment", 10)
 	c.next(0, int64(math.MaxInt64), "limit")
+}
+
+// MB-77045: a listed sequence is found again by its name, also with a backtick or a dot
+func TestParseName(t *testing.T) {
+	for _, e := range [][]string{
+		{"default", "b", "s", "seq"},
+		{"default", "b", "s", "o`clock"},
+		{"default", "b", "s", "a`b`c"},
+		{"default", "b", "s", "`"},
+		{"default", "b", "s", "a.b"},
+		{"default", "b", "s", "`x`"},
+		{"default", "b", "s", "``"},
+		{"default", "b", "s", "`a.b`"},
+		{"default", "b", "s", "a`.b:c"},
+		{"default", "my.bucket", "s", "o`clock"},
+	} {
+		path := algebra.NewPathFromElements(e)
+		key := getCacheKey(e[0], e[1], _SEQUENCE+"00000008::"+e[2]+"."+e[3])
+		if key != FullName(path) {
+			t.Errorf("%v: listed as %s, cached as %s", e, key, FullName(path))
+		}
+		op := expression.NewSequenceNext(e[:3]...)
+		op.AddPart(e[3])
+		if op.FullName() != key {
+			t.Errorf("%v: listed as %s, NEXTVAL uses %s", e, key, op.FullName())
+		}
+		for _, name := range []string{key, path.ProtectedString()} {
+			if got := ParseName(name); fmt.Sprintf("%q", got) != fmt.Sprintf("%q", e) {
+				t.Errorf("%s: got %q, want %q", name, got, e)
+			}
+		}
+	}
+	if got := getCacheKey("default", "b", "s"); got != "default:b.s" {
+		t.Errorf("scope: got %s", got)
+	}
+	if got := ParseName("default:b.s"); len(got) != 3 {
+		t.Errorf("scope: got %q", got)
+	}
 }

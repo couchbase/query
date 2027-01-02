@@ -366,9 +366,8 @@ func (this *Merge) String() string {
 	buf.WriteString(this.keyspace.Path().ProtectedString())
 	alias := this.keyspace.Alias()
 	if alias != "" {
-		buf.WriteString(" as `")
-		buf.WriteString(alias)
-		buf.WriteString("`")
+		buf.WriteString(" as ")
+		buf.WriteString(expression.QuoteName(alias))
 	}
 	if this.indexes != nil {
 		buf.WriteString(" use index(")
@@ -717,9 +716,8 @@ func (this *MergeSource) writeSyntaxString(s *strings.Builder) {
 	} else if this.from != nil {
 		s.WriteString(this.from.Path().ProtectedString())
 		if as := this.from.as; as != "" {
-			s.WriteString(" as `")
-			s.WriteString(as)
-			s.WriteString("`")
+			s.WriteString(" as ")
+			s.WriteString(expression.QuoteName(as))
 		}
 	} else if this.expr != nil {
 		s.WriteString(this.expr.String())

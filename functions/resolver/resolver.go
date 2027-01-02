@@ -20,6 +20,7 @@ import (
 	"github.com/couchbase/query/functions/golang"
 	"github.com/couchbase/query/functions/inline"
 	"github.com/couchbase/query/functions/javascript"
+	"github.com/couchbase/query/logging"
 )
 
 func MakePath(bytes []byte) ([]string, errors.Error) {
@@ -65,6 +66,50 @@ func MakePath(bytes []byte) ([]string, errors.Error) {
 	default:
 		return nil, errors.NewFunctionEncodingError("decode name", "unknown", fmt.Errorf("unknown type %v", name_type.Type))
 	}
+}
+
+// MakeBodyForScope makes the body of a function that is moved from the scope of the source query context to the one of target.
+// The expression stored for an inline function has the full path of the objects in the source scope, so it is made again
+// from the text.
+func MakeBodyForScope(name string, bytes []byte, namespace, source, target string) (functions.FunctionBody, errors.Error) {
+	body, err := MakeBody(name, bytes)
+	if err != nil || source == target || body.Lang() != functions.INLINE {
+		return body, err
+	}
+	entry, err := MakeBodyEntry(name, bytes)
+	if err != nil {
+		return nil, err
+	}
+	text := entry["text"].(string)
+	if text == "" {
+		return body, nil
+	}
+	makeBody := func(queryContext string) functions.FunctionBody {
+		expr, err := parser.ParseUdfWithContext(text, namespace, queryContext)
+		if err != nil {
+			return nil
+		}
+		b, err1 := inline.NewInlineBody(expr, text)
+		if err1 != nil || b.SetVarNames(entry["parameters"].([]string)) != nil {
+			return nil
+		}
+		return b
+	}
+
+	// only if the text has the meaning of the expression in the source scope
+	old := makeBody(source)
+	moved := makeBody(target)
+	if old == nil || moved == nil || inlineExpression(old) != inlineExpression(body) {
+		logging.Warnf("Function %v is not adapted to its new scope: its text can't be used", name)
+		return body, nil
+	}
+	return moved, nil
+}
+
+func inlineExpression(body functions.FunctionBody) interface{} {
+	object := make(map[string]interface{})
+	body.Body(object)
+	return object["expression"]
 }
 
 func MakeBody(name string, bytes []byte) (functions.FunctionBody, errors.Error) {
